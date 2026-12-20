@@ -1,0 +1,66 @@
+{
+  "name": "kabuda-lumina",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "main": "dist-electron/main.cjs",
+  "author": "Kabuda AI",
+  "license": "MIT",
+  "homepage": "https://39.96.211.22",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chenzilong0114-hash/kabuda-lumina.git"
+  },
+  "bugs": {
+    "url": "https://github.com/chenzilong0114-hash/kabuda-lumina/issues"
+  },
+  "description": "Kabuda Lumina（AI 电商视觉工坊）— 全行业商业主图套图 + 6 屏满幅详情页 + 一致性核验 + 品牌 DNA + 内置浏览器，支持 macOS 与 Windows 双端桌面客户端，直连 Kabuda AI 算力网关。",
+  "scripts": {
+    "dev:client": "vite --port 5173",
+    "dev:server": "tsx watch server/index.ts",
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
+    "start": "npm run build && npm run build:desktop-bundle && LUMINA_SERVE_STATIC=1 node dist-electron/server.cjs",
+    "typecheck": "tsc --noEmit",
+    "build": "vite build",
+    "build:desktop-bundle": "node scripts/build-desktop-bundle.mjs",
+    "build:desktop": "npm run build && npm run build:desktop-bundle",
+    "dev:desktop": "npm run build:desktop && electron .",
+    "package:mac": "npm run build:desktop && electron-builder --mac --config electron-builder.yml",
+    "package:mac:x64": "npm run build:desktop && electron-builder --mac --x64 --config electron-builder.yml",
+    "package:win": "npm run build:desktop && electron-builder --win --x64 --config electron-builder.yml",
+    "package:dir": "npm run build:desktop && electron-builder --dir --config electron-builder.yml"
+  },
+  "dependencies": {
+    "@leafer-in/editor": "^2.3.5",
+    "ag-psd": "^34.2.8",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "immer": "^11.2.15",
+    "leafer-ui": "^2.3.5",
+    "lucide-react": "^1.94.0",
+    "pixi.js": "^8.24.0",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zundo": "^2.3.0",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "concurrently": "^10.1.0",
+    "electron": "^35.7.5",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.25.12",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6"
+  }
+}

@@ -1,0 +1,54 @@
+appId: com.kabuda.lumina
+productName: Kabuda Lumina
+copyright: Copyright © 2026 Kabuda AI
+directories:
+  buildResources: build
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+  - "!node_modules/**/*"
+  - "node_modules/playwright-core/**/*"
+asar: true
+asarUnpack:
+  - "node_modules/playwright-core/**/*"
+mac:
+  category: public.app-category.graphics-design
+  icon: build/icon.icns
+  target:
+    - target: dmg
+      arch:
+        - arm64
+    - target: zip
+      arch:
+        - arm64
+  artifactName: "Kabuda-Lumina-${version}-mac-${arch}.${ext}"
+dmg:
+  title: "Kabuda Lumina ${version}"
+  window:
+    width: 540
+    height: 360
+win:
+  icon: build/icon.ico
+  artifactName: "Kabuda-Lumina-${version}-win-${arch}.${ext}"
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  artifactName: "Kabuda-Lumina-${version}-win-${arch}-setup.${ext}"
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: "Kabuda Lumina"
+  installerLanguages:
+    - zh_CN
+    - en_US
+  language: "2052"
+portable:
+  artifactName: "Kabuda-Lumina-${version}-win-${arch}-portable.${ext}"

@@ -1,0 +1,226 @@
+@import "tailwindcss";
+
+/* ============================================================================
+ * LUMINA ATELIER — Gallery Alabaster & Obsidian Minimalist High-End System
+ * Inspired by Apple Studio, Lovart.ai, Celine & Aesop Architectural Palettes
+ * ============================================================================ */
+
+@theme {
+  --color-gallery-bg: #f5f4f0;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #faf9f6;
+  --color-border-subtle: #e7e5de;
+  --color-border-strong: #d5d2c8;
+
+  --color-obsidian: #18181b;
+  --color-obsidian-hover: #27272a;
+  --color-ink-secondary: #52525b;
+  --color-ink-muted: #8c8c96;
+
+  --color-bronze: #9a7748;
+  --color-bronze-soft: #fbf7f0;
+  --color-bronze-border: #eadbc5;
+
+  --font-sans: "Inter", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  --atelier-bg: #f5f4f0;
+  --atelier-surface: #ffffff;
+  --atelier-border: #e6e4dd;
+  --atelier-ink: #18181b;
+  --atelier-muted: #71717a;
+  --atelier-bronze: #9a7748;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--atelier-bg);
+  color: var(--atelier-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Subtle architectural gallery dot-grid canvas well */
+.atelier-canvas-dotgrid {
+  background-color: #f3f2ed;
+  background-image: radial-gradient(#d8d5cc 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Light transparency checkerboard for isolated cutouts */
+.lumina-checkerboard {
+  background-color: #f8f7f4;
+  background-image:
+    linear-gradient(45deg, #ebe9e2 25%, transparent 25%),
+    linear-gradient(-45deg, #ebe9e2 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #ebe9e2 75%),
+    linear-gradient(-45deg, transparent 75%, #ebe9e2 75%);
+  background-size: 14px 14px;
+  background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+}
+
+/* Minimalist gallery scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #d6d3c9 transparent;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: #d6d3c9;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: #b5b1a4;
+}
+
+/* Sleek minimalist sliders */
+input[type="range"].lumina-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: #e2dfd7;
+  outline: none;
+}
+
+input[type="range"].lumina-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #18181b;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+input[type="range"].lumina-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.16);
+}
+
+/* ============================================================================
+ * Studio Darkroom Developing & AI Status Animations
+ * ============================================================================ */
+
+@keyframes atelierShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.atelier-developing-surface {
+  background: linear-gradient(
+    115deg,
+    #efede7 10%,
+    #faf8f3 32%,
+    #ebe4d6 48%,
+    #faf8f3 64%,
+    #efede7 90%
+  );
+  background-size: 240% 100%;
+  animation: atelierShimmer 2.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes atelierScanBeam {
+  0% {
+    top: -12%;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    top: 102%;
+    opacity: 0;
+  }
+}
+
+.atelier-scan-beam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 56px;
+  background: linear-gradient(
+    180deg,
+    rgba(176, 137, 84, 0) 0%,
+    rgba(176, 137, 84, 0.18) 72%,
+    rgba(176, 137, 84, 0.65) 100%
+  );
+  border-bottom: 1.5px solid rgba(164, 124, 72, 0.85);
+  pointer-events: none;
+  animation: atelierScanBeam 2.4s ease-in-out infinite;
+}
+
+@keyframes atelierOrbPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(154, 119, 72, 0.32);
+  }
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 8px rgba(154, 119, 72, 0);
+  }
+}
+
+.atelier-agent-orb {
+  animation: atelierOrbPulse 2.2s ease-in-out infinite;
+}
+
+@keyframes atelierPhotoReveal {
+  0% {
+    opacity: 0.35;
+    filter: blur(8px);
+    transform: scale(1.012);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
+  }
+}
+
+.atelier-photo-reveal {
+  animation: atelierPhotoReveal 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes atelierProgressIndeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.atelier-progress-bar {
+  animation: atelierProgressIndeterminate 1.7s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}

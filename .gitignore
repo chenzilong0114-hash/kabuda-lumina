@@ -1,0 +1,27 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+dist-electron/
+release/
+build/icon.iconset/
+*.tsbuildinfo
+
+# Secrets & Local Runtime Config (NEVER commit!)
+.env
+.env.local
+.env.*.local
+kabuda.config.json
+*.pem
+*.key
+
+# Logs & OS Artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Local Packaged Archives
+*.dmg
+*.exe
+*.zip
+*.tar.gz

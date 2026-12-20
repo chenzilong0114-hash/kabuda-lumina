@@ -1,0 +1,1206 @@
+/**
+ * Lumina Jewelry Studio (Route B) — Express 5 BFF Server
+ *
+ * Exposes all 13 typed `/api/*` endpoints consumed by `src/services/apiClient.ts`
+ * (10 Wave 1–3 GPU/AI Workbench endpoints + 3 Wave 4 Canva Suite & Conversational Agent endpoints),
+ * routing live traffic to Kabuda AI Studio (`https://39.96.211.22/v1`) with
+ * automatic Demo/Mock fallback whenever `KABUDA_API_KEY` is unset.
+ */
+
+import 'dotenv/config';
+import { execFile } from 'node:child_process';
+import { existsSync, promises as fs } from 'node:fs';
+import type http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import cors from 'cors';
+import express, { type NextFunction, type Request, type Response } from 'express';
+
+const execFileAsync = promisify(execFile);
+import type {
+  AgentChatRequest,
+  AgentDocumentSnapshot,
+  AgentPlanRequest,
+  AnalyzeProductRequest,
+  BrowserResearchRequest,
+  CheckConsistencyRequest,
+  DecomposeBgRequest,
+  ExtractBrandDnaRequest,
+  GenerateSceneRequest,
+  GenerateSuiteRequest,
+  HealthResponse,
+  InpaintLocalRegionRequest,
+  PerceptionRequest,
+  QaJudgeRequest,
+  ReblendResizedJewelryRequest,
+  RegenerateSinglePageRequest,
+  RoiWearRequest,
+  SplitJewelryLayerRequest,
+  SvgPromoRequest,
+} from '../src/services/apiClient';
+import {
+  DEFAULT_RELIGHT_CONFIG,
+  DEFAULT_TRIZONE_CONFIG,
+  type DetailChannelStyle,
+  type DetailIntakeExtraAssetSlot,
+  type DetailIntakeField,
+  type DetailPagePhotoSlot,
+  type DetailPageSectionBlock,
+  type DetailPinpointTarget,
+  type ProductAnalysisBrief,
+  type StudioLightingPreset,
+} from '../src/types/document';
+import { handleStudioAgentChat, planStudioAgentCommands } from './agentOrchestrator';
+import { runBrowserAndSearchTask } from './browserSearchAgent';
+import {
+  editDetailPageSection,
+  exportDetailPageToPng,
+  generateDetailPageStream,
+  planDetailPageIntake,
+  refineDetailPageHtml,
+  reshootDetailPagePhoto,
+} from './detailPageEngine';
+import {
+  builtinBrowserManager,
+  type LiveBrowserStateSnapshot,
+} from './builtinBrowserEngine';
+import {
+  clearLocalKabudaConfig,
+  DEFAULT_KABUDA_ORIGIN,
+  loadLocalKabudaConfig,
+  loginWithKabudaAccount,
+  maskApiKey,
+  normalizeGatewayOrigin,
+  redeemKabudaCard,
+  registerKabudaAccount,
+  saveLocalKabudaConfig,
+  verifyKabudaApiKey,
+  type KabudaAuthSessionView,
+  type PersistedKabudaConfig,
+} from './kabudaAuth';
+import { KabudaClient, KabudaUpstreamError } from './kabudaClient';
+
+const SERVICE_NAME = 'kabuda-lumina-bff';
+const SERVICE_VERSION = '1.0.0';
+const PORT = Number(process.env.PORT ?? 8787) || 8787;
+
+const bootLocal = loadLocalKabudaConfig();
+let activeAuthConfig: PersistedKabudaConfig | null = bootLocal.config;
+let activeAuthSource = bootLocal.source;
+
+const kabudaClient = new KabudaClient(
+  activeAuthConfig
+    ? {
+        apiKey: activeAuthConfig.apiKey,
+        origin: activeAuthConfig.baseUrl,
+        baseUrl: `${activeAuthConfig.baseUrl}/v1`,
+      }
+    : undefined,
+);
+const app = express();
+
+app.disable('x-powered-by');
+app.use(cors());
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+function sendBadRequest(res: Response, message: string, details?: unknown): void {
+  res.status(400).json({
+    ok: false,
+    error: message,
+    message,
+    code: 'INVALID_REQUEST',
+    ...(details !== undefined ? { details } : {}),
+  });
+}
+
+/* ============================================================================
+ * Health & Kabuda Telemetry Routes
+ * ============================================================================ */
+
+app.get('/api/health', (_req: Request, res: Response) => {
+  const status = kabudaClient.getStatus();
+  const payload: HealthResponse = {
+    ok: true,
+    service: SERVICE_NAME,
+    version: SERVICE_VERSION,
+    kabudaBaseUrl: status.baseUrl,
+    kabudaConfigured: status.configured,
+    verifySsl: status.verifySsl,
+    uptimeSec: Number(process.uptime().toFixed(2)),
+    timestamp: new Date().toISOString(),
+  };
+  res.json(payload);
+});
+
+app.get('/api/kabuda/balance', async (_req: Request, res: Response) => {
+  const result = await kabudaClient.getBalance();
+  res.json(result);
+});
+
+app.get('/api/kabuda/models', async (_req: Request, res: Response) => {
+  const result = await kabudaClient.getModels();
+  res.json(result);
+});
+
+/* ============================================================================
+ * Kabuda AI Account Auth, API Key Binding & Card Top-Up Routes
+ * ============================================================================ */
+
+function buildSessionView(
+  balanceCny: number | null,
+  usedCny: number | null,
+): KabudaAuthSessionView {
+  const status = kabudaClient.getStatus();
+  const loggedIn = status.configured && Boolean(activeAuthConfig?.apiKey);
+  return {
+    loggedIn,
+    mode: loggedIn ? (activeAuthConfig?.mode ?? 'apikey') : 'none',
+    origin: activeAuthConfig?.baseUrl || status.origin || DEFAULT_KABUDA_ORIGIN,
+    baseUrlV1: status.baseUrl,
+    userName: activeAuthConfig?.userName || (loggedIn ? 'Kabuda AI 专属密钥' : ''),
+    email: activeAuthConfig?.email,
+    maskedKey: loggedIn ? maskApiKey(activeAuthConfig?.apiKey) : '',
+    balanceCny,
+    usedCny,
+    configSource: activeAuthSource,
+    canRedeemCard: Boolean(
+      loggedIn && activeAuthConfig?.accessToken && activeAuthConfig?.userId,
+    ),
+  };
+}
+
+app.get('/api/auth/session', async (_req: Request, res: Response) => {
+  if (!activeAuthConfig?.apiKey) {
+    res.json({ ok: true, session: buildSessionView(null, null) });
+    return;
+  }
+  try {
+    const bal = await kabudaClient.getBalance();
+    res.json({
+      ok: true,
+      session: buildSessionView(
+        bal.balance ?? null,
+        bal.quotaUsed !== undefined ? Number((bal.quotaUsed / 500_000).toFixed(2)) : null,
+      ),
+    });
+  } catch {
+    res.json({ ok: true, session: buildSessionView(null, null) });
+  }
+});
+
+app.post('/api/auth/login', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as {
+    origin?: string;
+    username?: string;
+    password?: string;
+  };
+  if (typeof body.username !== 'string' || !body.username.trim() || typeof body.password !== 'string' || !body.password) {
+    sendBadRequest(res, '请输入 Kabuda AI 用户名与密码');
+    return;
+  }
+  try {
+    const out = await loginWithKabudaAccount({
+      origin: body.origin,
+      username: body.username,
+      password: body.password,
+    });
+    activeAuthConfig = out.config;
+    activeAuthSource = 'kabuda.config.json';
+    kabudaClient.updateCredentials({
+      apiKey: out.config.apiKey,
+      origin: out.config.baseUrl,
+    });
+    res.json({
+      ok: true,
+      session: buildSessionView(out.balanceCny, out.usedCny),
+    });
+  } catch (err) {
+    res.status(401).json({
+      ok: false,
+      error: err instanceof Error ? err.message : '登录失败',
+      message: err instanceof Error ? err.message : '登录失败',
+      code: 'AUTH_LOGIN_FAILED',
+    });
+  }
+});
+
+app.post('/api/auth/register', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as {
+    origin?: string;
+    username?: string;
+    password?: string;
+    email?: string;
+    affCode?: string;
+  };
+  if (typeof body.username !== 'string' || !body.username.trim() || typeof body.password !== 'string' || body.password.length < 6) {
+    sendBadRequest(res, '请输入用户名及至少 6 位登录密码');
+    return;
+  }
+  try {
+    const out = await registerKabudaAccount({
+      origin: body.origin,
+      username: body.username,
+      password: body.password,
+      email: body.email,
+      affCode: body.affCode,
+    });
+    activeAuthConfig = out.config;
+    activeAuthSource = 'kabuda.config.json';
+    kabudaClient.updateCredentials({
+      apiKey: out.config.apiKey,
+      origin: out.config.baseUrl,
+    });
+    res.json({
+      ok: true,
+      session: buildSessionView(out.balanceCny, out.usedCny),
+    });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : '注册失败',
+      message: err instanceof Error ? err.message : '注册失败',
+      code: 'AUTH_REGISTER_FAILED',
+    });
+  }
+});
+
+app.post('/api/auth/apikey', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { origin?: string; apiKey?: string };
+  if (typeof body.apiKey !== 'string' || !body.apiKey.trim()) {
+    sendBadRequest(res, '请粘贴 Kabuda AI 专属密钥（sk-...）');
+    return;
+  }
+  try {
+    const origin = normalizeGatewayOrigin(body.origin);
+    const verified = await verifyKabudaApiKey(origin, body.apiKey);
+    const cfg: PersistedKabudaConfig = {
+      baseUrl: verified.origin,
+      apiKey: verified.apiKey,
+      mode: 'apikey',
+      userName: verified.name,
+    };
+    const savedPath = saveLocalKabudaConfig(cfg);
+    activeAuthConfig = cfg;
+    activeAuthSource = savedPath;
+    kabudaClient.updateCredentials({
+      apiKey: cfg.apiKey,
+      origin: cfg.baseUrl,
+    });
+    res.json({
+      ok: true,
+      session: buildSessionView(verified.balanceCny, verified.usedCny),
+    });
+  } catch (err) {
+    res.status(401).json({
+      ok: false,
+      error: err instanceof Error ? err.message : '密钥验证失败',
+      message: err instanceof Error ? err.message : '密钥验证失败',
+      code: 'AUTH_APIKEY_INVALID',
+    });
+  }
+});
+
+app.post('/api/auth/redeem', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { code?: string };
+  if (typeof body.code !== 'string' || !body.code.trim()) {
+    sendBadRequest(res, '请输入充值卡密');
+    return;
+  }
+  if (!activeAuthConfig) {
+    res.status(401).json({
+      ok: false,
+      error: '请先登录 Kabuda AI 账号',
+      message: '请先登录 Kabuda AI 账号',
+      code: 'AUTH_REQUIRED',
+    });
+    return;
+  }
+  try {
+    const out = await redeemKabudaCard(activeAuthConfig, body.code);
+    const bal = await kabudaClient.getBalance().catch(() => null);
+    res.json({
+      ok: true,
+      addedCny: out.addedCny,
+      session: buildSessionView(bal?.balance ?? null, null),
+    });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : '卡密兑换失败',
+      message: err instanceof Error ? err.message : '卡密兑换失败',
+      code: 'REDEEM_FAILED',
+    });
+  }
+});
+
+app.post('/api/auth/logout', (_req: Request, res: Response) => {
+  clearLocalKabudaConfig();
+  activeAuthConfig = null;
+  activeAuthSource = 'none';
+  kabudaClient.updateCredentials({ apiKey: '' });
+  res.json({ ok: true, session: buildSessionView(null, null) });
+});
+
+/**
+ * Converts iPhone `.HEIC` / `.HEIF` / raw DataURLs into standard browser-decodable JPEG DataURLs
+ * via macOS `/usr/bin/sips` so beginners can drag raw iPhone photos directly into the web app.
+ */
+app.post('/api/utils/normalize-upload', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { dataUrl?: string; fileName?: string };
+  if (typeof body.dataUrl !== 'string' || !body.dataUrl.includes('base64,')) {
+    sendBadRequest(res, '缺少有效的 base64 dataUrl');
+    return;
+  }
+
+  const b64 = body.dataUrl.slice(body.dataUrl.indexOf('base64,') + 7);
+  const extRaw = path.extname(body.fileName ?? '').toLowerCase() || '.heic';
+  const safeExt = /^[.][a-z0-9]{2,5}$/.test(extRaw) ? extRaw : '.heic';
+  const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const inPath = path.join(os.tmpdir(), `lumina_in_${stamp}${safeExt}`);
+  const outPath = path.join(os.tmpdir(), `lumina_out_${stamp}.jpg`);
+
+  try {
+    // Already standard web image format? Pass right through on Windows/macOS/Linux!
+    if (safeExt === '.jpg' || safeExt === '.jpeg' || safeExt === '.png' || safeExt === '.webp') {
+      res.json({ ok: true, imageDataUrl: body.dataUrl });
+      return;
+    }
+    await fs.writeFile(inPath, Buffer.from(b64, 'base64'));
+    if (process.platform === 'darwin' && existsSync('/usr/bin/sips')) {
+      await execFileAsync('/usr/bin/sips', [
+        '-s',
+        'format',
+        'jpeg',
+        '-s',
+        'formatOptions',
+        '90',
+        '-Z',
+        '1536',
+        inPath,
+        '--out',
+        outPath,
+      ]);
+      const jpgBuf = await fs.readFile(outPath);
+      res.json({
+        ok: true,
+        imageDataUrl: `data:image/jpeg;base64,${jpgBuf.toString('base64')}`,
+      });
+      return;
+    }
+    // Windows / Linux fallback: try ImageMagick (`magick`) if installed, else return helpful message
+    try {
+      await execFileAsync('magick', [inPath, '-resize', '1536x1536>', '-quality', '90', outPath]);
+      const jpgBuf = await fs.readFile(outPath);
+      res.json({
+        ok: true,
+        imageDataUrl: `data:image/jpeg;base64,${jpgBuf.toString('base64')}`,
+      });
+      return;
+    } catch {
+      sendBadRequest(
+        res,
+        '当前 Windows/Linux 环境未安装 HEIC 解码器，请在相册中将 .HEIC 照片另存为 JPG 或 PNG 后拖入。',
+      );
+      return;
+    }
+  } catch (err) {
+    sendBadRequest(
+      res,
+      `图片格式转换失败：${err instanceof Error ? err.message : String(err)}`,
+    );
+  } finally {
+    await fs.unlink(inPath).catch(() => {});
+    await fs.unlink(outPath).catch(() => {});
+  }
+});
+
+/* ============================================================================
+ * Kabuda Multimodal Generation & Studio Pipeline Routes
+ * ============================================================================ */
+
+app.post('/api/kabuda/generate', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<GenerateSceneRequest>;
+  if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
+    sendBadRequest(res, '缺少必填参数 prompt（场景提示词）');
+    return;
+  }
+
+  const result = await kabudaClient.generateScene({
+    prompt: body.prompt.trim(),
+    model: body.model,
+    aspectRatio: body.aspectRatio,
+    resolution: body.resolution,
+    refImageDataUrls: Array.isArray(body.refImageDataUrls) ? body.refImageDataUrls : undefined,
+    negativePrompt: body.negativePrompt,
+    metalPreset: body.metalPreset,
+    stylePreset: body.stylePreset,
+    count: body.count,
+  });
+  res.json(result);
+});
+
+app.post('/api/kabuda/roi-wear', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<RoiWearRequest>;
+  if (
+    typeof body.baseImageDataUrl !== 'string' ||
+    !body.baseImageDataUrl.trim() ||
+    typeof body.jewelryImageDataUrl !== 'string' ||
+    !body.jewelryImageDataUrl.trim() ||
+    !body.roiBox ||
+    typeof body.roiBox !== 'object'
+  ) {
+    sendBadRequest(res, '缺少必填参数 baseImageDataUrl、jewelryImageDataUrl 或 roiBox');
+    return;
+  }
+
+  const result = await kabudaClient.roiWear({
+    baseImageDataUrl: body.baseImageDataUrl,
+    jewelryImageDataUrl: body.jewelryImageDataUrl,
+    alphaMaskDataUrl: body.alphaMaskDataUrl,
+    roiBox: body.roiBox,
+    prompt:
+      typeof body.prompt === 'string' && body.prompt.trim()
+        ? body.prompt.trim()
+        : '高奢珠宝自然佩戴贴合皮肤与真实接触阴影',
+    model: body.model,
+    metalPreset: body.metalPreset,
+    bodyPart: body.bodyPart,
+    keepSkinTexture: body.keepSkinTexture,
+    castShadowStrength: body.castShadowStrength,
+  });
+  res.json(result);
+});
+
+app.post('/api/kabuda/decompose-bg', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<DecomposeBgRequest>;
+  if (typeof body.imageDataUrl !== 'string' || !body.imageDataUrl.trim()) {
+    sendBadRequest(res, '缺少必填参数 imageDataUrl');
+    return;
+  }
+
+  const result = await kabudaClient.decomposeBg({
+    imageDataUrl: body.imageDataUrl,
+    model: body.model,
+    preserveShadows: body.preserveShadows,
+  });
+  res.json(result);
+});
+
+app.post('/api/kabuda/perception', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<PerceptionRequest>;
+  if (typeof body.imageDataUrl !== 'string' || !body.imageDataUrl.trim()) {
+    sendBadRequest(res, '缺少必填参数 imageDataUrl');
+    return;
+  }
+
+  const result = await kabudaClient.analyzePerception({
+    imageDataUrl: body.imageDataUrl,
+    alphaMaskUrl: body.alphaMaskUrl,
+    model: body.model,
+    generateNormal: body.generateNormal,
+    generateDepth: body.generateDepth,
+  });
+  res.json(result);
+});
+
+app.post('/api/kabuda/svg-promo', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<SvgPromoRequest>;
+  if (typeof body.headline !== 'string' || !body.headline.trim()) {
+    sendBadRequest(res, '缺少必填参数 headline（促销主标题）');
+    return;
+  }
+
+  const result = await kabudaClient.generateSvgPromo({
+    headline: body.headline.trim(),
+    subheadline: body.subheadline,
+    priceTag: body.priceTag,
+    badgeText: body.badgeText,
+    style: body.style,
+    width: body.width,
+    height: body.height,
+    model: body.model,
+  });
+  res.json(result);
+});
+
+/* ============================================================================
+ * Vision QA Judge & Natural-Language Canvas Command Bus Agent Routes
+ * ============================================================================ */
+
+app.post('/api/qa/judge', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<QaJudgeRequest>;
+  if (
+    typeof body.pristineJewelryUrl !== 'string' ||
+    !body.pristineJewelryUrl.trim() ||
+    typeof body.candidateImageUrl !== 'string' ||
+    !body.candidateImageUrl.trim()
+  ) {
+    sendBadRequest(res, '缺少必填参数 pristineJewelryUrl 或 candidateImageUrl');
+    return;
+  }
+
+  const result = await kabudaClient.judgeQa({
+    pristineJewelryUrl: body.pristineJewelryUrl,
+    candidateImageUrl: body.candidateImageUrl,
+    prompt: body.prompt,
+    metalPreset: body.metalPreset,
+    colorMetrics: body.colorMetrics,
+    model: body.model,
+  });
+  res.json(result);
+});
+
+app.post('/api/qa/consistency-check', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<CheckConsistencyRequest>;
+  if (typeof body.candidateImageUrl !== 'string' || !body.candidateImageUrl.trim()) {
+    sendBadRequest(res, '缺少必填参数 candidateImageUrl');
+    return;
+  }
+
+  const result = await kabudaClient.checkProductConsistency({
+    candidateImageUrl: body.candidateImageUrl.trim(),
+    referenceImageUrls: Array.isArray(body.referenceImageUrls) ? body.referenceImageUrls : [],
+    productName: typeof body.productName === 'string' ? body.productName : '当前商品',
+    visualIdentityAnchor: body.visualIdentityAnchor,
+    role: body.role,
+    model: body.model,
+  });
+  res.json(result);
+});
+
+app.post('/api/agent/plan', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<AgentPlanRequest>;
+  if (typeof body.instruction !== 'string' || !body.instruction.trim()) {
+    sendBadRequest(res, '缺少必填参数 instruction（自然语言设计指令）');
+    return;
+  }
+  if (!body.documentSnapshot || typeof body.documentSnapshot !== 'object') {
+    sendBadRequest(res, '缺少必填参数 documentSnapshot（当前画布文档快照）');
+    return;
+  }
+
+  const result = await planStudioAgentCommands(
+    {
+      instruction: body.instruction.trim(),
+      documentSnapshot: body.documentSnapshot,
+      previewDataUrl: body.previewDataUrl,
+      history: Array.isArray(body.history) ? body.history : undefined,
+      model: body.model,
+    },
+    kabudaClient,
+  );
+  res.json(result);
+});
+
+/* ============================================================================
+ * Wave 4 — Canva Product Analyzer, 5-Page Suite Generator & Multi-Turn Chat Director
+ * ============================================================================ */
+
+app.post('/api/agent/analyze-product', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<AnalyzeProductRequest> & {
+    fileName?: string;
+    userHint?: string;
+  };
+
+  const imageDataUrl =
+    typeof body.imageDataUrl === 'string' && body.imageDataUrl.trim()
+      ? body.imageDataUrl.trim()
+      : typeof body.cutoutDataUrl === 'string' && body.cutoutDataUrl.trim()
+        ? body.cutoutDataUrl.trim()
+        : '';
+
+  if (!imageDataUrl) {
+    sendBadRequest(res, '缺少必填参数 imageDataUrl（上传的珠宝商品图片 DataURL/URL）');
+    return;
+  }
+
+  const mergedHint = [body.hintText, body.fileName, body.userHint]
+    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    .map((item) => item.trim())
+    .join(' ');
+
+  const result = await kabudaClient.analyzeProduct({
+    imageDataUrl,
+    referenceImageUrls: Array.isArray(body.referenceImageUrls)
+      ? body.referenceImageUrls
+      : undefined,
+    cutoutDataUrl: body.cutoutDataUrl,
+    alphaMaskDataUrl: body.alphaMaskDataUrl,
+    normalMapDataUrl: body.normalMapDataUrl,
+    depthMapDataUrl: body.depthMapDataUrl,
+    preferredPlatform: body.preferredPlatform,
+    preferredStyleId: body.preferredStyleId,
+    hintText: mergedHint || undefined,
+    brandDna: body.brandDna,
+    model: body.model,
+  });
+  res.json(result);
+});
+
+app.post('/api/brand/extract-dna', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<ExtractBrandDnaRequest>;
+  if (!Array.isArray(body.referenceImageUrls) || body.referenceImageUrls.length === 0) {
+    sendBadRequest(res, '请至少上传 1 张品牌 KV 参考海报图');
+    return;
+  }
+
+  const result = await kabudaClient.extractBrandDna({
+    referenceImageUrls: body.referenceImageUrls,
+    brandNameHint: body.brandNameHint,
+    model: body.model,
+  });
+  res.json(result);
+});
+
+app.post('/api/kabuda/generate-suite', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<GenerateSuiteRequest>;
+  if (!body.brief || typeof body.brief !== 'object') {
+    sendBadRequest(res, '缺少必填参数 brief（ProductAnalysisBrief 商品解析简报）');
+    return;
+  }
+
+  const result = await kabudaClient.generateSuite({
+    brief: body.brief,
+    roles: Array.isArray(body.roles) ? body.roles : undefined,
+    model: body.model,
+    resolution: body.resolution,
+  });
+  res.json(result);
+});
+
+app.post('/api/kabuda/regenerate-page', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<RegenerateSinglePageRequest>;
+  if (!body.brief || typeof body.brief !== 'object' || !body.role) {
+    sendBadRequest(res, '缺少必填参数 brief 或 role');
+    return;
+  }
+
+  const result = await kabudaClient.regenerateSinglePage({
+    brief: body.brief,
+    role: body.role,
+    pageIndex: typeof body.pageIndex === 'number' ? body.pageIndex : 0,
+    userInstruction: body.userInstruction,
+    resolution: body.resolution,
+    model: body.model,
+  });
+  res.json(result);
+});
+
+app.post('/api/kabuda/split-jewelry-layer', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<SplitJewelryLayerRequest>;
+  if (
+    typeof body.currentPageImageUrl !== 'string' ||
+    !body.currentPageImageUrl.trim() ||
+    !body.brief ||
+    typeof body.brief !== 'object'
+  ) {
+    sendBadRequest(res, '缺少必填参数 currentPageImageUrl 或 brief');
+    return;
+  }
+
+  const result = await kabudaClient.splitJewelryLayer({
+    currentPageImageUrl: body.currentPageImageUrl.trim(),
+    brief: body.brief,
+    aspectRatio: body.aspectRatio,
+    needIsolatedProduct: body.needIsolatedProduct,
+  });
+  res.json(result);
+});
+
+app.post('/api/kabuda/reblend-resized', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<ReblendResizedJewelryRequest>;
+  if (
+    typeof body.compositeGuideImageUrl !== 'string' ||
+    !body.compositeGuideImageUrl.trim() ||
+    !body.brief ||
+    typeof body.brief !== 'object'
+  ) {
+    sendBadRequest(res, '缺少必填参数 compositeGuideImageUrl 或 brief');
+    return;
+  }
+
+  const result = await kabudaClient.reblendResizedJewelry({
+    compositeGuideImageUrl: body.compositeGuideImageUrl.trim(),
+    brief: body.brief,
+    role: body.role,
+    aspectRatio: body.aspectRatio,
+    scalePercent: typeof body.scalePercent === 'number' ? body.scalePercent : undefined,
+    userNote: body.userNote,
+  });
+  res.json(result);
+});
+
+app.post('/api/kabuda/inpaint-region', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<InpaintLocalRegionRequest>;
+  if (
+    typeof body.currentImageUrl !== 'string' ||
+    !body.currentImageUrl.trim() ||
+    typeof body.annotatedGuideImageUrl !== 'string' ||
+    !body.annotatedGuideImageUrl.trim() ||
+    typeof body.prompt !== 'string' ||
+    !body.prompt.trim()
+  ) {
+    sendBadRequest(res, '缺少必填参数 currentImageUrl、annotatedGuideImageUrl 或 prompt');
+    return;
+  }
+
+  const result = await kabudaClient.inpaintLocalRegion({
+    currentImageUrl: body.currentImageUrl.trim(),
+    annotatedGuideImageUrl: body.annotatedGuideImageUrl.trim(),
+    regionNormBox: body.regionNormBox ?? { x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
+    prompt: body.prompt.trim(),
+    brief: body.brief ?? null,
+    includeProductRefs: body.includeProductRefs,
+    customReferenceImageUrls: Array.isArray(body.customReferenceImageUrls)
+      ? body.customReferenceImageUrls.filter((u): u is string => typeof u === 'string' && Boolean(u.trim())).slice(0, 3)
+      : undefined,
+    aspectRatio: body.aspectRatio,
+  });
+  res.json(result);
+});
+
+/* ============================================================================
+ * Cross-Platform Built-In Browser Live Stream & Interactive Remote Control
+ * ============================================================================ */
+
+app.get('/api/browser/state', (_req: Request, res: Response) => {
+  res.json({
+    ok: true,
+    state: builtinBrowserManager.getState(),
+  });
+});
+
+app.get('/api/browser/stream', (req: Request, res: Response) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  builtinBrowserManager.addStreamSubscriber();
+
+  const sendSnapshot = (snap: LiveBrowserStateSnapshot) => {
+    try {
+      res.write(`data: ${JSON.stringify(snap)}\n\n`);
+    } catch {
+      // Ignore write after close
+    }
+  };
+
+  sendSnapshot(builtinBrowserManager.getState());
+  builtinBrowserManager.on('update', sendSnapshot);
+
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      // Ignore
+    }
+  }, 15_000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    builtinBrowserManager.off('update', sendSnapshot);
+    builtinBrowserManager.removeStreamSubscriber();
+  });
+});
+
+app.post('/api/browser/navigate', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { url?: string };
+  if (typeof body.url !== 'string' || !body.url.trim()) {
+    sendBadRequest(res, '缺少必填参数 url');
+    return;
+  }
+  const state = await builtinBrowserManager.navigateInteractive(body.url.trim());
+  res.json({ ok: true, state });
+});
+
+app.post('/api/browser/interact', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as {
+    type?: 'click' | 'wheel' | 'type' | 'key' | 'back' | 'forward' | 'reload';
+    nx?: number;
+    ny?: number;
+    deltaX?: number;
+    deltaY?: number;
+    text?: string;
+    key?: string;
+  };
+  if (!body.type) {
+    sendBadRequest(res, '缺少必填参数 type');
+    return;
+  }
+  const state = await builtinBrowserManager.interact({
+    type: body.type,
+    nx: body.nx,
+    ny: body.ny,
+    deltaX: body.deltaX,
+    deltaY: body.deltaY,
+    text: body.text,
+    key: body.key,
+  });
+  res.json({ ok: true, state });
+});
+
+app.post('/api/agent/browser-research', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<BrowserResearchRequest>;
+  const mode =
+    body.mode === 'inspect_url' ||
+    body.mode === 'web_search' ||
+    body.mode === 'taobao_search' ||
+    body.mode === 'inspect_active_tab' ||
+    body.mode === 'operate_browser'
+      ? body.mode
+      : body.url
+        ? 'inspect_url'
+        : 'web_search';
+
+  const result = await runBrowserAndSearchTask(
+    {
+      mode,
+      url: typeof body.url === 'string' ? body.url.trim() : undefined,
+      query: typeof body.query === 'string' ? body.query.trim() : undefined,
+      userMessage: typeof body.userMessage === 'string' ? body.userMessage.trim() : undefined,
+      extractBrandDna: body.extractBrandDna !== false,
+      keepBrowserOpen: body.keepBrowserOpen === true,
+      model: typeof body.model === 'string' && body.model.trim() ? body.model.trim() : undefined,
+    },
+    kabudaClient,
+  );
+  res.json(result);
+});
+
+/* ============================================================================
+ * E-Commerce Detail Page Workshop (Image Gen + Live HTML Stream + Retina PNG)
+ * ============================================================================ */
+
+app.post('/api/detail/plan-intake', (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { brief?: ProductAnalysisBrief };
+  if (!body.brief || typeof body.brief !== 'object') {
+    sendBadRequest(res, '缺少必填参数 brief');
+    return;
+  }
+  const intake = planDetailPageIntake(body.brief);
+  res.json({ ok: true, intake });
+});
+
+app.post('/api/detail/generate-stream', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as {
+    brief?: ProductAnalysisBrief;
+    lightingPreset?: StudioLightingPreset;
+    channel?: DetailChannelStyle;
+    intakeFields?: DetailIntakeField[];
+    extraAssets?: DetailIntakeExtraAssetSlot[];
+    imageModel?: string;
+    agentModel?: string;
+    reusedPhotos?: Partial<Record<DetailPagePhotoSlot['slotKey'], string>>;
+    userInstruction?: string;
+  };
+  if (!body.brief || typeof body.brief !== 'object') {
+    sendBadRequest(res, '缺少必填参数 brief');
+    return;
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  // NOTE: In Node 18+, `req.on('close')` fires as soon as the POST body finishes parsing —
+  // ALWAYS listen on `res.on('close')` to detect true client disconnect!
+  let closed = false;
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      closed = true;
+    }
+  });
+
+  const heartbeat = setInterval(() => {
+    if (!closed && !res.writableEnded) {
+      res.write(': keepalive\n\n');
+    }
+  }, 12_000);
+
+  const emitter = {
+    send(event: string, data: unknown) {
+      if (closed || res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    },
+  };
+
+  try {
+    await generateDetailPageStream(
+      kabudaClient,
+      {
+        brief: body.brief,
+        lightingPreset: body.lightingPreset ?? body.brief.lightingPreset ?? 'natural_raking',
+        channel: body.channel,
+        intakeFields: Array.isArray(body.intakeFields) ? body.intakeFields : undefined,
+        extraAssets: Array.isArray(body.extraAssets) ? body.extraAssets : undefined,
+        imageModel: body.imageModel,
+        agentModel: body.agentModel,
+        reusedPhotos: body.reusedPhotos,
+        userInstruction: body.userInstruction,
+      },
+      emitter,
+    );
+  } catch (err) {
+    emitter.send('error', {
+      message: err instanceof Error ? err.message : String(err),
+    });
+  } finally {
+    clearInterval(heartbeat);
+    if (!res.writableEnded) {
+      res.end();
+    }
+  }
+});
+
+app.post('/api/detail/edit-section', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as {
+    section?: DetailPageSectionBlock;
+    globalCss?: string;
+    instruction?: string;
+    target?: DetailPinpointTarget | null;
+    brief?: ProductAnalysisBrief | null;
+    photos?: DetailPagePhotoSlot[];
+    lightingPreset?: StudioLightingPreset;
+    agentModel?: string;
+    imageModel?: string;
+  };
+  if (!body.section || typeof body.instruction !== 'string' || !body.instruction.trim()) {
+    sendBadRequest(res, '缺少必填参数 section 或 instruction');
+    return;
+  }
+  const result = await editDetailPageSection(kabudaClient, {
+    section: body.section,
+    globalCss: body.globalCss ?? '',
+    instruction: body.instruction,
+    target: body.target ?? null,
+    brief: body.brief ?? null,
+    photos: Array.isArray(body.photos) ? body.photos : [],
+    lightingPreset: body.lightingPreset ?? body.brief?.lightingPreset ?? 'natural_raking',
+    agentModel: body.agentModel,
+    imageModel: body.imageModel,
+  });
+  res.json({ ok: true, ...result });
+});
+
+app.post('/api/detail/refine-html', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as {
+    currentHtml?: string;
+    instruction?: string;
+    brief?: ProductAnalysisBrief | null;
+    model?: string;
+  };
+  if (
+    typeof body.currentHtml !== 'string' ||
+    !body.currentHtml.trim() ||
+    typeof body.instruction !== 'string' ||
+    !body.instruction.trim()
+  ) {
+    sendBadRequest(res, '缺少必填参数 currentHtml 或 instruction');
+    return;
+  }
+  const result = await refineDetailPageHtml(kabudaClient, {
+    currentHtml: body.currentHtml,
+    instruction: body.instruction,
+    brief: body.brief ?? null,
+    model: body.model,
+  });
+  res.json({ ok: true, ...result });
+});
+
+app.post('/api/detail/reshoot-photo', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as {
+    brief?: ProductAnalysisBrief;
+    slot?: DetailPagePhotoSlot;
+    lightingPreset?: StudioLightingPreset;
+    userInstruction?: string;
+    model?: string;
+  };
+  if (!body.brief || !body.slot) {
+    sendBadRequest(res, '缺少必填参数 brief 或 slot');
+    return;
+  }
+  const result = await reshootDetailPagePhoto(kabudaClient, {
+    brief: body.brief,
+    slot: body.slot,
+    lightingPreset: body.lightingPreset ?? body.brief.lightingPreset ?? 'natural_raking',
+    userInstruction: body.userInstruction,
+    model: body.model,
+  });
+  res.json({ ok: true, ...result });
+});
+
+app.post('/api/detail/export-png', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as {
+    html?: string;
+    photos?: Array<{ slotKey: string; imageUrl?: string }>;
+    mode?: 'long' | 'slices';
+  };
+  if (typeof body.html !== 'string' || !body.html.trim()) {
+    sendBadRequest(res, '缺少必填参数 html');
+    return;
+  }
+  const result = await exportDetailPageToPng({
+    html: body.html,
+    photos: Array.isArray(body.photos) ? body.photos : [],
+    mode: body.mode === 'slices' ? 'slices' : 'long',
+  });
+  res.json({ ok: true, ...result });
+});
+
+app.post('/api/agent/chat', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Partial<AgentChatRequest>;
+  if (typeof body.message !== 'string' || !body.message.trim()) {
+    sendBadRequest(res, '缺少必填参数 message（对话消息文本）');
+    return;
+  }
+
+  const fallbackSnapshot: AgentDocumentSnapshot = {
+    documentName: 'Lumina 套图画布',
+    pageTitle: '01 主图封面',
+    suiteRole: 'hero_cover',
+    width: 1080,
+    height: 1440,
+    selectedLayerId: null,
+    layers: [],
+    roiBox: null,
+    relight: { ...DEFAULT_RELIGHT_CONFIG },
+    triZone: { ...DEFAULT_TRIZONE_CONFIG },
+    lastColorMetrics: null,
+  };
+
+  const result = await handleStudioAgentChat(
+    {
+      message: body.message.trim(),
+      history: Array.isArray(body.history) ? body.history : [],
+      activePageIndex:
+        typeof body.activePageIndex === 'number' && Number.isFinite(body.activePageIndex)
+          ? Math.max(0, Math.round(body.activePageIndex))
+          : 0,
+      pagesOverview: Array.isArray(body.pagesOverview) ? body.pagesOverview : [],
+      documentSnapshot:
+        body.documentSnapshot && typeof body.documentSnapshot === 'object'
+          ? body.documentSnapshot
+          : fallbackSnapshot,
+      productBrief: body.productBrief ?? null,
+      allPageSnapshots: Array.isArray(body.allPageSnapshots) ? body.allPageSnapshots : undefined,
+      previewDataUrl: body.previewDataUrl,
+      model: body.model,
+    },
+    kabudaClient,
+  );
+  res.json(result);
+});
+
+/* ============================================================================
+ * 404 & Global Error Handling Middleware
+ * ============================================================================ */
+
+app.use('/api', (req: Request, res: Response) => {
+  res.status(404).json({
+    ok: false,
+    error: `Unknown BFF endpoint: ${req.method} ${req.originalUrl}`,
+    message: `未找到接口：${req.method} ${req.originalUrl}`,
+    code: 'NOT_FOUND',
+  });
+});
+
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof KabudaUpstreamError) {
+    const status = err.status >= 400 && err.status < 600 ? err.status : 502;
+    res.status(status).json({
+      ok: false,
+      error: err.message,
+      message: err.message,
+      code: err.code,
+      details: err.details,
+    });
+    return;
+  }
+
+  const message = err instanceof Error ? err.message : 'Internal server error';
+  console.error('[lumina-bff] Unhandled error:', err);
+  res.status(500).json({
+    ok: false,
+    error: message,
+    message,
+    code: 'INTERNAL_SERVER_ERROR',
+  });
+});
+
+/* ============================================================================
+ * Optional Production Static Frontend Serving (Desktop Electron & `npm start`)
+ * ============================================================================ */
+
+function mountStaticFrontendIfPresent(staticDir?: string): void {
+  const candidates = [
+    staticDir,
+    process.env.LUMINA_STATIC_DIR,
+    path.resolve(process.cwd(), 'dist'),
+  ].filter((p): p is string => Boolean(p));
+
+  for (const dir of candidates) {
+    const idxFile = path.join(dir, 'index.html');
+    if (existsSync(idxFile)) {
+      app.use(express.static(dir, { maxAge: '1h' }));
+      app.get(/^(?!\/api(?:\/|$)).*/, (_req: Request, res: Response) => {
+        res.sendFile(idxFile);
+      });
+      return;
+    }
+  }
+}
+
+/* ============================================================================
+ * Server Bootstrap & Graceful Shutdown
+ * ============================================================================ */
+
+export function startLuminaServer(options?: {
+  port?: number;
+  host?: string;
+  staticDir?: string;
+}): Promise<{ server: http.Server; port: number; url: string }> {
+  const serveStatic =
+    Boolean(options?.staticDir) ||
+    process.env.LUMINA_SERVE_STATIC === '1' ||
+    process.env.NODE_ENV === 'production';
+  if (serveStatic) {
+    mountStaticFrontendIfPresent(options?.staticDir);
+  }
+  const targetPort = options?.port ?? PORT;
+  const targetHost = options?.host ?? '127.0.0.1';
+
+  return new Promise((resolve, reject) => {
+    const srv = app.listen(targetPort, targetHost, () => {
+      const addr = srv.address();
+      const boundPort = typeof addr === 'object' && addr ? addr.port : targetPort;
+      const status = kabudaClient.getStatus();
+      const modeLabel = status.configured ? 'LIVE (Kabuda Gateway)' : 'UNBOUND (Waiting for Login)';
+      const url = `http://${targetHost}:${boundPort}`;
+      console.log(
+        `[kabuda-lumina-bff] Listening on ${url} | mode=${modeLabel} | gateway=${status.baseUrl} | config=${activeAuthSource}`,
+      );
+      resolve({ server: srv, port: boundPort, url });
+    });
+    srv.on('error', reject);
+  });
+}
+
+if (process.env.LUMINA_NO_AUTO_LISTEN !== '1') {
+  void startLuminaServer({ port: PORT, host: '0.0.0.0' }).then(({ server }) => {
+    const shutdown = (signal: string) => {
+      console.log(`[kabuda-lumina-bff] Received ${signal}, shutting down cleanly...`);
+      server.close(() => {
+        process.exit(0);
+      });
+    };
+    process.on('SIGINT', () => shutdown('SIGINT'));
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+  });
+}
+
+export { app, kabudaClient };

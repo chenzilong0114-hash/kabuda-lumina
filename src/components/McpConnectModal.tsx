@@ -394,21 +394,22 @@ http_headers = { Authorization = "Bearer ${token}" }
             )}
           </div>
 
-          {/* 11 Exposed MCP Tools Summary */}
+          {/* 15 Exposed MCP Tools Summary */}
           <div className="rounded-2xl border border-[#e5e7eb] bg-[#f8f9fb] p-4">
             <div className="text-[13.5px] font-bold text-[#18181b]">
-              已开放 11 个 MCP 工具（单图 + 套图 + 详情页 + 资产收集回填）
+              已开放 15 个 MCP 工具（全自动 Harness 闭环 + 本地电商记忆 + 飞书回填）
             </div>
             <div className="mt-2.5 flex flex-wrap gap-2">
               {[
+                ['run_autonomous_mission', '⚡ 一句话全自动闭环 + 质检修复'],
+                ['get_mission_status', '查询 / 断点续跑任务'],
+                ['get_studio_memory', '读取本机店铺记忆'],
+                ['save_studio_memory', '写入永久电商规则'],
                 ['generate_image', '单/批量出图 + 透明底'],
                 ['generate_ecommerce_suite', '5 张电商主图套图'],
                 ['generate_detail_page', '6 屏详情页 + 切片导出'],
-                ['analyze_product', '跨行业多图识品'],
-                ['extract_brand_dna', '品牌 DNA 拆解'],
                 ['list_assets', '检索/批量收集资产'],
                 ['get_asset', '取本地路径/公网直链'],
-                ['get_studio_status', '查余额与在线状态'],
               ].map(([name, desc]) => (
                 <div
                   key={name}

@@ -11,6 +11,7 @@ import {
   apiClient,
   ApiClientError,
   type AgentChatResponse,
+  type GeneratedSuiteBackdropItem,
   type KabudaAuthSessionView,
   type SvgPromoRequest,
 } from '../services/apiClient';
@@ -78,9 +79,14 @@ import {
   type DetailPageSectionBlock,
   type DetailPinpointTarget,
   type EcommercePlatform,
+  type HarnessRunView,
   type StudioLightingPreset,
+  type StudioMemoryCategory,
+  type StudioMemorySnapshot,
+  type StudioStoreProfile,
   type LayerNode,
   type ProductAnalysisBrief,
+  type ProductConsistencyResult,
   type QaJudgeReport,
   type RoiBox,
   type StudioDocument,
@@ -326,6 +332,32 @@ export interface StudioOrchestratorApi {
   handleBindKabudaApiKey: (params: { origin?: string; apiKey: string }) => Promise<boolean>;
   handleRedeemKabudaCard: (code: string) => Promise<boolean>;
   handleLogoutKabuda: () => Promise<void>;
+  /* Visual Agent Harness & Local E-Commerce Studio Memory (v1.2.0) */
+  harnessModeEnabled: boolean;
+  setHarnessModeEnabled: (enabled: boolean) => void;
+  harnessBudgetCny: number;
+  setHarnessBudgetCny: (budget: number) => void;
+  harnessQualityThreshold: number;
+  setHarnessQualityThreshold: (score: number) => void;
+  handleStartHarnessRun: (goal: string) => Promise<void>;
+  handleResumeHarnessRun: (
+    runId: string,
+    payload: { userReply?: string; uploadedFiles?: File[]; addBudgetCny?: number },
+  ) => Promise<void>;
+  handleCancelHarnessRun: (runId: string) => Promise<void>;
+  studioMemory: StudioMemorySnapshot | null;
+  memoryModalOpen: boolean;
+  setMemoryModalOpen: (open: boolean) => void;
+  refreshStudioMemory: () => Promise<void>;
+  handleAddStudioMemory: (req: {
+    category: StudioMemoryCategory;
+    contentZh: string;
+    promptDirectiveEn?: string;
+    pinned?: boolean;
+  }) => Promise<void>;
+  handleTogglePinStudioMemory: (id: string, pinned: boolean) => Promise<void>;
+  handleDeleteStudioMemory: (id: string) => Promise<void>;
+  handleSaveStoreProfile: (patch: Partial<StudioStoreProfile>) => Promise<void>;
   /* Direct In-Chat Image & Underlay ("垫图") Actions */
   handleUseGeneratedAsUnderlay: (imageUrl: string) => void;
   handleSendGeneratedToCanvas: (imageUrl: string, title?: string) => Promise<void>;
@@ -474,6 +506,14 @@ export function useStudioOrchestrator(
   const [refiningDetailHtml, setRefiningDetailHtml] = useState(false);
   const [exportingDetailMode, setExportingDetailMode] = useState<'long' | 'slices' | null>(null);
 
+  // Visual Agent Harness & Persistent Local E-Commerce Memory State
+  const [harnessModeEnabled, setHarnessModeEnabled] = useState(true);
+  const [harnessBudgetCny, setHarnessBudgetCny] = useState(3.5);
+  const [harnessQualityThreshold, setHarnessQualityThreshold] = useState(85);
+  const [studioMemory, setStudioMemory] = useState<StudioMemorySnapshot | null>(null);
+  const [memoryModalOpen, setMemoryModalOpen] = useState(false);
+  const activeHarnessStreamsRef = useRef<Map<string, EventSource>>(new Map());
+
   const updateSplitSession = useCallback((patch: Partial<SplitResizeSession>) => {
     setSplitSession((prev) => (prev ? { ...prev, ...patch } : null));
   }, []);
@@ -514,6 +554,65 @@ export function useStudioOrchestrator(
             setAccountModalOpen(true);
           }
         }
+        apiClient
+          .getStudioMemory({ timeoutMs: 10_000 })
+          .then((memRes) => {
+            if (memRes?.memory) {
+              setStudioMemory(memRes.memory);
+              if (memRes.memory.storeProfile?.defaultBudgetCny) {
+                setHarnessBudgetCny(memRes.memory.storeProfile.defaultBudgetCny);
+              }
+              if (memRes.memory.storeProfile?.defaultQualityThreshold) {
+                setHarnessQualityThreshold(memRes.memory.storeProfile.defaultQualityThreshold);
+              }
+            }
+          })
+          .catch(() => {});
+        apiClient
+          .listHarnessRuns({ timeoutMs: 10_000 })
+          .then((runsRes) => {
+            const latest = runsRes?.runs?.[0];
+            if (!latest) return;
+            const curStore = useStudioStore.getState();
+            const alreadyShown = curStore.chatMessages.some((m) => m.harnessRunId === latest.id);
+            const isRecent = Date.now() - latest.updatedAt < 12 * 3600 * 1000;
+            if (!alreadyShown && isRecent && curStore.chatMessages.length === 0) {
+              const msgId = curStore.appendChatMessage({
+                role: 'assistant',
+                kind: 'harness_run',
+                content: latest.finalSummaryZh || latest.activeLabelZh || latest.goal,
+                harnessRunId: latest.id,
+                harnessRun: latest,
+              });
+              if (
+                latest.status === 'planning' ||
+                latest.status === 'running' ||
+                latest.status === 'verifying' ||
+                latest.status === 'repairing'
+              ) {
+                const es = new EventSource(`/api/harness/runs/${encodeURIComponent(latest.id)}/stream`);
+                activeHarnessStreamsRef.current.set(latest.id, es);
+                es.onmessage = (ev) => {
+                  try {
+                    const p = JSON.parse(ev.data) as { type?: string; run?: HarnessRunView };
+                    if (p.run) {
+                      useStudioStore.getState().updateChatMessage(msgId, {
+                        harnessRun: p.run,
+                        content: p.run.finalSummaryZh || p.run.activeLabelZh || '',
+                      });
+                    }
+                    if (p.type === 'run_completed' || p.type === 'run_failed' || p.type === 'run_cancelled') {
+                      es.close();
+                      activeHarnessStreamsRef.current.delete(latest.id);
+                    }
+                  } catch {
+                    // ignore
+                  }
+                };
+              }
+            }
+          })
+          .catch(() => {});
 
         useStudioStore.getState().setKabudaBalance({
           configured: balanceRes.configured,
@@ -4291,6 +4390,290 @@ export function useStudioOrchestrator(
     pushToast('success', '已下载完整离线 HTML 详情页源码');
   }, [pushToast]);
 
+  /* ---------------- Autonomous Visual Agent Harness & Local Memory Actions ---------------- */
+  const refreshStudioMemory = useCallback(async () => {
+    try {
+      const res = await apiClient.getStudioMemory();
+      if (res?.memory) {
+        setStudioMemory(res.memory);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleAddStudioMemory = useCallback(
+    async (req: {
+      category: StudioMemoryCategory;
+      contentZh: string;
+      promptDirectiveEn?: string;
+      pinned?: boolean;
+    }) => {
+      const res = await apiClient.addStudioMemory(req);
+      setStudioMemory(res.memory);
+      pushToast('success', '已写入本机长期电商记忆', req.contentZh.slice(0, 42));
+    },
+    [pushToast],
+  );
+
+  const handleTogglePinStudioMemory = useCallback(async (id: string, pinned: boolean) => {
+    const res = await apiClient.updateStudioMemory(id, { pinned });
+    setStudioMemory(res.memory);
+  }, []);
+
+  const handleDeleteStudioMemory = useCallback(
+    async (id: string) => {
+      const res = await apiClient.deleteStudioMemory(id);
+      setStudioMemory(res.memory);
+      pushToast('info', '已移除该条本地记忆');
+    },
+    [pushToast],
+  );
+
+  const handleSaveStoreProfile = useCallback(
+    async (patch: Partial<StudioStoreProfile>) => {
+      const res = await apiClient.updateStoreProfile(patch);
+      setStudioMemory(res.memory);
+      if (res.storeProfile.defaultBudgetCny) {
+        setHarnessBudgetCny(res.storeProfile.defaultBudgetCny);
+      }
+      if (res.storeProfile.defaultQualityThreshold) {
+        setHarnessQualityThreshold(res.storeProfile.defaultQualityThreshold);
+      }
+      pushToast('success', '店铺长期档案已保存至本机');
+    },
+    [pushToast],
+  );
+
+  const attachHarnessStream = useCallback(
+    (runId: string, msgId: string) => {
+      const existing = activeHarnessStreamsRef.current.get(runId);
+      if (existing) {
+        existing.close();
+        activeHarnessStreamsRef.current.delete(runId);
+      }
+
+      const es = new EventSource(`/api/harness/runs/${encodeURIComponent(runId)}/stream`);
+      activeHarnessStreamsRef.current.set(runId, es);
+
+      es.onmessage = (ev) => {
+        try {
+          const payload = JSON.parse(ev.data) as {
+            type?: string;
+            run?: HarnessRunView;
+            sync?: {
+              brandDna?: BrandDnaProfile;
+              productBrief?: ProductAnalysisBrief;
+              suitePages?: GeneratedSuiteBackdropItem[];
+              suiteConsistency?: Record<number, ProductConsistencyResult>;
+              detailPage?: DetailPageProjectState;
+              switchViewMode?: 'flow_waterfall' | 'suite_grid' | 'detail_html';
+            };
+          };
+
+          if (payload.run) {
+            useStudioStore.getState().updateChatMessage(msgId, {
+              harnessRun: payload.run,
+              content: payload.run.finalSummaryZh || payload.run.activeLabelZh || '',
+            });
+          }
+
+          const sync = payload.sync;
+          if (sync) {
+            if (sync.brandDna) {
+              handleApplyExtractedBrandDna(sync.brandDna);
+            }
+            if (sync.productBrief) {
+              useStudioStore.getState().setProductBrief(sync.productBrief);
+            }
+            if (sync.suitePages && sync.suitePages.length > 0) {
+              const curBrief =
+                sync.productBrief ??
+                useStudioStore.getState().productBrief ??
+                createDefaultProductBrief();
+              const builtDocs = sync.suitePages.map((item, idx) => {
+                const d = assembleSuiteDocumentFromBackdropItem(item, curBrief, idx, {
+                  width: 1024,
+                  height: 1024,
+                });
+                if (sync.suiteConsistency?.[idx]) {
+                  d.consistencyCheck = sync.suiteConsistency[idx];
+                }
+                return d;
+              });
+              useStudioStore.getState().replaceSuitePages(builtDocs, 0);
+            } else if (sync.suiteConsistency) {
+              const curPages = useStudioStore.getState().suitePages;
+              if (curPages.length > 0) {
+                const patched = curPages.map((doc, idx) =>
+                  sync.suiteConsistency?.[idx]
+                    ? { ...doc, consistencyCheck: sync.suiteConsistency[idx] }
+                    : doc,
+                );
+                useStudioStore
+                  .getState()
+                  .replaceSuitePages(patched, useStudioStore.getState().activePageIndex);
+              }
+            }
+            if (sync.detailPage) {
+              setDetailPage(sync.detailPage);
+            }
+            if (sync.switchViewMode) {
+              useStudioStore.getState().setCanvaViewMode(sync.switchViewMode);
+            }
+          }
+
+          if (
+            payload.type === 'run_completed' ||
+            payload.type === 'run_failed' ||
+            payload.type === 'run_cancelled'
+          ) {
+            es.close();
+            activeHarnessStreamsRef.current.delete(runId);
+            void refreshGatewayStatus(true);
+            void refreshStudioMemory();
+            if (payload.type === 'run_completed') {
+              pushToast('success', '闭环 Harness 任务已全部验收交付', payload.run?.finalSummaryZh);
+            } else if (payload.type === 'run_failed') {
+              pushToast('error', '闭环任务遇到异常', payload.run?.error);
+            }
+          }
+        } catch {
+          // ignore malformed SSE packet
+        }
+      };
+
+      es.onerror = () => {
+        // Keep silent on transient reconnect
+      };
+    },
+    [handleApplyExtractedBrandDna, pushToast, refreshGatewayStatus, refreshStudioMemory],
+  );
+
+  const launchHarnessMissionInternal = useCallback(
+    async (goal: string, alreadyLoggedUserMessage: boolean) => {
+      const store = useStudioStore.getState();
+      if (!alreadyLoggedUserMessage) {
+        store.appendChatMessage({
+          role: 'user',
+          kind: 'plain',
+          content: goal,
+        });
+      }
+
+      try {
+        const res = await apiClient.startHarnessRun({
+          goal,
+          maxBudgetCny: harnessBudgetCny,
+          qualityThreshold: harnessQualityThreshold,
+          callerLabel: 'Kabuda Lumina 助理',
+          context: {
+            productBrief: store.productBrief,
+            referenceImageUrls: store.productBrief?.referenceImageUrls ?? [],
+            activeBrandDna,
+            lightingPreset,
+            selectedImageModel: store.selectedImageModel,
+            selectedAgentModel: store.selectedAgentModel,
+            hasSuitePages: store.suitePages.length > 0,
+            suiteCount: store.suitePages.length,
+            hasDetailPage: Boolean(detailPage),
+            activeViewMode: store.canvaViewMode,
+          },
+        });
+        const msgId = store.appendChatMessage({
+          role: 'assistant',
+          kind: 'harness_run',
+          content: res.run.activeLabelZh || '已启动闭环 Harness 执行...',
+          harnessRunId: res.run.id,
+          harnessRun: res.run,
+        });
+        attachHarnessStream(res.run.id, msgId);
+      } catch (err) {
+        pushToast(
+          'error',
+          '启动闭环任务失败',
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+    },
+    [
+      activeBrandDna,
+      attachHarnessStream,
+      detailPage,
+      harnessBudgetCny,
+      harnessQualityThreshold,
+      lightingPreset,
+      pushToast,
+    ],
+  );
+
+  const handleStartHarnessRun = useCallback(
+    async (goal: string) => {
+      await launchHarnessMissionInternal(goal, false);
+    },
+    [launchHarnessMissionInternal],
+  );
+
+  const handleResumeHarnessRun = useCallback(
+    async (
+      runId: string,
+      payload: { userReply?: string; uploadedFiles?: File[]; addBudgetCny?: number },
+    ) => {
+      try {
+        const uploadedImageDataUrls: string[] = [];
+        if (payload.uploadedFiles?.length) {
+          for (const file of payload.uploadedFiles.slice(0, 6)) {
+            let dataUrl = await readFileAsDataUrl(file);
+            const lower = file.name.toLowerCase();
+            if (lower.endsWith('.heic') || lower.endsWith('.heif')) {
+              const conv = await apiClient.normalizeUploadedFile({ dataUrl, fileName: file.name });
+              dataUrl = conv.imageDataUrl;
+            }
+            uploadedImageDataUrls.push(dataUrl);
+          }
+        }
+        const res = await apiClient.resumeHarnessRun(runId, {
+          userReply: payload.userReply,
+          uploadedImageDataUrls: uploadedImageDataUrls.length > 0 ? uploadedImageDataUrls : undefined,
+          addBudgetCny: payload.addBudgetCny,
+        });
+        const targetMsg = useStudioStore
+          .getState()
+          .chatMessages.find((m) => m.harnessRunId === runId);
+        if (targetMsg) {
+          useStudioStore.getState().updateChatMessage(targetMsg.id, {
+            harnessRun: res.run,
+          });
+          attachHarnessStream(runId, targetMsg.id);
+        }
+      } catch (err) {
+        pushToast('error', '从断点恢复失败', err instanceof Error ? err.message : String(err));
+      }
+    },
+    [attachHarnessStream, pushToast],
+  );
+
+  const handleCancelHarnessRun = useCallback(async (runId: string) => {
+    try {
+      const res = await apiClient.cancelHarnessRun(runId);
+      const es = activeHarnessStreamsRef.current.get(runId);
+      if (es) {
+        es.close();
+        activeHarnessStreamsRef.current.delete(runId);
+      }
+      const targetMsg = useStudioStore
+        .getState()
+        .chatMessages.find((m) => m.harnessRunId === runId);
+      if (targetMsg) {
+        useStudioStore.getState().updateChatMessage(targetMsg.id, {
+          harnessRun: res.run,
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const handleSendAgentChat = useCallback(
     async (rawText: string) => {
       const text = rawText.trim();
@@ -4413,6 +4796,16 @@ export function useStudioOrchestrator(
         kind: 'plain',
         content: text,
       });
+
+      // Route to Autonomous Visual Agent Harness when Harness mode is ON and message is not a ¥0 micro-canvas tweak
+      const isMicroCanvasEdit =
+        /^(?:撤销|重做|放大|缩小|居中)$|(?:把|将).{0,12}(?:字号|字体|文字|价格|标题|颜色|透明度|位置|亮度|对比度).{0,12}(?:改成|调大|调小|换成|左移|右移|上移|下移)/i.test(
+          text,
+        );
+      if (harnessModeEnabled && !isMicroCanvasEdit) {
+        await launchHarnessMissionInternal(text, true);
+        return;
+      }
 
       store.setProcessing(true, 'AI 设计总监正在解析并调整画布...');
       try {
@@ -4693,6 +5086,8 @@ export function useStudioOrchestrator(
       handleGenerateFullSuite,
       handleRegenerateSinglePage,
       handleStartSplitResize,
+      harnessModeEnabled,
+      launchHarnessMissionInternal,
       pushToast,
       refreshGatewayStatus,
     ],
@@ -4765,6 +5160,23 @@ export function useStudioOrchestrator(
     handleBindKabudaApiKey,
     handleRedeemKabudaCard,
     handleLogoutKabuda,
+    harnessModeEnabled,
+    setHarnessModeEnabled,
+    harnessBudgetCny,
+    setHarnessBudgetCny,
+    harnessQualityThreshold,
+    setHarnessQualityThreshold,
+    handleStartHarnessRun,
+    handleResumeHarnessRun,
+    handleCancelHarnessRun,
+    studioMemory,
+    memoryModalOpen,
+    setMemoryModalOpen,
+    refreshStudioMemory,
+    handleAddStudioMemory,
+    handleTogglePinStudioMemory,
+    handleDeleteStudioMemory,
+    handleSaveStoreProfile,
     handleUseGeneratedAsUnderlay,
     handleSendGeneratedToCanvas,
     lightingPreset,

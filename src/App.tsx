@@ -13,6 +13,7 @@ import { KabudaAccountModal } from './components/KabudaAccountModal';
 import { McpConnectModal } from './components/McpConnectModal';
 import { ProjectAndAssetsModal } from './components/ProjectAndAssetsModal';
 import { SimpleSinglePageStage } from './components/SimpleSinglePageStage';
+import { StudioMemoryModal } from './components/StudioMemoryModal';
 import { SuiteFilmstrip } from './components/SuiteFilmstrip';
 import { SuiteGridBoard } from './components/SuiteGridBoard';
 import { ToastHost } from './components/ToastHost';
@@ -213,6 +214,11 @@ export const App: React.FC = () => {
         onOpenMcpModal={() => {
           setMcpModalOpen(true);
           void refreshMcpStatus();
+        }}
+        memoryCount={orchestrator.studioMemory?.entries.length ?? 0}
+        onOpenMemoryModal={() => {
+          orchestrator.setMemoryModalOpen(true);
+          void orchestrator.refreshStudioMemory();
         }}
         hasDetailPage={Boolean(orchestrator.detailPage?.sections?.length || orchestrator.detailPage?.html)}
         detailStreaming={orchestrator.detailStreamState.active}
@@ -429,6 +435,17 @@ export const App: React.FC = () => {
               orchestrator.handleSubmitDetailIntake(msgId, reuseMainPhotos)
             }
             detailGenerating={orchestrator.detailStreamState.active}
+            harnessModeEnabled={orchestrator.harnessModeEnabled}
+            onToggleHarnessMode={(v) => orchestrator.setHarnessModeEnabled(v)}
+            harnessBudgetCny={orchestrator.harnessBudgetCny}
+            onChangeHarnessBudget={(b) => orchestrator.setHarnessBudgetCny(b)}
+            memoryCount={orchestrator.studioMemory?.entries.length ?? 0}
+            onOpenMemoryModal={() => {
+              orchestrator.setMemoryModalOpen(true);
+              void orchestrator.refreshStudioMemory();
+            }}
+            onCancelHarnessRun={(id) => void orchestrator.handleCancelHarnessRun(id)}
+            onResumeHarnessRun={(id, p) => orchestrator.handleResumeHarnessRun(id, p)}
           />
         )}
       </div>
@@ -473,6 +490,17 @@ export const App: React.FC = () => {
         onRedeemCard={(code) => orchestrator.handleRedeemKabudaCard(code)}
         onLogout={() => orchestrator.handleLogoutKabuda()}
         onRefresh={() => orchestrator.refreshGatewayStatus(false)}
+      />
+
+      {/* Persistent Local E-Commerce Studio Memory Modal */}
+      <StudioMemoryModal
+        open={orchestrator.memoryModalOpen}
+        onClose={() => orchestrator.setMemoryModalOpen(false)}
+        memory={orchestrator.studioMemory}
+        onAddMemory={(req) => orchestrator.handleAddStudioMemory(req)}
+        onTogglePinMemory={(id, pinned) => orchestrator.handleTogglePinStudioMemory(id, pinned)}
+        onDeleteMemory={(id) => orchestrator.handleDeleteStudioMemory(id)}
+        onSaveStoreProfile={(patch) => orchestrator.handleSaveStoreProfile(patch)}
       />
 
       {/* Stateless Self-Healing MCP Connect Center (Feishu / OpenClaw / DSH / Codex / Antigravity) */}

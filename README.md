@@ -1,18 +1,20 @@
-# Kabuda AI · Lumina 视觉工坊 (v1.1.0)
+# Kabuda AI · Lumina 视觉工坊 (v1.2.0)
 
-**Kabuda Lumina** 是专为 **Kabuda AI（New API）多模态算力网关** 打造的开源视觉创作与 AI 资产载体（**macOS & Windows 双端原生桌面应用 + Web 工作台 + 无状态自愈 MCP 服务 · MIT 开源 · 零广告**）。
+**Kabuda Lumina** 是专为 **Kabuda AI（New API）多模态算力网关** 打造的开源 **AI 电商视觉 Agent Harness 与创作工坊**（**macOS & Windows 双端原生桌面应用 + Web 工作台 + 本地长期记忆 + 无状态自愈 MCP · MIT 开源 · 零广告**）。
 
-与姊妹产品 [Kabuda Canvas（卡布达画布）](https://github.com/chenzilong0114-hash/kabuda-canvas) 保持 **100% 统一 Kabuda AI 品牌视觉与基因**：Canvas 专注视频与漫剧无限画布，**Lumina 同时覆盖「Flow 瀑布流单图自由创作」+「全行业电商 5 张主图套图 & 6 屏详情页」+「飞书 / OpenClaw / DSH / Codex 免断连 MCP 载体」**。
+与姊妹产品 [Kabuda Canvas（卡布达画布）](https://github.com/chenzilong0114-hash/kabuda-canvas) 保持 **100% 统一 Kabuda AI 品牌视觉与基因**：Canvas 专注视频与漫剧无限画布，**Lumina 专注「闭环自检 Visual Agent Harness + 本机电商长期记忆 + Flow 瀑布流单图创作 + 5 张电商主图套图 & 6 屏详情页 + 飞书/OpenClaw/DSH/Codex 免断连 MCP」**。
 
 ---
 
 ## 核心能力
 
+- **自主闭环 Visual Agent Harness（不半路停下 · 自动验收修复）**：发一句完整电商需求，服务端自主拆解多步任务树（品牌 DNA 拆解 → 跨行业识品 → 批量生图/套图 → VLM 视觉打分验收 → **低于及格线自动诊断缺陷并重绘修复** → 6 屏详情页与切片交付），内置人民币预算护栏与 Human-in-the-Loop 断点续跑。
+- **本机持久化电商长期记忆库（`~/.kabuda-lumina/memory/studio-memory.json`）**：记住你的店铺长期档案、审美偏好、严格红线（如“饰品上身宁小勿大、禁止廉价红贴纸”）、历史 SKU 交付经验，并在每次质检修复后**自动沉淀防踩坑规则**；越用越懂你的店铺，数据 100% 留在本机。
 - **Flow 灵感瀑布流单图 / 批量工坊（对标 Google Flow 布局 · 瓷白电光蓝统一美学）**：不局限于电商！支持自由单图/1~4 张批量出图、自然画幅瀑布流展示、底部悬浮磨砂指令胶囊、1~6 张参考图连续迭代、原生透明底免抠 PNG，且单图可一键送去精修或转为 5 张电商套图。
-- **内置无状态自愈 MCP 服务（飞书 + OpenClaw / DSH / Codex / Antigravity 载体）**：
+- **内置无状态自愈 MCP 服务（15 个工具 · 飞书 + OpenClaw / DSH / Codex / Antigravity 载体）**：
   - 启动即开放 Streamable HTTP 端点 `http://127.0.0.1:8787/mcp`（持久化 Bearer Token，零 404 断连）与零依赖自愈 Stdio 桥接 `scripts/mcp-stdio.mjs`。
-  - 开放 **11 个 MCP 工具**（`generate_image` / `generate_ecommerce_suite` / `generate_detail_page` / `analyze_product` / `extract_brand_dna` / `list_assets` / `get_asset` / `delete_asset` / `get_studio_status` / `list_models` / `get_lumina_rules`）。
-  - 外部智能体在飞书下达生图指令后，图片实时落盘 `~/.kabuda-lumina/workspace-assets/`、实时 SSE 推送至桌面端瀑布流，并返回 `localFilePath` 与 `publicImageUrl` 供飞书消息卡片 / 多维表格自动收集回填。
+  - 开放 **15 个 MCP 工具**（含 `run_autonomous_mission` 一句话全自动闭环、`get_mission_status` 断点续跑、`get_studio_memory` / `save_studio_memory` 读写本机店铺记忆、`generate_image` / `generate_ecommerce_suite` / `generate_detail_page` / `list_assets` / `get_asset` 等）。
+  - 外部智能体在飞书下达生图或全链路任务后，图片实时落盘 `~/.kabuda-lumina/workspace-assets/`、实时 SSE 推送至桌面端瀑布流，并返回 `localFilePath` 与 `publicImageUrl` 供飞书消息卡片 / 多维表格自动收集回填。
 
 - **全行业商品智能识别 & 锁定真实上身比例**：美妆护肤、数码潮电、箱包服饰、茶饮礼盒、家居摆件、珠宝饰品通用；支持 1–6 张多角度手机实拍（macOS 原生兼容 `.HEIC`），自动识别上身参考图并锁死真实物理比例，告别 AI 夸张失真。
 - **5 张 2K 商业主图套图 + 自动产品一致性核验**：并发生成封面主图、120mm 工艺微距、实拍比例上身/场景图、礼盒氛围图与卖点海报；内置商业影棚光学预设（自然侧逆光 / 高奢柔光箱 / 午后窗影 / 清冷极简）与自动一致性对比复查。

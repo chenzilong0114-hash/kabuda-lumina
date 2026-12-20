@@ -607,7 +607,154 @@ export type AgentChatMessageKind =
   | 'edit_receipt'
   | 'generated_image'
   | 'browser_research'
+  | 'harness_run'
   | 'plain';
+
+export type HarnessRunStatus =
+  | 'planning'
+  | 'running'
+  | 'verifying'
+  | 'repairing'
+  | 'paused_for_user'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export type HarnessStepStatus =
+  | 'pending'
+  | 'running'
+  | 'verifying'
+  | 'retrying'
+  | 'done'
+  | 'skipped'
+  | 'failed'
+  | 'waiting_user';
+
+export type HarnessToolName =
+  | 'research_brand_dna'
+  | 'analyze_product'
+  | 'generate_flow_images'
+  | 'evaluate_flow_images'
+  | 'generate_ecommerce_suite'
+  | 'verify_and_repair_suite'
+  | 'generate_detail_page'
+  | 'export_detail_png'
+  | 'ask_user_input';
+
+export type HarnessPauseActionKind =
+  | 'upload_product'
+  | 'confirm_answer'
+  | 'approve_budget';
+
+export interface HarnessStepArtifactPreview {
+  assetId?: string;
+  url: string;
+  label: string;
+  score?: number;
+  isWinner?: boolean;
+  localFilePath?: string;
+  publicImageUrl?: string;
+}
+
+export interface HarnessStepView {
+  id: string;
+  index: number;
+  tool: HarnessToolName;
+  titleZh: string;
+  rationaleZh: string;
+  status: HarnessStepStatus;
+  observationZh?: string;
+  score?: number;
+  attempt: number;
+  maxAttempts: number;
+  costCny: number;
+  latencySec?: number;
+  previews?: HarnessStepArtifactPreview[];
+  error?: string;
+  startedAt?: number;
+  finishedAt?: number;
+}
+
+export type StudioMemoryCategory =
+  | 'preference'
+  | 'avoid'
+  | 'proportion'
+  | 'brand_rule'
+  | 'qa_lesson';
+
+export interface StudioStoreProfile {
+  shopName: string;
+  primaryIndustry: string;
+  defaultPlatform: EcommercePlatform;
+  defaultLighting: StudioLightingPreset;
+  defaultQualityThreshold: number;
+  defaultBudgetCny: number;
+  targetAudienceZh: string;
+  visualToneZh: string;
+}
+
+export interface StudioMemoryEntry {
+  id: string;
+  category: StudioMemoryCategory;
+  contentZh: string;
+  promptDirectiveEn?: string;
+  source: 'user_explicit' | 'harness_qa_auto' | 'brand_dna' | 'system_seed';
+  pinned: boolean;
+  tags: string[];
+  hitCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StudioSkuEpisode {
+  id: string;
+  productName: string;
+  industryLabel?: string;
+  styleSummaryZh: string;
+  brandDnaName?: string;
+  avgScore?: number;
+  keyLessonZh?: string;
+  assetIds: string[];
+  createdAt: number;
+}
+
+export interface StudioMemorySnapshot {
+  version: number;
+  memoryFilePath: string;
+  updatedAt: number;
+  storeProfile: StudioStoreProfile;
+  entries: StudioMemoryEntry[];
+  episodes: StudioSkuEpisode[];
+}
+
+export interface HarnessRunView {
+  id: string;
+  goal: string;
+  status: HarnessRunStatus;
+  createdAt: number;
+  updatedAt: number;
+  finishedAt?: number;
+  maxBudgetCny: number;
+  spentCny: number;
+  qualityThreshold: number;
+  currentStepIndex: number;
+  steps: HarnessStepView[];
+  activeLabelZh?: string;
+  pauseReasonZh?: string;
+  pauseActionKind?: HarnessPauseActionKind;
+  finalSummaryZh?: string;
+  error?: string;
+  bestFlowAssetId?: string;
+  hasBrandDna?: boolean;
+  hasProductBrief?: boolean;
+  suiteCount?: number;
+  hasDetailPage?: boolean;
+  flowAssetIds?: string[];
+  exportedDetailAssetIds?: string[];
+  recalledMemoryCount?: number;
+  recalledMemorySnippets?: string[];
+  newlyLearnedMemories?: string[];
+}
 
 export interface BrowserSearchCitation {
   title: string;
@@ -682,6 +829,8 @@ export interface AgentChatMessage {
   };
   browserResearch?: BrowserResearchPayload;
   detailIntake?: DetailIntakePayload;
+  harnessRunId?: string;
+  harnessRun?: HarnessRunView;
 }
 
 /* ============================================================================

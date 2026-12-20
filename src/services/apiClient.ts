@@ -22,6 +22,7 @@ import type {
   DetailPageSectionBlock,
   DetailPinpointTarget,
   EcommercePlatform,
+  HarnessRunView,
   LayerRole,
   LayerTransform,
   LayerType,
@@ -32,6 +33,10 @@ import type {
   RelightConfig,
   RoiBox,
   StudioLightingPreset,
+  StudioMemoryCategory,
+  StudioMemoryEntry,
+  StudioMemorySnapshot,
+  StudioStoreProfile,
   SuiteRole,
   TextLayerData,
   TriZoneConfig,
@@ -822,6 +827,48 @@ export interface LuminaApiClient {
   regenerateMcpToken(
     options?: RequestOptions,
   ): Promise<{ ok: boolean; maskedToken: string; token: string; mcpUrl: string }>;
+  startHarnessRun(
+    req: {
+      goal: string;
+      maxBudgetCny?: number;
+      qualityThreshold?: number;
+      maxRepairRetries?: number;
+      callerLabel?: string;
+      context?: Record<string, unknown>;
+    },
+    options?: RequestOptions,
+  ): Promise<{ ok: boolean; run: HarnessRunView }>;
+  listHarnessRuns(options?: RequestOptions): Promise<{ ok: boolean; runs: HarnessRunView[] }>;
+  resumeHarnessRun(
+    runId: string,
+    req: { userReply?: string; uploadedImageDataUrls?: string[]; addBudgetCny?: number },
+    options?: RequestOptions,
+  ): Promise<{ ok: boolean; run: HarnessRunView }>;
+  cancelHarnessRun(runId: string, options?: RequestOptions): Promise<{ ok: boolean; run: HarnessRunView }>;
+  getStudioMemory(options?: RequestOptions): Promise<{ ok: boolean; memory: StudioMemorySnapshot }>;
+  updateStoreProfile(
+    patch: Partial<StudioStoreProfile>,
+    options?: RequestOptions,
+  ): Promise<{ ok: boolean; storeProfile: StudioStoreProfile; memory: StudioMemorySnapshot }>;
+  addStudioMemory(
+    req: {
+      category: StudioMemoryCategory;
+      contentZh: string;
+      promptDirectiveEn?: string;
+      pinned?: boolean;
+      tags?: string[];
+    },
+    options?: RequestOptions,
+  ): Promise<{ ok: boolean; entry: StudioMemoryEntry; memory: StudioMemorySnapshot }>;
+  updateStudioMemory(
+    id: string,
+    patch: Partial<Pick<StudioMemoryEntry, 'category' | 'contentZh' | 'promptDirectiveEn' | 'pinned' | 'tags'>>,
+    options?: RequestOptions,
+  ): Promise<{ ok: boolean; entry: StudioMemoryEntry; memory: StudioMemorySnapshot }>;
+  deleteStudioMemory(
+    id: string,
+    options?: RequestOptions,
+  ): Promise<{ ok: boolean; id: string; memory: StudioMemorySnapshot }>;
 }
 
 export interface WorkspaceAssetItem {
@@ -912,7 +959,7 @@ export type DetailStreamDonePayload = {
 
 export function createApiClient(basePath = ''): LuminaApiClient {
   async function requestJson<TResponse>(
-    method: 'GET' | 'POST' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     endpoint: string,
     body?: unknown,
     options?: RequestOptions,
@@ -1295,6 +1342,78 @@ export function createApiClient(basePath = ''): LuminaApiClient {
         'POST',
         '/api/mcp/regenerate-token',
         {},
+        options,
+      );
+    },
+    startHarnessRun(req, options) {
+      return requestJson<{ ok: boolean; run: HarnessRunView }>(
+        'POST',
+        '/api/harness/runs',
+        req,
+        options,
+      );
+    },
+    listHarnessRuns(options) {
+      return requestJson<{ ok: boolean; runs: HarnessRunView[] }>(
+        'GET',
+        '/api/harness/runs',
+        undefined,
+        options,
+      );
+    },
+    resumeHarnessRun(runId, req, options) {
+      return requestJson<{ ok: boolean; run: HarnessRunView }>(
+        'POST',
+        `/api/harness/runs/${encodeURIComponent(runId)}/resume`,
+        req,
+        options,
+      );
+    },
+    cancelHarnessRun(runId, options) {
+      return requestJson<{ ok: boolean; run: HarnessRunView }>(
+        'POST',
+        `/api/harness/runs/${encodeURIComponent(runId)}/cancel`,
+        {},
+        options,
+      );
+    },
+    getStudioMemory(options) {
+      return requestJson<{ ok: boolean; memory: StudioMemorySnapshot }>(
+        'GET',
+        '/api/memory',
+        undefined,
+        options,
+      );
+    },
+    updateStoreProfile(patch, options) {
+      return requestJson<{ ok: boolean; storeProfile: StudioStoreProfile; memory: StudioMemorySnapshot }>(
+        'PUT',
+        '/api/memory/profile',
+        patch,
+        options,
+      );
+    },
+    addStudioMemory(req, options) {
+      return requestJson<{ ok: boolean; entry: StudioMemoryEntry; memory: StudioMemorySnapshot }>(
+        'POST',
+        '/api/memory/entries',
+        req,
+        options,
+      );
+    },
+    updateStudioMemory(id, patch, options) {
+      return requestJson<{ ok: boolean; entry: StudioMemoryEntry; memory: StudioMemorySnapshot }>(
+        'PATCH',
+        `/api/memory/entries/${encodeURIComponent(id)}`,
+        patch,
+        options,
+      );
+    },
+    deleteStudioMemory(id, options) {
+      return requestJson<{ ok: boolean; id: string; memory: StudioMemorySnapshot }>(
+        'DELETE',
+        `/api/memory/entries/${encodeURIComponent(id)}`,
+        undefined,
         options,
       );
     },

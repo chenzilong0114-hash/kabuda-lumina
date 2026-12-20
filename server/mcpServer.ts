@@ -22,18 +22,21 @@ import type {
   DetailChannelStyle,
   EcommercePlatform,
   StudioLightingPreset,
+  StudioMemoryCategory,
   SuiteRole,
   VisualStyleId,
 } from '../src/types/document';
+import type { LuminaAgentHarness } from './agentHarness';
 import { generateDetailPageStream, exportDetailPageToPng } from './detailPageEngine';
 import type { KabudaClient } from './kabudaClient';
 import { getPublicModelCatalog } from './modelRouter';
+import { studioMemoryStore } from './studioMemoryStore';
 import { workspaceAssetStore } from './workspaceAssetStore';
 
 const MCP_PROTOCOL_VERSION = '2025-03-26';
 const SERVER_INFO = {
   name: 'kabuda-lumina',
-  version: '1.1.0',
+  version: '1.2.0',
 };
 
 export const KABUDA_LUMINA_MCP_RULES = `# Kabuda Lumina MCP 操作与飞书/智能体联调规范 (v1.1.0)
@@ -105,6 +108,7 @@ function resolveRefImages(raw: unknown): string[] {
 
 export interface CreateMcpRouterOptions {
   kabudaClient: KabudaClient;
+  agentHarness: LuminaAgentHarness;
   getToken: () => string;
   getServerInfo: () => {
     mcpUrl: string;
@@ -115,7 +119,7 @@ export interface CreateMcpRouterOptions {
 }
 
 export function createLuminaMcpRouter(options: CreateMcpRouterOptions): Router {
-  const { kabudaClient } = options;
+  const { kabudaClient, agentHarness } = options;
 
   const tools: McpToolDef[] = [
     {
@@ -718,6 +722,161 @@ export function createLuminaMcpRouter(options: CreateMcpRouterOptions): Router {
           costCny: out.costCny,
           brandDna: out.brandDna,
         };
+      },
+    },
+    {
+      name: 'run_autonomous_mission',
+      description:
+        '【推荐·全自动电商视觉 Harness 闭环引擎】只需发一句完整目标（如“拆解观夏风格，给这个商品做3张主图并自动质检修复，再出6屏详情页”），Lumina 会在内部自动规划多步任务、载入本机店铺长期记忆、循环执行生图与 VLM 视觉打分、不合格自动重绘修复并控制人民币预算上限，直到验收交付才返回全部成片路径与公网回填直链！',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          goal: { type: 'string', description: '完整的自然语言任务目标' },
+          productImages: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '可选参考图/商品原图（本机路径、URL 或 assetId）',
+          },
+          maxBudgetCny: {
+            type: 'number',
+            description: '单次闭环任务最高人民币预算上限（默认读取本机店铺记忆或 ¥3.5）',
+          },
+          qualityThreshold: {
+            type: 'integer',
+            description: '视觉验收及格分（60-98，默认 85；低于此分自动重绘修复）',
+          },
+          waitForCompletion: {
+            type: 'boolean',
+            description: '是否等待整套闭环任务执行完成或触发人工断点后再返回（默认 true）',
+          },
+          returnPublicUrls: {
+            type: 'boolean',
+            description: '是否自动为每张交付成片生成公网回填直链（飞书多维表格/卡片推荐 true）',
+          },
+          callerLabel: {
+            type: 'string',
+            description: '来源标识（如 "飞书 / OpenClaw"、"Codex"、"DSH"）',
+          },
+        },
+        required: ['goal'],
+      },
+      execute: async (args) => {
+        const goal = String(args.goal ?? '').trim();
+        if (!goal) throw new Error('goal 不能为空');
+        const refs = resolveRefImages(args.productImages);
+        const started = agentHarness.startRun({
+          goal,
+          maxBudgetCny: typeof args.maxBudgetCny === 'number' ? args.maxBudgetCny : undefined,
+          qualityThreshold:
+            typeof args.qualityThreshold === 'number' ? args.qualityThreshold : undefined,
+          callerLabel:
+            typeof args.callerLabel === 'string' && args.callerLabel.trim()
+              ? args.callerLabel.trim()
+              : 'MCP Harness',
+          returnPublicUrls: args.returnPublicUrls !== false,
+          context: {
+            referenceImageUrls: refs,
+          },
+        });
+
+        if (args.waitForCompletion === false) {
+          return { ok: true, runId: started.id, run: started };
+        }
+
+        await agentHarness.waitForTerminalOrPause(started.id, 420_000);
+        const report = agentHarness.getRunFullReport(started.id);
+        return {
+          ok: report?.run.status !== 'failed',
+          runId: started.id,
+          ...(report ?? { run: agentHarness.getRunView(started.id) }),
+        };
+      },
+    },
+    {
+      name: 'get_mission_status',
+      description:
+        '查询指定闭环 Harness 任务的执行进度、验收得分与交付成片；若任务处于暂停等待补充（paused_for_user），也可传入 resumeReply / uploadedImages / addBudgetCny 直接从断点继续跑完。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          runId: { type: 'string', description: '任务 ID（省略则返回最近任务列表）' },
+          resumeReply: { type: 'string', description: '从断点续跑时的文字补充说明' },
+          uploadedImages: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '从断点续跑时补传的商品参考图路径或 URL',
+          },
+          addBudgetCny: { type: 'number', description: '预算不足暂停时追加的人民币预算' },
+          waitForCompletion: { type: 'boolean', description: '续跑后是否等待完成' },
+        },
+      },
+      execute: async (args) => {
+        const runId = typeof args.runId === 'string' ? args.runId.trim() : '';
+        if (!runId) {
+          return { ok: true, runs: agentHarness.listRuns(15) };
+        }
+        if (args.resumeReply || args.uploadedImages || typeof args.addBudgetCny === 'number') {
+          const refs = resolveRefImages(args.uploadedImages);
+          agentHarness.resumeRun(runId, {
+            userReply: typeof args.resumeReply === 'string' ? args.resumeReply : undefined,
+            uploadedImageDataUrls: refs.length > 0 ? refs : undefined,
+            addBudgetCny: typeof args.addBudgetCny === 'number' ? args.addBudgetCny : undefined,
+          });
+          if (args.waitForCompletion !== false) {
+            await agentHarness.waitForTerminalOrPause(runId, 420_000);
+          }
+        }
+        const report = agentHarness.getRunFullReport(runId);
+        if (!report) throw new Error(`未找到闭环任务：${runId}`);
+        return { ok: true, ...report };
+      },
+    },
+    {
+      name: 'get_studio_memory',
+      description:
+        '读取 Kabuda Lumina 本机持久化电商记忆库（店铺档案、审美偏好、视觉红线、比例规则、历史质检避坑经验与近期 SKU 交付记录）。',
+      inputSchema: {
+        type: 'object',
+        properties: {},
+        additionalProperties: false,
+      },
+      execute: async () => ({
+        ok: true,
+        memory: studioMemoryStore.getSnapshot(),
+      }),
+    },
+    {
+      name: 'save_studio_memory',
+      description:
+        '向 Kabuda Lumina 本机长期电商记忆库写入一条永久规则或更新店铺档案（后续全部出图、质检与闭环任务都会自动遵守）。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          category: {
+            type: 'string',
+            enum: ['preference', 'avoid', 'proportion', 'brand_rule', 'qa_lesson'],
+            description: '记忆分类：审美偏好 / 视觉红线 / 比例规则 / 品牌规范 / 质检避坑',
+          },
+          contentZh: { type: 'string', description: '中文记忆规则内容' },
+          promptDirectiveEn: { type: 'string', description: '可选对应的英文生图约束指令' },
+          pinned: { type: 'boolean', description: '是否置顶常驻生效（默认 true）' },
+          tags: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['contentZh'],
+      },
+      execute: async (args) => {
+        const entry = studioMemoryStore.addMemory({
+          category: (typeof args.category === 'string'
+            ? args.category
+            : 'preference') as StudioMemoryCategory,
+          contentZh: String(args.contentZh ?? ''),
+          promptDirectiveEn:
+            typeof args.promptDirectiveEn === 'string' ? args.promptDirectiveEn : undefined,
+          source: 'user_explicit',
+          pinned: args.pinned !== false,
+          tags: Array.isArray(args.tags) ? args.tags.map(String) : ['MCP记忆'],
+        });
+        return { ok: true, entry };
       },
     },
     {

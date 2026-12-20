@@ -1,5 +1,6 @@
 import React, { useRef, useState, useSyncExternalStore } from 'react';
 import {
+  Brain,
   ChevronDown,
   Code2,
   Dna,
@@ -40,6 +41,8 @@ interface TopBarProps {
   builtinBrowserBusy?: boolean;
   mcpOnline?: boolean;
   onOpenMcpModal: () => void;
+  memoryCount?: number;
+  onOpenMemoryModal: () => void;
   hasDetailPage?: boolean;
   detailStreaming?: boolean;
   onOpenDetailTab?: () => void;
@@ -78,6 +81,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   builtinBrowserBusy,
   mcpOnline = true,
   onOpenMcpModal,
+  memoryCount = 0,
+  onOpenMemoryModal,
   hasDetailPage,
   detailStreaming,
   onOpenDetailTab,
@@ -119,12 +124,12 @@ export const TopBar: React.FC<TopBarProps> = ({
       />
 
       {/* Left: Unified Kabuda AI Brand Mark + Workspace Shortcuts */}
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex min-w-0 shrink-0 items-center gap-2">
         <button
           type="button"
           onClick={() => setCanvaViewMode('flow_waterfall')}
           title="Kabuda AI · Lumina 视觉工坊"
-          className="group flex items-center gap-2.5 rounded-xl pr-1 text-left transition-opacity hover:opacity-90"
+          className="group flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-xl pr-1 text-left transition-opacity hover:opacity-90"
         >
           <KabudaBrandMark size={34} />
           <div className="flex items-center gap-2">
@@ -137,12 +142,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
         </button>
 
-        <div className="hidden h-5 w-px bg-[#e5e7eb] md:block" />
+        <div className="hidden h-5 w-px shrink-0 bg-[#e5e7eb] md:block" />
 
         <button
           type="button"
           onClick={() => onOpenProjectsModal('projects')}
-          className="hidden h-9 items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3.5 text-[13px] font-medium text-[#27272a] transition-colors hover:border-[#2563eb]/45 hover:bg-white hover:text-[#18181b] md:flex"
+          className="hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[13px] font-medium text-[#27272a] transition-colors hover:border-[#2563eb]/45 hover:bg-white hover:text-[#18181b] md:flex"
         >
           <FolderOpen className="h-4 w-4 text-[#52525b]" />
           <span>项目</span>
@@ -152,7 +157,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={() => onOpenProjectsModal('assets')}
-          className="hidden h-9 items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3.5 text-[13px] font-medium text-[#27272a] transition-colors hover:border-[#2563eb]/45 hover:bg-white hover:text-[#18181b] lg:flex"
+          className="hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[13px] font-medium text-[#27272a] transition-colors hover:border-[#2563eb]/45 hover:bg-white hover:text-[#18181b] lg:flex"
         >
           <ImageIcon className="h-4 w-4 text-[#52525b]" />
           <span>资产库</span>
@@ -162,14 +167,14 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onOpenBrandDnaModal}
-          className={`hidden h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-colors xl:flex ${
+          className={`hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[13px] font-medium transition-colors 2xl:flex ${
             activeBrandDna
               ? 'border-[#2563eb] bg-[#eff6ff] text-[#1d4ed8]'
               : 'border-[#e5e7eb] bg-[#f8f9fb] text-[#27272a] hover:border-[#2563eb]/45 hover:bg-white'
           }`}
         >
           <Dna className={`h-4 w-4 ${activeBrandDna ? 'text-[#2563eb]' : 'text-[#52525b]'}`} />
-          <span className="max-w-[120px] truncate">
+          <span className="max-w-[110px] truncate">
             {activeBrandDna ? activeBrandDna.brandName : '品牌 DNA'}
           </span>
         </button>
@@ -207,6 +212,20 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <div>
                     <div className="font-semibold">内置跨平台浏览器</div>
                     <div className="text-[12px] text-[#71717a]">打开淘宝/品牌页自动拆解 DNA</div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    onOpenMemoryModal();
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-[13.5px] text-[#18181b] hover:bg-[#f3f5f8]"
+                >
+                  <Brain className="h-4 w-4 text-[#2563eb]" />
+                  <div>
+                    <div className="font-semibold">本机电商长期记忆 ({memoryCount})</div>
+                    <div className="text-[12px] text-[#71717a]">审美偏好、视觉红线与质检避坑经验</div>
                   </div>
                 </button>
                 <button
@@ -256,9 +275,9 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Center: Unified 4-Mode Segmented Switcher (Flow Waterfall + E-Commerce Suite + Retouch + Detail Page) */}
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2">
         <div
-          className="flex items-center rounded-full border border-[#e5e7eb] bg-[#f3f5f8] p-1"
+          className="flex items-center whitespace-nowrap rounded-full border border-[#e5e7eb] bg-[#f3f5f8] p-1"
           role="tablist"
         >
           <button
@@ -266,14 +285,14 @@ export const TopBar: React.FC<TopBarProps> = ({
             role="tab"
             aria-selected={canvaViewMode === 'flow_waterfall'}
             onClick={() => setCanvaViewMode('flow_waterfall')}
-            className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13.5px] font-semibold transition-all ${
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13.5px] font-semibold transition-all ${
               canvaViewMode === 'flow_waterfall'
                 ? 'bg-white text-[#18181b] shadow-xs'
                 : 'text-[#52525b] hover:text-[#18181b]'
             }`}
           >
             <Sparkles
-              className={`h-4 w-4 ${
+              className={`h-4 w-4 shrink-0 ${
                 canvaViewMode === 'flow_waterfall' ? 'text-[#2563eb]' : 'text-[#71717a]'
               }`}
             />
@@ -285,14 +304,14 @@ export const TopBar: React.FC<TopBarProps> = ({
             role="tab"
             aria-selected={canvaViewMode === 'suite_grid'}
             onClick={() => setCanvaViewMode('suite_grid')}
-            className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13.5px] font-semibold transition-all ${
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13.5px] font-semibold transition-all ${
               canvaViewMode === 'suite_grid'
                 ? 'bg-white text-[#18181b] shadow-xs'
                 : 'text-[#52525b] hover:text-[#18181b]'
             }`}
           >
             <LayoutGrid
-              className={`h-4 w-4 ${
+              className={`h-4 w-4 shrink-0 ${
                 canvaViewMode === 'suite_grid' ? 'text-[#2563eb]' : 'text-[#71717a]'
               }`}
             />
@@ -305,13 +324,13 @@ export const TopBar: React.FC<TopBarProps> = ({
               role="tab"
               aria-selected={canvaViewMode === 'single'}
               onClick={() => setCanvaViewMode('single')}
-              className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13.5px] font-semibold transition-all ${
+              className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13.5px] font-semibold transition-all ${
                 canvaViewMode === 'single'
                   ? 'bg-white text-[#18181b] shadow-xs'
                   : 'text-[#52525b] hover:text-[#18181b]'
               }`}
             >
-              <Layers className="h-4 w-4 text-[#2563eb]" />
+              <Layers className="h-4 w-4 shrink-0 text-[#2563eb]" />
               <span>单张精修</span>
             </button>
           )}
@@ -324,14 +343,14 @@ export const TopBar: React.FC<TopBarProps> = ({
               if (onOpenDetailTab) onOpenDetailTab();
               else setCanvaViewMode('detail_html');
             }}
-            className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13.5px] font-semibold transition-all ${
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13.5px] font-semibold transition-all ${
               canvaViewMode === 'detail_html'
                 ? 'bg-[#18181b] text-white shadow-xs'
                 : 'text-[#52525b] hover:text-[#18181b]'
             }`}
           >
             <Code2
-              className={`h-4 w-4 ${
+              className={`h-4 w-4 shrink-0 ${
                 canvaViewMode === 'detail_html' ? 'text-[#60a5fa]' : 'text-[#2563eb]'
               }`}
             />
@@ -369,28 +388,40 @@ export const TopBar: React.FC<TopBarProps> = ({
         )}
       </div>
 
-      {/* Right: MCP Bridge Pill + Kabuda Account/Balance + Export + Agent */}
-      <div className="flex items-center gap-2">
+      {/* Right: Memory + MCP Bridge Pill + Kabuda Account/Balance + Export + Agent */}
+      <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
         {suitePages.length > 0 && canvaViewMode === 'suite_grid' && (
           <button
             type="button"
             disabled={isProcessing}
             onClick={onRunAllConsistencyChecks}
-            className="hidden h-9 items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3.5 text-[13px] font-medium text-[#27272a] hover:border-[#10b981] hover:text-[#059669] disabled:opacity-40 2xl:flex"
+            className="hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[13px] font-medium text-[#27272a] hover:border-[#10b981] hover:text-[#059669] disabled:opacity-40 2xl:flex"
           >
             <ShieldCheck className="h-4 w-4 text-[#10b981]" />
             <span>一致性核验</span>
           </button>
         )}
 
+        {/* Local E-Commerce Studio Memory Pill */}
+        <button
+          type="button"
+          onClick={onOpenMemoryModal}
+          title="打开本机电商长期记忆库（审美偏好 / 视觉红线 / 质检自动沉淀 / 店铺档案）"
+          className="hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[13px] font-semibold text-[#18181b] transition-colors hover:border-[#2563eb] hover:bg-white xl:flex"
+        >
+          <Brain className="h-4 w-4 shrink-0 text-[#2563eb]" />
+          <span>记忆</span>
+          <span className="font-mono text-[12px] text-[#2563eb]">{memoryCount}</span>
+        </button>
+
         {/* MCP Connect Center Pill (Feishu / OpenClaw / DSH / Codex / Antigravity) */}
         <button
           type="button"
           onClick={onOpenMcpModal}
           title="打开 MCP 接入中心（支持飞书 / OpenClaw / DSH / Codex / Antigravity 远程生图与资产回填）"
-          className="flex h-9 items-center gap-2 rounded-full border border-[#dbeafe] bg-[#eff6ff] px-3.5 text-[13px] font-semibold text-[#1d4ed8] transition-all hover:border-[#2563eb] hover:bg-[#dbeafe]/70"
+          className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#dbeafe] bg-[#eff6ff] px-3 text-[13px] font-semibold text-[#1d4ed8] transition-all hover:border-[#2563eb] hover:bg-[#dbeafe]/70"
         >
-          <span className="relative flex h-2 w-2">
+          <span className="relative flex h-2 w-2 shrink-0">
             {mcpOnline && (
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#10b981] opacity-75" />
             )}
@@ -400,22 +431,22 @@ export const TopBar: React.FC<TopBarProps> = ({
               }`}
             />
           </span>
-          <Plug className="h-3.5 w-3.5" />
+          <Plug className="h-3.5 w-3.5 shrink-0" />
           <span>MCP</span>
         </button>
 
         {/* Kabuda AI Account & Real-Time RMB Balance Pill */}
         {isLiveGateway || authSession?.loggedIn ? (
-          <div className="flex items-center rounded-full border border-[#e5e7eb] bg-[#f8f9fb]">
+          <div className="flex shrink-0 items-center whitespace-nowrap rounded-full border border-[#e5e7eb] bg-[#f8f9fb]">
             <button
               type="button"
               onClick={onOpenAccountModal}
               title="打开 Kabuda AI 账号与算力中心（余额 / 充值 / 切换账号）"
-              className="flex h-9 items-center gap-2 rounded-l-full px-3.5 text-[13.5px] text-[#18181b] transition-colors hover:bg-white"
+              className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-l-full px-3 text-[13.5px] text-[#18181b] transition-colors hover:bg-white"
             >
-              <span className="h-2 w-2 rounded-full bg-[#10b981]" />
-              <UserCheck className="hidden h-4 w-4 text-[#52525b] sm:block" />
-              <span className="hidden max-w-[96px] truncate font-medium md:inline">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[#10b981]" />
+              <UserCheck className="hidden h-4 w-4 shrink-0 text-[#52525b] 2xl:block" />
+              <span className="hidden max-w-[82px] truncate font-medium xl:inline">
                 {authSession?.userName || 'Kabuda'}
               </span>
               <span className="font-mono font-bold text-[#18181b]">
@@ -438,7 +469,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenAccountModal}
-            className="flex h-9 items-center gap-1.5 rounded-full bg-[#18181b] px-4 text-[13.5px] font-semibold text-white shadow-xs transition-all hover:bg-[#27272a]"
+            className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#18181b] px-4 text-[13.5px] font-semibold text-white shadow-xs transition-all hover:bg-[#27272a]"
           >
             <LogIn className="h-4 w-4 text-[#60a5fa]" />
             <span>登录 Kabuda AI</span>
@@ -511,13 +542,13 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={() => setAgentChatOpen(!agentChatOpen)}
-          className={`flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13.5px] font-semibold transition-colors ${
+          className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-[13.5px] font-semibold transition-colors ${
             agentChatOpen
               ? 'border-[#18181b] bg-[#18181b] text-white'
               : 'border-[#e5e7eb] bg-white text-[#27272a] hover:border-[#2563eb]/50 hover:text-[#18181b]'
           }`}
         >
-          <MessageSquareText className="h-4 w-4" />
+          <MessageSquareText className="h-4 w-4 shrink-0" />
           <span>助理</span>
         </button>
       </div>

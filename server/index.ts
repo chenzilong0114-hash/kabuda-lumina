@@ -52,6 +52,7 @@ import {
   type StudioLightingPreset,
 } from '../src/types/document';
 import { handleStudioAgentChat, planStudioAgentCommands } from './agentOrchestrator';
+import { LuminaAgentHarness } from './agentHarness';
 import { runBrowserAndSearchTask } from './browserSearchAgent';
 import {
   editDetailPageSection,
@@ -85,10 +86,11 @@ import {
 } from './kabudaAuth';
 import { KabudaClient, KabudaUpstreamError } from './kabudaClient';
 import { createLuminaMcpRouter } from './mcpServer';
+import { studioMemoryStore } from './studioMemoryStore';
 import { workspaceAssetStore } from './workspaceAssetStore';
 
 const SERVICE_NAME = 'kabuda-lumina-bff';
-const SERVICE_VERSION = '1.1.0';
+const SERVICE_VERSION = '1.2.0';
 const PORT = Number(process.env.PORT ?? 8787) || 8787;
 
 const bootLocal = loadLocalKabudaConfig();
@@ -107,6 +109,7 @@ const kabudaClient = new KabudaClient(
       }
     : undefined,
 );
+const agentHarness = new LuminaAgentHarness(kabudaClient);
 const app = express();
 
 app.disable('x-powered-by');
@@ -119,6 +122,7 @@ app.use(
   '/mcp',
   createLuminaMcpRouter({
     kabudaClient,
+    agentHarness,
     getToken: () => activeMcpToken,
     getServerInfo: () => ({
       mcpUrl: `${activeServerBaseUrl}/mcp`,
@@ -1275,6 +1279,132 @@ app.post('/api/mcp/regenerate-token', (_req: Request, res: Response) => {
 
 app.get('/api/mcp/events', (_req: Request, res: Response) => {
   workspaceAssetStore.subscribeSse(res);
+});
+
+/* ============================================================================
+ * Visual Agent Harness Runs (Autonomous Multi-Step Loop + SSE + HITL Resume)
+ * & Local Persistent E-Commerce Studio Memory Routes
+ * ============================================================================ */
+
+app.post('/api/harness/runs', (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as {
+    goal?: string;
+    maxBudgetCny?: number;
+    qualityThreshold?: number;
+    maxRepairRetries?: number;
+    callerLabel?: string;
+    returnPublicUrls?: boolean;
+    context?: Record<string, unknown>;
+  };
+  if (typeof body.goal !== 'string' || !body.goal.trim()) {
+    sendBadRequest(res, '请输入闭环任务目标');
+    return;
+  }
+  const run = agentHarness.startRun({
+    goal: body.goal,
+    maxBudgetCny: body.maxBudgetCny,
+    qualityThreshold: body.qualityThreshold,
+    maxRepairRetries: body.maxRepairRetries,
+    callerLabel: body.callerLabel || 'Kabuda Lumina 助理',
+    returnPublicUrls: body.returnPublicUrls,
+    context: body.context as never,
+  });
+  res.json({ ok: true, run });
+});
+
+app.get('/api/harness/runs', (_req: Request, res: Response) => {
+  res.json({ ok: true, runs: agentHarness.listRuns(20) });
+});
+
+app.get('/api/harness/runs/:id', (req: Request, res: Response) => {
+  const id = String(req.params.id ?? '').trim();
+  const report = agentHarness.getRunFullReport(id);
+  if (!report) {
+    res.status(404).json({ ok: false, error: 'Harness run not found' });
+    return;
+  }
+  res.json({ ok: true, ...report });
+});
+
+app.get('/api/harness/runs/:id/stream', (req: Request, res: Response) => {
+  const id = String(req.params.id ?? '').trim();
+  const ok = agentHarness.subscribeStream(id, res);
+  if (!ok) {
+    res.status(404).json({ ok: false, error: 'Harness run not found' });
+  }
+});
+
+app.post('/api/harness/runs/:id/resume', (req: Request, res: Response) => {
+  const id = String(req.params.id ?? '').trim();
+  const body = (req.body ?? {}) as {
+    userReply?: string;
+    uploadedImageDataUrls?: string[];
+    addBudgetCny?: number;
+  };
+  const run = agentHarness.resumeRun(id, body);
+  if (!run) {
+    res.status(404).json({ ok: false, error: 'Harness run not found' });
+    return;
+  }
+  res.json({ ok: true, run });
+});
+
+app.post('/api/harness/runs/:id/cancel', (req: Request, res: Response) => {
+  const id = String(req.params.id ?? '').trim();
+  const run = agentHarness.cancelRun(id);
+  if (!run) {
+    res.status(404).json({ ok: false, error: 'Harness run not found' });
+    return;
+  }
+  res.json({ ok: true, run });
+});
+
+app.get('/api/memory', (_req: Request, res: Response) => {
+  res.json({ ok: true, memory: studioMemoryStore.getSnapshot() });
+});
+
+app.put('/api/memory/profile', (req: Request, res: Response) => {
+  const profile = studioMemoryStore.updateStoreProfile((req.body ?? {}) as never);
+  res.json({ ok: true, storeProfile: profile, memory: studioMemoryStore.getSnapshot() });
+});
+
+app.post('/api/memory/entries', (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as {
+    category?: string;
+    contentZh?: string;
+    promptDirectiveEn?: string;
+    pinned?: boolean;
+    tags?: string[];
+  };
+  if (typeof body.contentZh !== 'string' || !body.contentZh.trim()) {
+    sendBadRequest(res, '请输入要记住的电商规则内容');
+    return;
+  }
+  const entry = studioMemoryStore.addMemory({
+    category: (body.category as never) || 'preference',
+    contentZh: body.contentZh,
+    promptDirectiveEn: body.promptDirectiveEn,
+    source: 'user_explicit',
+    pinned: body.pinned !== false,
+    tags: body.tags,
+  });
+  res.json({ ok: true, entry, memory: studioMemoryStore.getSnapshot() });
+});
+
+app.patch('/api/memory/entries/:id', (req: Request, res: Response) => {
+  const id = String(req.params.id ?? '').trim();
+  const updated = studioMemoryStore.updateMemory(id, (req.body ?? {}) as never);
+  if (!updated) {
+    res.status(404).json({ ok: false, error: 'Memory entry not found' });
+    return;
+  }
+  res.json({ ok: true, entry: updated, memory: studioMemoryStore.getSnapshot() });
+});
+
+app.delete('/api/memory/entries/:id', (req: Request, res: Response) => {
+  const id = String(req.params.id ?? '').trim();
+  const removed = studioMemoryStore.deleteMemory(id);
+  res.json({ ok: removed, id, memory: studioMemoryStore.getSnapshot() });
 });
 
 /* ============================================================================

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
+  Brain,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -21,7 +22,9 @@ import {
   Undo2,
   Upload,
   X,
+  Zap,
 } from 'lucide-react';
+import { AgentHarnessCard } from './AgentHarnessCard';
 import {
   BuiltinBrowserMiniPreview,
   type LiveBrowserState,
@@ -67,6 +70,17 @@ interface AgentChatSidebarProps {
   ) => Promise<void>;
   onSubmitDetailIntake?: (msgId: string, reuseMainPhotos: boolean) => Promise<void>;
   detailGenerating?: boolean;
+  harnessModeEnabled?: boolean;
+  onToggleHarnessMode?: (enabled: boolean) => void;
+  harnessBudgetCny?: number;
+  onChangeHarnessBudget?: (budget: number) => void;
+  memoryCount?: number;
+  onOpenMemoryModal?: () => void;
+  onCancelHarnessRun?: (runId: string) => void;
+  onResumeHarnessRun?: (
+    runId: string,
+    payload: { userReply?: string; uploadedFiles?: File[]; addBudgetCny?: number },
+  ) => Promise<void>;
 }
 
 const PLATFORM_PILLS: Array<{ id: EcommercePlatform; label: string; ratio: string }> = [
@@ -182,6 +196,14 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
   onUploadDetailIntakeAsset,
   onSubmitDetailIntake,
   detailGenerating,
+  harnessModeEnabled = true,
+  onToggleHarnessMode,
+  harnessBudgetCny = 3.5,
+  onChangeHarnessBudget,
+  memoryCount = 0,
+  onOpenMemoryModal,
+  onCancelHarnessRun,
+  onResumeHarnessRun,
 }) => {
   const chatMessages = useStudioStore((s) => s.chatMessages);
   const clearChatMessages = useStudioStore((s) => s.clearChatMessages);
@@ -408,7 +430,18 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
+          {onOpenMemoryModal && (
+            <button
+              type="button"
+              onClick={onOpenMemoryModal}
+              title="打开本机电商长期记忆库（审美偏好 / 视觉红线 / 质检沉淀）"
+              className="flex items-center gap-1 rounded-full border border-[#dbeafe] bg-[#eff6ff] px-2.5 py-1 text-[12.5px] font-semibold text-[#1d4ed8] transition-colors hover:border-[#2563eb]"
+            >
+              <Brain className="h-3.5 w-3.5" />
+              <span>记忆 {memoryCount}</span>
+            </button>
+          )}
           {(chatMessages.length > 0 || productBrief) && (
             <button
               type="button"
@@ -438,14 +471,52 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
       {/* Pure, Zero-Onboarding Chat Stream */}
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5">
         {chatMessages.length === 0 && !isProcessing && (
-          <div className="flex h-full flex-col items-center justify-center text-center">
-            <p className="text-[14px] text-[#a1a1aa]">
-              直接发消息生图 / 生垫图，或拖入商品图开始
+          <div className="flex h-full flex-col items-center justify-center px-2 text-center">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#dbeafe] bg-[#eff6ff] px-3 py-1 text-[12px] font-semibold text-[#2563eb]">
+              <Zap className="h-3.5 w-3.5" />
+              <span>Visual Agent Harness 闭环引擎 · 本机记忆 {memoryCount} 条</span>
+            </div>
+            <p className="mt-2.5 text-[14px] leading-relaxed text-[#52525b]">
+              发一句完整目标，我会自动拆解步骤、调工具、视觉打分验收、不达标自动重绘直到交付，不会半路停下。
             </p>
+            <div className="mt-4 w-full space-y-2 text-left">
+              {[
+                '记住以后背景偏爱浅米洞石与自然侧逆光，不要廉价红标签；帮我生成 2 张高定香水商业主图并自动验收挑最佳',
+                '帮我拆解观夏风格并锁定品牌 DNA，再做一套电商主图并自动质检修复',
+                '拖入商品图后一键完成：识品 → 5 张主图 → 自动一致性质检修复 → 6 屏详情页',
+              ].map((sample) => (
+                <button
+                  key={sample}
+                  type="button"
+                  onClick={() => setInputText(sample)}
+                  className="block w-full rounded-2xl border border-[#e5e7eb] bg-[#f8f9fb] px-3.5 py-2.5 text-[13px] leading-snug text-[#27272a] transition-colors hover:border-[#2563eb] hover:bg-white"
+                >
+                  <span className="font-semibold text-[#2563eb]">⚡ </span>
+                  {sample}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
         {chatMessages.map((msg: AgentChatMessage) => {
+          /* ---------------- AUTONOMOUS HARNESS LIVE MISSION CARD ---------------- */
+          if (msg.kind === 'harness_run' && msg.harnessRun) {
+            return (
+              <AgentHarnessCard
+                key={msg.id}
+                run={msg.harnessRun}
+                onCancel={(runId) => onCancelHarnessRun?.(runId)}
+                onResume={async (runId, payload) => {
+                  if (onResumeHarnessRun) await onResumeHarnessRun(runId, payload);
+                }}
+                onOpenViewMode={(mode) => useStudioStore.getState().setCanvaViewMode(mode)}
+                onOpenMemoryModal={() => onOpenMemoryModal?.()}
+                onSendPreviewToCanvas={(url, title) => onSendGeneratedToCanvas(url, title)}
+              />
+            );
+          }
+
           /* ---------------- USER MESSAGE + OPTIONAL ATTACHMENT THUMBS ---------------- */
           if (msg.role === 'user') {
             return (
@@ -1357,6 +1428,52 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
               </button>
             </div>
           )}
+
+          {/* Autonomous Harness Engine Mode + Budget Guardrail Bar */}
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-[#f1f5f9] pb-2">
+            <div className="flex items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] p-0.5">
+              <button
+                type="button"
+                onClick={() => onToggleHarnessMode?.(true)}
+                className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-semibold transition-colors ${
+                  harnessModeEnabled
+                    ? 'bg-[#18181b] text-white'
+                    : 'text-[#64748b] hover:text-[#18181b]'
+                }`}
+              >
+                <Zap className={`h-3 w-3 ${harnessModeEnabled ? 'text-[#60a5fa]' : ''}`} />
+                <span>闭环 Harness</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleHarnessMode?.(false)}
+                className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold transition-colors ${
+                  !harnessModeEnabled
+                    ? 'bg-white text-[#18181b] shadow-2xs'
+                    : 'text-[#64748b] hover:text-[#18181b]'
+                }`}
+              >
+                单步对话
+              </button>
+            </div>
+
+            {harnessModeEnabled && (
+              <div className="flex items-center gap-1.5 text-[12px] text-[#52525b]">
+                <span>预算上限</span>
+                <select
+                  value={harnessBudgetCny}
+                  onChange={(e) => onChangeHarnessBudget?.(Number(e.target.value) || 3.5)}
+                  aria-label="闭环预算上限"
+                  className="h-6.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2 font-mono text-[12px] font-semibold text-[#18181b] outline-none hover:border-[#2563eb]"
+                >
+                  <option value={1}>¥1</option>
+                  <option value={3.5}>¥3.5</option>
+                  <option value={8}>¥8</option>
+                  <option value={15}>¥15</option>
+                </select>
+              </div>
+            )}
+          </div>
 
           <textarea
             ref={composerInputRef}

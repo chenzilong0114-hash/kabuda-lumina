@@ -12,31 +12,9 @@ const root = process.cwd();
 const buildDir = path.join(root, 'build');
 mkdirSync(buildDir, { recursive: true });
 
-const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#22201D"/>
-      <stop offset="55%" stop-color="#141312"/>
-      <stop offset="100%" stop-color="#0B0A0A"/>
-    </linearGradient>
-    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#F6E3BE"/>
-      <stop offset="50%" stop-color="#D4AF72"/>
-      <stop offset="100%" stop-color="#9A743B"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="50%" cy="32%" r="60%">
-      <stop offset="0%" stop-color="#E6C998" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#E6C998" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect x="44" y="44" width="936" height="936" rx="224" fill="url(#bg)"/>
-  <rect x="44" y="44" width="936" height="936" rx="224" fill="url(#glow)"/>
-  <rect x="66" y="66" width="892" height="892" rx="204" fill="none" stroke="url(#gold)" stroke-width="5" stroke-opacity="0.42"/>
-  <!-- Architectural L Monogram + Four-Point Atelier Star -->
-  <path d="M312 248 H418 V662 H692 V764 H312 Z" fill="url(#gold)"/>
-  <path d="M642 250 L666 334 L750 358 L666 382 L642 466 L618 382 L534 358 L618 334 Z" fill="#F8EBD0"/>
-  <circle cx="718" cy="482" r="16" fill="#D4AF72" opacity="0.75"/>
-</svg>`;
+import { readFileSync } from 'node:fs';
+
+const ICON_SVG = readFileSync(path.join(root, 'public', 'kabuda-logo.svg'), 'utf8');
 
 function packPngsToIco(pngBuffers) {
   // Standard PNG-in-ICO container (supported natively by Windows Vista/7/10/11 & electron-builder)

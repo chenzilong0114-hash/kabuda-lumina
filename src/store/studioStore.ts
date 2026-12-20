@@ -666,9 +666,9 @@ export const useStudioStore = create<StudioState>()(
       viewport: { panX: 0, panY: 0, zoom: 1 },
 
       uiEdition: 'canva',
-      canvaViewMode: 'suite_grid',
+      canvaViewMode: 'flow_waterfall',
       canvaLeftTab: 'templates',
-      agentChatOpen: true,
+      agentChatOpen: false,
       inlineEditingLayerId: null,
       suitePages: [],
       activePageIndex: 0,
@@ -758,8 +758,13 @@ export const useStudioStore = create<StudioState>()(
       setCanvaViewMode(mode) {
         set((state) => {
           state.canvaViewMode = mode;
-          if (mode === 'suite_grid') {
+          if (mode === 'suite_grid' || mode === 'flow_waterfall') {
             state.inlineEditingLayerId = null;
+          }
+          if (mode === 'flow_waterfall') {
+            state.agentChatOpen = false;
+          } else {
+            state.agentChatOpen = true;
           }
           syncActiveSuitePageInDraft(state);
         });

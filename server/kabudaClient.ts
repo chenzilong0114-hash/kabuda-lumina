@@ -1061,6 +1061,7 @@ export class KabudaClient {
     aspectRatio: string;
     refImageDataUrls?: string[];
     count: number;
+    transparent?: boolean;
   }): Promise<{ images: GeneratedImageItem[]; costCny: number; latencySec: number }> {
     const t0 = performance.now();
     const refs = (params.refImageDataUrls ?? []).filter(Boolean);
@@ -1083,6 +1084,10 @@ export class KabudaClient {
       formData.append('aspect_ratio', params.aspectRatio);
       formData.append('response_format', 'url');
       formData.append('n', String(params.count));
+      if (params.transparent) {
+        formData.append('background', 'transparent');
+        formData.append('output_format', 'png');
+      }
 
       for (let i = 0; i < limitedRefs.length; i += 1) {
         const decoded = await this.resolveImageToBuffer(limitedRefs[i]!);
@@ -1106,6 +1111,10 @@ export class KabudaClient {
         response_format: 'url',
         n: params.count,
       };
+      if (params.transparent) {
+        body.background = 'transparent';
+        body.output_format = 'png';
+      }
 
       if (isGptImage26Model(params.model)) {
         const { pixelSize, outputResolution } = resolveGpt26PixelSize(
@@ -1370,6 +1379,103 @@ export class KabudaClient {
     };
   }
 
+  /**
+   * Free-form Single / Batch Image Generation for Flow Waterfall Studio & MCP (`generate_image`).
+   * Supports 1..4 parallel images, optional native transparent PNG cutout, lighting mood,
+   * and multi-reference visual conditioning (up to model's maxRefs).
+   */
+  public async generateFlowImages(params: {
+    prompt: string;
+    model?: string;
+    aspectRatio?: string;
+    resolution?: '1K' | '2K' | '4K';
+    count?: number;
+    transparent?: boolean;
+    lightingPreset?: StudioLightingPreset | 'none';
+    refImageDataUrls?: string[];
+  }): Promise<{
+    images: GeneratedImageItem[];
+    model: string;
+    costCny: number;
+    latencySec: number;
+    mode: 'live' | 'mock';
+  }> {
+    const t0 = performance.now();
+    const effectiveModel = normalizeModelId(params.model).modelId ?? 'banana-3';
+    const aspectRatio = params.aspectRatio?.trim() || '3:4';
+    const resolution = params.resolution ?? '2K';
+    const count = Math.min(Math.max(1, Number(params.count ?? 1) || 1), 4);
+    const lightingSpec =
+      params.lightingPreset && params.lightingPreset !== 'none'
+        ? STUDIO_LIGHTING_PRESETS[params.lightingPreset]
+        : undefined;
+    const basePrompt = params.prompt.trim();
+    const finalPrompt = [
+      basePrompt,
+      params.transparent
+        ? 'Isolated clean subject on a 100% pure transparent alpha background with crisp anti-aliased edges and zero backdrop clutter.'
+        : '',
+      lightingSpec ? `Lighting & photography craft: ${lightingSpec.opticsDirectiveEn}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    if (!this.isConfigured()) {
+      throw new KabudaUpstreamError(
+        '尚未登录或绑定 Kabuda AI 密钥，请先在客户端右上角登录 Kabuda AI 账号或配置 kabuda.config.json',
+        401,
+        'KABUDA_NOT_CONFIGURED',
+      );
+    }
+
+    // Some models only honor n=1 cleanly on upstream; fan out in parallel when count > 1 for guaranteed batch results
+    if (count === 1) {
+      const live = await this.runImageModelLive({
+        model: effectiveModel,
+        prompt: finalPrompt,
+        resolution,
+        aspectRatio,
+        refImageDataUrls: params.refImageDataUrls,
+        count: 1,
+        transparent: params.transparent,
+      });
+      return {
+        images: live.images,
+        model: effectiveModel,
+        costCny: live.costCny,
+        latencySec: live.latencySec,
+        mode: 'live',
+      };
+    }
+
+    const batch = await Promise.all(
+      Array.from({ length: count }, (_, idx) =>
+        this.runImageModelLive({
+          model: effectiveModel,
+          prompt:
+            idx === 0
+              ? finalPrompt
+              : `${finalPrompt} (Subtle compositional variation #${idx + 1}, fresh framing and lighting balance.)`,
+          resolution,
+          aspectRatio,
+          refImageDataUrls: params.refImageDataUrls,
+          count: 1,
+          transparent: params.transparent,
+        }),
+      ),
+    );
+    const images = batch.flatMap((b) => b.images);
+    const costCny = Number(batch.reduce((acc, b) => acc + b.costCny, 0).toFixed(4));
+    const latencySec = Number(((performance.now() - t0) / 1000).toFixed(2));
+    return {
+      images,
+      model: effectiveModel,
+      costCny,
+      latencySec,
+      mode: 'live',
+    };
+  }
+
   /* ==========================================================================
    * Public Studio BFF Endpoints (100% aligned with `src/services/apiClient.ts`)
    * ========================================================================== */
@@ -1383,10 +1489,10 @@ export class KabudaClient {
         configured: false,
         mode: 'mock',
         currency: 'CNY',
-        balance: 128.5,
-        quotaUsed: 21.5,
-        quotaRemaining: 128.5,
-        userLabel: '演示模式（未配置 KABUDA_API_KEY）',
+        balance: 0,
+        quotaUsed: 0,
+        quotaRemaining: 0,
+        userLabel: '未登录 Kabuda AI',
         updatedAt,
       };
     }
@@ -1402,10 +1508,27 @@ export class KabudaClient {
         typeof payload.data === 'object' && payload.data !== null ? payload.data : payload
       ) as Record<string, unknown>;
 
-      const totalAvailable = Number(data.total_available ?? data.remain_quota ?? 0);
-      const totalUsed = Number(data.total_used ?? data.used_quota ?? 0);
-      const balanceCny = Number((totalAvailable / 500_000).toFixed(2));
-      const usedCny = Number((totalUsed / 500_000).toFixed(2));
+      const userQuota =
+        typeof data.user_quota === 'object' && data.user_quota !== null
+          ? (data.user_quota as Record<string, unknown>)
+          : null;
+      const unlimited = Boolean(data.unlimited_quota);
+      const tokenAvail = Number(data.total_available ?? data.remain_quota ?? 0);
+      const userAvail = Number(userQuota?.total_available ?? 0);
+      const effectiveAvail = unlimited
+        ? userAvail > 0
+          ? userAvail
+          : tokenAvail
+        : userAvail > 0 && tokenAvail > 0
+          ? Math.min(tokenAvail, userAvail)
+          : tokenAvail || userAvail;
+
+      const tokenUsed = Number(data.total_used ?? data.used_quota ?? 0);
+      const userUsed = Number(userQuota?.total_used ?? 0);
+      const effectiveUsed = unlimited && userUsed > 0 ? userUsed : tokenUsed || userUsed;
+
+      const balanceCny = Number((effectiveAvail / 500_000).toFixed(2));
+      const usedCny = Number((effectiveUsed / 500_000).toFixed(2));
 
       return {
         ok: true,
@@ -1416,9 +1539,9 @@ export class KabudaClient {
         quotaUsed: usedCny,
         quotaRemaining: balanceCny,
         userLabel:
-          (typeof data.name === 'string' && data.name) ||
-          (typeof data.token_name === 'string' && data.token_name) ||
-          'Kabuda AI Studio Key',
+          (typeof data.name === 'string' && data.name.trim()) ||
+          (typeof data.token_name === 'string' && data.token_name.trim()) ||
+          'Kabuda AI 专属密钥',
         updatedAt,
         raw: data,
       };

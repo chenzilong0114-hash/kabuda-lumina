@@ -858,7 +858,7 @@ const PosterSectionFrame: React.FC<{
       style={{ width: displayW, height: ready ? displayH : 260 }}
       className={`group relative shrink-0 overflow-hidden transition-shadow duration-300 ${
         isThisSectionSelected
-          ? 'z-20 ring-2 ring-[#b8955a] ring-inset'
+          ? 'z-20 ring-2 ring-[#2563eb] ring-inset'
           : ready
             ? 'hover:ring-1 hover:ring-[#18181b]/25 hover:ring-inset'
             : ''
@@ -899,13 +899,13 @@ const PosterSectionFrame: React.FC<{
       ) : (
         /* Live Visual Blueprint Assembly Skeleton (No Black Code Wall!) */
         <div
-          className={`relative flex h-full w-full flex-col justify-between border-b border-[#e6e4dd] p-5 ${
+          className={`relative flex h-full w-full flex-col justify-between border-b border-[#e5e7eb] p-5 ${
             section.order % 2 === 0 ? 'bg-[#231e19] text-[#f5efe4]' : 'bg-[#f4efe6] text-[#1c1917]'
           }`}
         >
           {isBuildingNow && <div className="atelier-scan-beam" />}
           <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-black/10 px-2.5 py-0.5 text-[10.5px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-black/10 px-2.5 py-0.5 text-[13.5px] font-semibold">
               {isBuildingNow ? (
                 <Loader2 className="h-3 w-3 animate-spin text-[#c49a5a]" />
               ) : (
@@ -913,7 +913,7 @@ const PosterSectionFrame: React.FC<{
               )}
               <span>{section.titleZh}</span>
             </span>
-            <span className="text-[10px] opacity-60">
+            <span className="text-[13.5px] opacity-60">
               {isBuildingNow ? '正在精装搭建中...' : '排队等待显影'}
             </span>
           </div>
@@ -928,7 +928,7 @@ const PosterSectionFrame: React.FC<{
             </div>
           </div>
 
-          <div className="text-[10.5px] opacity-55">{section.subtitleZh}</div>
+          <div className="text-[13.5px] opacity-55">{section.subtitleZh}</div>
         </div>
       )}
 
@@ -974,8 +974,8 @@ const PosterSectionFrame: React.FC<{
       {ready && busy && (
         <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/45 backdrop-blur-[2px]">
           <div className="atelier-scan-beam" />
-          <div className="flex items-center gap-2 rounded-full bg-white/95 px-4 py-2 text-[11.5px] font-semibold text-[#18181b] shadow-lg">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#9a7748]" />
+          <div className="flex items-center gap-2 rounded-full bg-white/95 px-4 py-2 text-[13px] font-semibold text-[#18181b] shadow-lg">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563eb]" />
             <span>
               {isReshootingSlot
                 ? '正在重拍本屏 2K 影棚底图...'
@@ -1001,9 +1001,9 @@ const PosterSectionFrame: React.FC<{
                 { focusAgentInput: true },
               )
             }
-            className={`pointer-events-auto inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-semibold shadow-md backdrop-blur-md transition-colors ${
+            className={`pointer-events-auto inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[13.5px] font-semibold shadow-md backdrop-blur-md transition-colors ${
               isThisSectionSelected
-                ? 'bg-[#18181b] text-[#e6c998]'
+                ? 'bg-[#18181b] text-[#60a5fa]'
                 : 'bg-white/92 text-[#18181b] hover:bg-[#18181b] hover:text-white'
             }`}
           >
@@ -1017,7 +1017,7 @@ const PosterSectionFrame: React.FC<{
                 type="button"
                 onClick={onReshoot}
                 title="按当前影棚光影重拍这屏底图"
-                className="flex h-6.5 items-center gap-1 rounded-full bg-white/94 px-2 text-[10.5px] font-medium text-[#18181b] shadow-md backdrop-blur-md hover:bg-[#18181b] hover:text-white"
+                className="flex h-6.5 items-center gap-1 rounded-full bg-white/94 px-2 text-[13.5px] font-medium text-[#18181b] shadow-md backdrop-blur-md hover:bg-[#18181b] hover:text-white"
               >
                 <Camera className="h-3 w-3" />
                 <span>重拍</span>
@@ -1046,7 +1046,7 @@ const PosterSectionFrame: React.FC<{
           className="absolute inset-x-2.5 z-30 flex flex-col items-center gap-1.5"
         >
           <div className="flex max-w-full flex-wrap items-center justify-center gap-1 rounded-2xl border border-[#c49a5a]/50 bg-[#18181b]/95 px-2.5 py-1.5 text-white shadow-[0_12px_32px_rgba(0,0,0,0.34)] backdrop-blur-md">
-            <span className="max-w-[140px] truncate text-[10.5px] font-semibold text-[#e6c998]">
+            <span className="max-w-[140px] truncate text-[13.5px] font-semibold text-[#60a5fa]">
               {activeElementTarget
                 ? `🎯 ${activeElementTarget.elementRoleZh || '元素'}`
                 : `⬚ 已框选${
@@ -1060,7 +1060,7 @@ const PosterSectionFrame: React.FC<{
               <button
                 type="button"
                 onClick={triggerInlineEditNow}
-                className="flex h-6 items-center gap-1 rounded-full bg-white/14 px-2.5 text-[10.5px] font-semibold text-white hover:bg-[#c49a5a] hover:text-[#18181b]"
+                className="flex h-6 items-center gap-1 rounded-full bg-white/14 px-2.5 text-[13.5px] font-semibold text-white hover:bg-[#c49a5a] hover:text-[#18181b]"
               >
                 <Pencil className="h-2.5 w-2.5" />
                 <span>直接改字</span>
@@ -1071,7 +1071,7 @@ const PosterSectionFrame: React.FC<{
               <button
                 type="button"
                 onClick={onReshoot}
-                className="flex h-6 items-center gap-1 rounded-full bg-white/14 px-2.5 text-[10.5px] font-medium text-white hover:bg-white/25"
+                className="flex h-6 items-center gap-1 rounded-full bg-white/14 px-2.5 text-[13.5px] font-medium text-white hover:bg-white/25"
               >
                 <Camera className="h-2.5 w-2.5" />
                 <span>重拍此图</span>
@@ -1084,7 +1084,7 @@ const PosterSectionFrame: React.FC<{
                 setQuickPromptOpen((v) => !v);
                 setTimeout(() => quickInputRef.current?.focus(), 30);
               }}
-              className="flex h-6 items-center gap-1 rounded-full bg-[#c49a5a] px-2.5 text-[10.5px] font-semibold text-[#18181b] hover:bg-[#d8b174]"
+              className="flex h-6 items-center gap-1 rounded-full bg-[#c49a5a] px-2.5 text-[13.5px] font-semibold text-[#18181b] hover:bg-[#d8b174]"
             >
               <Sparkles className="h-2.5 w-2.5" />
               <span>让 Agent 改这里</span>
@@ -1122,14 +1122,14 @@ const PosterSectionFrame: React.FC<{
                     ? `说怎么改「${activeElementTarget.elementRoleZh}」（如：字号改大换金色 / 写更有诗意）...`
                     : '说怎么改这个框选区域（也可直接在右侧 Agent 对话框发话）...'
                 }
-                className="h-7.5 min-w-0 flex-1 bg-transparent px-2 text-[11.5px] text-[#18181b] outline-none placeholder:text-[#9c9ca6]"
+                className="h-7.5 min-w-0 flex-1 bg-transparent px-2 text-[13px] text-[#18181b] outline-none placeholder:text-[#9c9ca6]"
               />
               <button
                 type="submit"
                 disabled={!quickPromptText.trim()}
-                className="flex h-7 items-center gap-1 rounded-xl bg-[#18181b] px-2.5 text-[11px] font-semibold text-white hover:bg-[#27272a] disabled:opacity-40"
+                className="flex h-7 items-center gap-1 rounded-xl bg-[#18181b] px-2.5 text-[14px] font-semibold text-white hover:bg-[#27272a] disabled:opacity-40"
               >
-                <Send className="h-3 w-3 text-[#e6c998]" />
+                <Send className="h-3 w-3 text-[#60a5fa]" />
                 <span>改</span>
               </button>
             </form>
@@ -1140,7 +1140,7 @@ const PosterSectionFrame: React.FC<{
       {/* Inline Editing Hint Pill */}
       {inlineEditingActive && (
         <div className="pointer-events-none absolute inset-x-0 bottom-2.5 z-30 flex justify-center">
-          <span className="rounded-full bg-[#18181b]/92 px-3 py-1 text-[10.5px] font-semibold text-[#e6c998] shadow-lg">
+          <span className="rounded-full bg-[#18181b]/92 px-3 py-1 text-[13.5px] font-semibold text-[#60a5fa] shadow-lg">
             ✏️ 原地改字中 · 按 Enter 保存，Esc 取消
           </span>
         </div>
@@ -1250,8 +1250,8 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
     return (
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8">
         <div className="mx-auto max-w-[920px] space-y-6">
-          <div className="rounded-3xl border border-[#e6e4dd] bg-white p-7 shadow-[0_12px_36px_rgba(24,24,27,0.04)]">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#f6f1e7] px-3 py-1 text-[11px] font-semibold text-[#8c6a3d]">
+          <div className="rounded-3xl border border-[#e5e7eb] bg-white p-7 shadow-[0_12px_36px_rgba(24,24,27,0.04)]">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#eff6ff] px-3 py-1 text-[14px] font-semibold text-[#1d4ed8]">
               <Sparkles className="h-3.5 w-3.5" />
               <span>淘宝 / 天猫 / 抖音品牌级满幅海报详情页 · 点选元素 + 双击改字 + 框选让 Agent 改</span>
             </div>
@@ -1268,9 +1268,9 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
             </p>
 
             {/* Studio Lighting Mood Selector */}
-            <div className="mt-5 rounded-2xl border border-[#eceae2] bg-[#faf9f6] p-3.5">
-              <div className="mb-2 flex items-center gap-1.5 text-[11.5px] font-semibold text-[#52525b]">
-                <Sun className="h-3.5 w-3.5 text-[#9a7748]" />
+            <div className="mt-5 rounded-2xl border border-[#eceae2] bg-[#f8f9fb] p-3.5">
+              <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-[#52525b]">
+                <Sun className="h-3.5 w-3.5 text-[#2563eb]" />
                 <span>商业影棚光影质感预设</span>
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -1285,13 +1285,13 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
                       className={`rounded-xl border px-3 py-2 text-left transition-all ${
                         active
                           ? 'border-[#18181b] bg-[#18181b] text-white shadow-xs'
-                          : 'border-[#e5e2da] bg-white text-[#18181b] hover:border-[#18181b]'
+                          : 'border-[#e5e7eb] bg-white text-[#18181b] hover:border-[#18181b]'
                       }`}
                     >
-                      <div className="text-[12px] font-semibold">{spec.labelZh}</div>
+                      <div className="text-[13.5px] font-semibold">{spec.labelZh}</div>
                       <div
-                        className={`mt-0.5 text-[10.5px] ${
-                          active ? 'text-[#d4d4d8]' : 'text-[#8c8c96]'
+                        className={`mt-0.5 text-[13.5px] ${
+                          active ? 'text-[#d4d4d8]' : 'text-[#64748b]'
                         }`}
                       >
                         {spec.shortDescZh}
@@ -1309,7 +1309,7 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
                 onClick={onTriggerAgentIntake}
                 className="flex h-10.5 items-center gap-2 rounded-full bg-[#18181b] px-6 text-[13px] font-semibold text-white shadow-sm transition-all hover:bg-[#27272a] disabled:opacity-45"
               >
-                <Sparkles className="h-4 w-4 text-[#e6c998]" />
+                <Sparkles className="h-4 w-4 text-[#60a5fa]" />
                 <span>在右侧 Agent 补充尺寸与素材，开始搭建详情页</span>
               </button>
 
@@ -1318,9 +1318,9 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
                   type="button"
                   disabled={!hasProductBrief}
                   onClick={() => void onStartGenerate({ reuseMainPhotos: true })}
-                  className="flex h-10.5 items-center gap-1.5 rounded-full border border-[#d6d2c6] bg-[#faf9f6] px-5 text-[12.5px] font-semibold text-[#18181b] hover:border-[#18181b] hover:bg-white disabled:opacity-45"
+                  className="flex h-10.5 items-center gap-1.5 rounded-full border border-[#d6d2c6] bg-[#f8f9fb] px-5 text-[14px] font-semibold text-[#18181b] hover:border-[#18181b] hover:bg-white disabled:opacity-45"
                 >
-                  <Zap className="h-3.5 w-3.5 text-[#9a7748]" />
+                  <Zap className="h-3.5 w-3.5 text-[#2563eb]" />
                   <span>跳过采集 · 复用主图直接动效搭建</span>
                 </button>
               )}
@@ -1329,10 +1329,10 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {MODULE_PREVIEW_CARDS.map((m) => (
-              <div key={m.id} className="rounded-2xl border border-[#e6e4dd] bg-white/90 p-4">
-                <span className="font-mono text-[11px] font-bold text-[#9a7748]">屏 {m.id}</span>
+              <div key={m.id} className="rounded-2xl border border-[#e5e7eb] bg-white/90 p-4">
+                <span className="font-mono text-[14px] font-bold text-[#2563eb]">屏 {m.id}</span>
                 <div className="mt-1 text-[13px] font-semibold text-[#18181b]">{m.title}</div>
-                <p className="mt-1 text-[11.5px] leading-relaxed text-[#71717a]">{m.desc}</p>
+                <p className="mt-1 text-[13px] leading-relaxed text-[#71717a]">{m.desc}</p>
               </div>
             ))}
           </div>
@@ -1347,16 +1347,16 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Clean Minimal Top Studio Bar: Pick Element / Marquee Region + Lighting + Export */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e6e4dd] bg-white px-4 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5e7eb] bg-white px-4 py-2">
         <div className="flex flex-wrap items-center gap-2">
           {/* Interactive Mode Switch: Point & Click / Double-Click Text vs Drag Marquee Box */}
-          <div className="flex items-center rounded-full border border-[#e3e0d8] bg-[#faf9f6] p-0.5">
+          <div className="flex items-center rounded-full border border-[#e5e7eb] bg-[#f8f9fb] p-0.5">
             <button
               type="button"
               disabled={isGenerating}
               onClick={() => setInteractMode('pick')}
               title="点选任意文字/价格/标注/图片交给 Agent，或双击文字直接修改"
-              className={`flex h-7 items-center gap-1 rounded-full px-3 text-[11.5px] font-semibold transition-all ${
+              className={`flex h-7 items-center gap-1 rounded-full px-3 text-[13px] font-semibold transition-all ${
                 interactMode === 'pick'
                   ? 'bg-[#18181b] text-white shadow-2xs'
                   : 'text-[#52525b] hover:text-[#18181b]'
@@ -1370,9 +1370,9 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
               disabled={isGenerating}
               onClick={() => setInteractMode('marquee')}
               title="按住鼠标在详情页任意位置拉框，让 Agent 识别框内元素并精准修改"
-              className={`flex h-7 items-center gap-1 rounded-full px-3 text-[11.5px] font-semibold transition-all ${
+              className={`flex h-7 items-center gap-1 rounded-full px-3 text-[13px] font-semibold transition-all ${
                 interactMode === 'marquee'
-                  ? 'bg-[#18181b] text-[#e6c998] shadow-2xs'
+                  ? 'bg-[#18181b] text-[#60a5fa] shadow-2xs'
                   : 'text-[#52525b] hover:text-[#18181b]'
               }`}
             >
@@ -1381,13 +1381,13 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-1 rounded-full border border-[#e5e2da] bg-[#faf9f6] px-2.5 py-1">
-            <Sun className="h-3.5 w-3.5 text-[#9a7748]" />
+          <div className="flex items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2.5 py-1">
+            <Sun className="h-3.5 w-3.5 text-[#2563eb]" />
             <select
               value={lightingPreset}
               disabled={isGenerating}
               onChange={(e) => onChangeLightingPreset(e.target.value as StudioLightingPreset)}
-              className="bg-transparent text-[11.5px] font-medium text-[#18181b] outline-none"
+              className="bg-transparent text-[13px] font-medium text-[#18181b] outline-none"
             >
               {LIGHTING_ORDER.map((id) => (
                 <option key={id} value={id}>
@@ -1403,7 +1403,7 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
             type="button"
             disabled={isGenerating}
             onClick={onTriggerAgentIntake}
-            className="flex h-8 items-center gap-1 rounded-full border border-[#e3e0d8] bg-[#faf9f6] px-3 text-[11.5px] font-medium text-[#18181b] hover:border-[#18181b] disabled:opacity-45"
+            className="flex h-8 items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[13px] font-medium text-[#18181b] hover:border-[#18181b] disabled:opacity-45"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
             <span>补充参数重搭</span>
@@ -1413,7 +1413,7 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
             type="button"
             disabled={isGenerating || !fullHtml.trim() || Boolean(exportingMode)}
             onClick={() => void onExportPng('slices')}
-            className="flex h-8 items-center gap-1 rounded-full border border-[#e3e0d8] bg-[#faf9f6] px-3 text-[11.5px] font-medium text-[#18181b] hover:border-[#18181b] disabled:opacity-45"
+            className="flex h-8 items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[13px] font-medium text-[#18181b] hover:border-[#18181b] disabled:opacity-45"
           >
             {exportingMode === 'slices' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1427,12 +1427,12 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
             type="button"
             disabled={isGenerating || !fullHtml.trim() || Boolean(exportingMode)}
             onClick={() => void onExportPng('long')}
-            className="flex h-8 items-center gap-1.5 rounded-full bg-[#18181b] px-4 text-[11.5px] font-semibold text-white hover:bg-[#27272a] disabled:opacity-45"
+            className="flex h-8 items-center gap-1.5 rounded-full bg-[#18181b] px-4 text-[13px] font-semibold text-white hover:bg-[#27272a] disabled:opacity-45"
           >
             {exportingMode === 'long' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e6c998]" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#60a5fa]" />
             ) : (
-              <Download className="h-3.5 w-3.5 text-[#e6c998]" />
+              <Download className="h-3.5 w-3.5 text-[#60a5fa]" />
             )}
             <span>{exportingMode === 'long' ? '渲染长图中...' : '导出无缝长图'}</span>
           </button>
@@ -1445,7 +1445,7 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
             className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
               showCodeDrawer
                 ? 'border-[#18181b] bg-[#18181b] text-white'
-                : 'border-[#e3e0d8] bg-white text-[#71717a] hover:border-[#18181b] hover:text-[#18181b]'
+                : 'border-[#e5e7eb] bg-white text-[#71717a] hover:border-[#18181b] hover:text-[#18181b]'
             }`}
           >
             <Code2 className="h-3.5 w-3.5" />
@@ -1455,19 +1455,19 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
 
       {/* Live Visual Progress Bar During Active Assembly */}
       {isGenerating && (
-        <div className="border-b border-[#e6e4dd] bg-[#faf9f6] px-5 py-2">
-          <div className="flex items-center justify-between text-[11.5px]">
+        <div className="border-b border-[#e5e7eb] bg-[#f8f9fb] px-5 py-2">
+          <div className="flex items-center justify-between text-[13px]">
             <span className="flex items-center gap-1.5 font-semibold text-[#18181b]">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#9a7748]" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563eb]" />
               <span>{streamState.stageLabel}</span>
             </span>
-            <span className="font-mono text-[11px] font-semibold text-[#9a7748]">
+            <span className="font-mono text-[14px] font-semibold text-[#2563eb]">
               {streamState.progress}%
             </span>
           </div>
-          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[#e6e4dd]">
+          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[#e5e7eb]">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#18181b] via-[#b8955a] to-[#18181b] transition-all duration-500"
+              className="h-full rounded-full bg-gradient-to-r from-[#18181b] via-[#2563eb] to-[#18181b] transition-all duration-500"
               style={{ width: `${Math.max(8, streamState.progress)}%` }}
             />
           </div>
@@ -1478,9 +1478,9 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {/* Left Compact 6-Screen Outline Rail */}
         {hasVisualSections && (
-          <aside className="hidden w-[184px] shrink-0 flex-col border-r border-[#e6e4dd] bg-white/85 p-3 lg:flex">
+          <aside className="hidden w-[184px] shrink-0 flex-col border-r border-[#e5e7eb] bg-white/85 p-3 lg:flex">
             <div className="mb-2 flex items-center justify-between px-1">
-              <span className="text-[11px] font-semibold text-[#52525b]">
+              <span className="text-[14px] font-semibold text-[#52525b]">
                 详情页结构 ({completedCount}/{activeSections.length})
               </span>
             </div>
@@ -1501,25 +1501,25 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
                         ? 'border-[#18181b] bg-[#18181b] text-white shadow-xs'
                         : isViewing
                           ? 'border-[#c49a5a] bg-[#faf5eb] text-[#18181b]'
-                          : 'border-[#eceae2] bg-[#faf9f6] text-[#18181b] hover:border-[#b8b4a6] hover:bg-white'
+                          : 'border-[#eceae2] bg-[#f8f9fb] text-[#18181b] hover:border-[#b8b4a6] hover:bg-white'
                     }`}
                   >
                     <span className="mt-0.5 shrink-0">
                       {building ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e6c998]" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#60a5fa]" />
                       ) : sec.status === 'done' ? (
                         <CheckCircle2
-                          className={`h-3.5 w-3.5 ${isTargeted ? 'text-[#e6c998]' : 'text-emerald-600'}`}
+                          className={`h-3.5 w-3.5 ${isTargeted ? 'text-[#60a5fa]' : 'text-emerald-600'}`}
                         />
                       ) : (
-                        <span className="mt-1 block h-2 w-2 rounded-full bg-[#d4d0c5]" />
+                        <span className="mt-1 block h-2 w-2 rounded-full bg-[#d1d5db]" />
                       )}
                     </span>
                     <div className="min-w-0">
-                      <div className="truncate text-[11.5px] font-semibold">{sec.titleZh}</div>
+                      <div className="truncate text-[13px] font-semibold">{sec.titleZh}</div>
                       <div
-                        className={`mt-0.5 truncate text-[10px] ${
-                          isTargeted ? 'text-white/65' : 'text-[#8c8c96]'
+                        className={`mt-0.5 truncate text-[13.5px] ${
+                          isTargeted ? 'text-white/65' : 'text-[#64748b]'
                         }`}
                       >
                         {sec.subtitleZh}
@@ -1534,7 +1534,7 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectTargetForAgent(null)}
-                className="mt-3 flex h-7.5 items-center justify-center gap-1 rounded-full border border-[#e3e0d8] bg-[#faf9f6] text-[11px] font-medium text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
+                className="mt-3 flex h-7.5 items-center justify-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] text-[14px] font-medium text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
               >
                 <X className="h-3 w-3" />
                 <span>取消定点锁定</span>
@@ -1551,11 +1551,11 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
           className="atelier-canvas-dotgrid min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-6 py-5"
         >
           <div className="mx-auto flex w-fit flex-col items-center pb-24">
-            <div className="mb-3 flex items-center gap-2 rounded-full border border-[#e5e2da] bg-white/95 px-3.5 py-1 text-[11px] text-[#52525b] shadow-2xs">
+            <div className="mb-3 flex items-center gap-2 rounded-full border border-[#e5e7eb] bg-white/95 px-3.5 py-1 text-[14px] text-[#52525b] shadow-2xs">
               <span
                 className={`h-2 w-2 rounded-full ${
                   isGenerating
-                    ? 'animate-ping bg-[#b8955a]'
+                    ? 'animate-ping bg-[#2563eb]'
                     : interactMode === 'marquee'
                       ? 'bg-[#c49a5a]'
                       : 'bg-emerald-500'
@@ -1608,7 +1608,7 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
                   ))
                 ) : (
                   <div className="flex flex-col items-center justify-center p-10 text-center">
-                    <p className="text-[12.5px] text-[#52525b]">
+                    <p className="text-[14px] text-[#52525b]">
                       这是旧版格式详情页，点击上方「补充参数重搭」升级为新版 6 屏满幅海报可定点编辑模式。
                     </p>
                   </div>
@@ -1620,7 +1620,7 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
 
         {/* Floating Quick Up/Down Screen Scroll Buttons (Bottom-Right of Detail Stage) */}
         {hasVisualSections && !showCodeDrawer && (
-          <div className="absolute bottom-4 right-4 z-25 flex flex-col gap-1.5 rounded-full border border-[#e3e0d8] bg-white/95 p-1 shadow-lg backdrop-blur-md">
+          <div className="absolute bottom-4 right-4 z-25 flex flex-col gap-1.5 rounded-full border border-[#e5e7eb] bg-white/95 p-1 shadow-lg backdrop-blur-md">
             <button
               type="button"
               onClick={() => scrollStepByScreen(-1)}
@@ -1643,9 +1643,9 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
 
       {/* Discreet Optional Slide-Over HTML Drawer (Only shown if user explicitly clicks </> icon) */}
       {showCodeDrawer && (
-        <div className="absolute inset-y-0 right-0 z-40 flex w-[420px] max-w-[85%] flex-col border-l border-[#e6e4dd] bg-[#141417] text-[#e4e4e7] shadow-2xl">
+        <div className="absolute inset-y-0 right-0 z-40 flex w-[420px] max-w-[85%] flex-col border-l border-[#e5e7eb] bg-[#141417] text-[#e4e4e7] shadow-2xl">
           <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
-            <span className="font-mono text-[11.5px] font-semibold text-white">
+            <span className="font-mono text-[13px] font-semibold text-white">
               底层 HTML 源码（选配查看）
             </span>
             <button
@@ -1660,7 +1660,7 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
             value={fullHtml}
             onChange={(e) => onUpdateHtmlManual(e.target.value)}
             spellCheck={false}
-            className="min-h-0 flex-1 resize-none bg-transparent p-4 font-mono text-[11px] leading-relaxed text-[#d4d4d8] outline-none"
+            className="min-h-0 flex-1 resize-none bg-transparent p-4 font-mono text-[14px] leading-relaxed text-[#d4d4d8] outline-none"
           />
         </div>
       )}

@@ -70,7 +70,18 @@ npm run dev
 
 ---
 
-## 5. 验收检查
+## 5. 自动注册无状态免断连 MCP（支持飞书 / OpenClaw / DSH / Codex / Antigravity）
 
-1. `Invoke-RestMethod http://localhost:8787/api/auth/session` 返回 `loggedIn: True` 与脱敏密钥；
-2. 浏览器访问 `http://localhost:5173` 确认右上角显示 Kabuda AI 实时人民币余额，即可开始制作电商主图与 6 屏详情页。
+- Kabuda Lumina v1.1.0 启动后会自动开启无状态 Streamable HTTP MCP（默认 `http://127.0.0.1:8787/mcp`），并将持久化 `mcpToken` 与运行时端点写入 `%USERPROFILE%\.kabuda-lumina\mcp-runtime.json`。
+- 支持两种接入方式（**切勿在终端或回复中明文回显完整 Token**）：
+  - **Streamable HTTP（推荐）**：URL `http://127.0.0.1:8787/mcp`，Header `Authorization: Bearer <mcpToken>`。
+  - **自愈 Stdio 桥接**：`node %USERPROFILE%\kabuda-lumina\scripts\mcp-stdio.mjs`。
+- 客户端右上角点击 **「MCP」** 按钮可一键复制全部客户端配置与飞书收集回填提示词。
+
+---
+
+## 6. 验收检查
+
+1. `Invoke-RestMethod http://localhost:8787/api/auth/session` 返回 `loggedIn: True` 与真实人民币余额；
+2. `Invoke-RestMethod http://localhost:8787/api/mcp/status` 返回 `online: True`；
+3. 浏览器访问 `http://localhost:5173` 确认右上角显示 Kabuda AI 实时余额与 MCP 在线指示，即可开始在瀑布流自由生图或制作电商套图与详情页。

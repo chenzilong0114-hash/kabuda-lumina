@@ -202,7 +202,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
             void onImportLocalAssets(files, assetFilter === 'all' ? 'uploaded_product' : assetFilter);
           }
         }}
-        className="relative flex h-[86vh] w-full max-w-[1040px] flex-col overflow-hidden rounded-3xl border border-[#e5e2da] bg-white shadow-[0_28px_90px_rgba(0,0,0,0.2)]"
+        className="relative flex h-[86vh] w-full max-w-[1040px] flex-col overflow-hidden rounded-3xl border border-[#e5e7eb] bg-white shadow-[0_28px_90px_rgba(0,0,0,0.2)]"
       >
         <input
           ref={assetUploadRef}
@@ -234,16 +234,16 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
         />
 
         {/* Header with Tab Switch + Search + Primary Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#eceae4] px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e5e7eb] px-6 py-4">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1 rounded-full border border-[#e5e2da] bg-[#f5f4f0] p-1">
+            <div className="flex items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] p-1">
               <button
                 type="button"
                 onClick={() => {
                   setTab('projects');
                   setBatchMode(false);
                 }}
-                className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12.5px] font-semibold transition-all ${
+                className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[14px] font-semibold transition-all ${
                   tab === 'projects'
                     ? 'bg-[#18181b] text-white shadow-xs'
                     : 'text-[#52525b] hover:text-[#18181b]'
@@ -255,7 +255,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
               <button
                 type="button"
                 onClick={() => setTab('assets')}
-                className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12.5px] font-semibold transition-all ${
+                className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[14px] font-semibold transition-all ${
                   tab === 'assets'
                     ? 'bg-[#18181b] text-white shadow-xs'
                     : 'text-[#52525b] hover:text-[#18181b]'
@@ -267,14 +267,14 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
             </div>
 
             {/* Search Input */}
-            <div className="flex h-8.5 w-[210px] items-center gap-1.5 rounded-full border border-[#e3e0d8] bg-[#faf9f6] px-3 focus-within:border-[#18181b] focus-within:bg-white">
-              <Search className="h-3.5 w-3.5 text-[#8c8c96]" />
+            <div className="flex h-8.5 w-[210px] items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 focus-within:border-[#18181b] focus-within:bg-white">
+              <Search className="h-3.5 w-3.5 text-[#64748b]" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={tab === 'projects' ? '搜索项目名称/品牌...' : '搜索素材名称/项目...'}
-                className="min-w-0 flex-1 bg-transparent text-[12px] text-[#18181b] outline-none placeholder:text-[#a1a1aa]"
+                className="min-w-0 flex-1 bg-transparent text-[13.5px] text-[#18181b] outline-none placeholder:text-[#a1a1aa]"
               />
               {searchQuery && (
                 <button
@@ -294,7 +294,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                 <button
                   type="button"
                   onClick={() => projectImportRef.current?.click()}
-                  className="flex h-8.5 items-center gap-1 rounded-full border border-[#e3e0d8] bg-[#faf9f6] px-3.5 text-[12px] font-medium text-[#27272a] hover:border-[#18181b]"
+                  className="flex h-8.5 items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3.5 text-[13.5px] font-medium text-[#27272a] hover:border-[#18181b]"
                 >
                   <FileUp className="h-3.5 w-3.5" />
                   <span>导入备份</span>
@@ -305,7 +305,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                     onCreateNewProject();
                     onClose();
                   }}
-                  className="flex h-8.5 items-center gap-1.5 rounded-full bg-[#18181b] px-4 text-[12px] font-semibold text-white hover:bg-[#27272a]"
+                  className="flex h-8.5 items-center gap-1.5 rounded-full bg-[#18181b] px-4 text-[13.5px] font-semibold text-white hover:bg-[#27272a]"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>新建商品项目</span>
@@ -319,10 +319,10 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                     setBatchMode((v) => !v);
                     setSelectedAssetIds(new Set());
                   }}
-                  className={`flex h-8.5 items-center gap-1 rounded-full border px-3.5 text-[12px] font-medium transition-colors ${
+                  className={`flex h-8.5 items-center gap-1 rounded-full border px-3.5 text-[13.5px] font-medium transition-colors ${
                     batchMode
                       ? 'border-[#18181b] bg-[#18181b] text-white'
-                      : 'border-[#e3e0d8] bg-[#faf9f6] text-[#27272a] hover:border-[#18181b]'
+                      : 'border-[#e5e7eb] bg-[#f8f9fb] text-[#27272a] hover:border-[#18181b]'
                   }`}
                 >
                   <CheckSquare className="h-3.5 w-3.5" />
@@ -331,9 +331,9 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                 <button
                   type="button"
                   onClick={() => assetUploadRef.current?.click()}
-                  className="flex h-8.5 items-center gap-1.5 rounded-full bg-[#18181b] px-4 text-[12px] font-semibold text-white hover:bg-[#27272a]"
+                  className="flex h-8.5 items-center gap-1.5 rounded-full bg-[#18181b] px-4 text-[13.5px] font-semibold text-white hover:bg-[#27272a]"
                 >
-                  <ImagePlus className="h-3.5 w-3.5 text-[#e6c998]" />
+                  <ImagePlus className="h-3.5 w-3.5 text-[#60a5fa]" />
                   <span>导入本地素材</span>
                 </button>
               </>
@@ -341,7 +341,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-[#8c8c96] hover:bg-[#f4f3ef] hover:text-[#18181b]"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-[#64748b] hover:bg-[#f4f3ef] hover:text-[#18181b]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -349,10 +349,10 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 overflow-y-auto bg-[#faf9f6] p-6">
+        <div className="min-h-0 flex-1 overflow-y-auto bg-[#f8f9fb] p-6">
           {tab === 'projects' ? (
             filteredProjects.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center text-center text-[#8c8c96]">
+              <div className="flex h-full flex-col items-center justify-center text-center text-[#64748b]">
                 <FolderOpen className="h-10 w-10 stroke-[1.4] opacity-50" />
                 <p className="mt-3 text-[13px]">
                   {searchQuery
@@ -378,10 +378,10 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                       className={`group flex cursor-pointer flex-col overflow-hidden rounded-2xl border bg-white transition-all ${
                         isCur
                           ? 'border-[#18181b] ring-1 ring-[#18181b] shadow-md'
-                          : 'border-[#e5e2da] hover:border-[#b8b4a6] shadow-xs'
+                          : 'border-[#e5e7eb] hover:border-[#b8b4a6] shadow-xs'
                       }`}
                     >
-                      <div className="relative aspect-[16/10] overflow-hidden bg-[#efede7]">
+                      <div className="relative aspect-[16/10] overflow-hidden bg-[#eef2f6]">
                         {proj.coverThumbUrl ? (
                           <img
                             src={proj.coverThumbUrl}
@@ -389,21 +389,21 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-103"
                           />
                         ) : (
-                          <div className="flex h-full items-center justify-center text-[12px] text-[#a1a1aa]">
+                          <div className="flex h-full items-center justify-center text-[13.5px] text-[#a1a1aa]">
                             空白草稿
                           </div>
                         )}
                         {isCur && (
-                          <span className="absolute left-2.5 top-2.5 rounded-full bg-[#18181b] px-2.5 py-0.5 text-[10px] font-semibold text-[#e6c998]">
+                          <span className="absolute left-2.5 top-2.5 rounded-full bg-[#18181b] px-2.5 py-0.5 text-[13.5px] font-semibold text-[#60a5fa]">
                             当前打开
                           </span>
                         )}
                         <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1">
-                          <span className="rounded-full bg-white/94 px-2 py-0.5 text-[10px] font-semibold text-[#18181b] shadow-2xs backdrop-blur-xs">
+                          <span className="rounded-full bg-white/94 px-2 py-0.5 text-[13.5px] font-semibold text-[#18181b] shadow-2xs backdrop-blur-xs">
                             {proj.suitePages.length} 张主图
                           </span>
                           {hasDetail && (
-                            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#18181b]/90 px-2 py-0.5 text-[10px] font-semibold text-[#e6c998] shadow-2xs">
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#18181b]/90 px-2 py-0.5 text-[13.5px] font-semibold text-[#60a5fa] shadow-2xs">
                               <Sparkles className="h-2.5 w-2.5" />
                               <span>详情页</span>
                             </span>
@@ -431,7 +431,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                                 onKeyDown={(e) => {
                                   if (e.key === 'Escape') setRenamingProjectId(null);
                                 }}
-                                className="h-7 min-w-0 flex-1 rounded-lg border border-[#18181b] bg-white px-2 text-[12.5px] font-semibold text-[#18181b] outline-none"
+                                className="h-7 min-w-0 flex-1 rounded-lg border border-[#18181b] bg-white px-2 text-[14px] font-semibold text-[#18181b] outline-none"
                               />
                             </form>
                           ) : (
@@ -439,7 +439,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                               {proj.title}
                             </div>
                           )}
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[#8c8c96]">
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[14px] text-[#64748b]">
                             <Clock className="h-3 w-3" />
                             <span>{formatRelativeTime(proj.updatedAt)}</span>
                             {proj.industryLabel && <span>· {proj.industryLabel}</span>}
@@ -481,7 +481,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                             type="button"
                             onClick={() => onDeleteProject(proj.id)}
                             title="删除项目"
-                            className="rounded-full p-1.5 text-[#8c8c96] hover:bg-[#fef2f2] hover:text-[#dc2626]"
+                            className="rounded-full p-1.5 text-[#64748b] hover:bg-[#fef2f2] hover:text-[#dc2626]"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -511,10 +511,10 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                       key={key}
                       type="button"
                       onClick={() => setAssetFilter(key)}
-                      className={`rounded-full border px-3 py-1 text-[11.5px] font-medium transition-all ${
+                      className={`rounded-full border px-3 py-1 text-[13px] font-medium transition-all ${
                         assetFilter === key
                           ? 'border-[#18181b] bg-[#18181b] text-white'
-                          : 'border-[#e5e2da] bg-white text-[#52525b] hover:border-[#18181b]'
+                          : 'border-[#e5e7eb] bg-white text-[#52525b] hover:border-[#18181b]'
                       }`}
                     >
                       {label}
@@ -523,7 +523,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                 </div>
 
                 {batchMode && (
-                  <div className="flex items-center gap-2 rounded-full border border-[#e3e0d8] bg-white px-3 py-1 text-[11.5px]">
+                  <div className="flex items-center gap-2 rounded-full border border-[#e5e7eb] bg-white px-3 py-1 text-[13px]">
                     <button
                       type="button"
                       onClick={() => {
@@ -542,7 +542,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                       type="button"
                       disabled={selectedAssetIds.size === 0}
                       onClick={() => void handleBatchDownload()}
-                      className="inline-flex items-center gap-1 rounded-full bg-[#18181b] px-2.5 py-0.5 text-[11px] font-semibold text-white disabled:opacity-35"
+                      className="inline-flex items-center gap-1 rounded-full bg-[#18181b] px-2.5 py-0.5 text-[14px] font-semibold text-white disabled:opacity-35"
                     >
                       <Download className="h-3 w-3" />
                       <span>批量下载</span>
@@ -551,7 +551,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                       type="button"
                       disabled={selectedAssetIds.size === 0}
                       onClick={() => void handleBatchDelete()}
-                      className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-600 hover:bg-red-100 disabled:opacity-35"
+                      className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-[14px] font-semibold text-red-600 hover:bg-red-100 disabled:opacity-35"
                     >
                       <Trash2 className="h-3 w-3" />
                       <span>批量删除</span>
@@ -561,7 +561,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
               </div>
 
               {filteredAssets.length === 0 ? (
-                <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-[#dcd8ce] bg-white/70 text-center text-[#8c8c96]">
+                <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-[#dcd8ce] bg-white/70 text-center text-[#64748b]">
                   <ImageIcon className="h-10 w-10 stroke-[1.4] opacity-50" />
                   <p className="mt-3 text-[13px]">
                     {searchQuery ? '未找到匹配的图片素材' : '暂无归档图片资产，可直接拖入本地素材或生成套图自动归档'}
@@ -569,7 +569,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                   <button
                     type="button"
                     onClick={() => assetUploadRef.current?.click()}
-                    className="mt-3 rounded-full border border-[#d6d3c9] bg-white px-4 py-1.5 text-[12px] font-medium text-[#18181b] hover:border-[#18181b]"
+                    className="mt-3 rounded-full border border-[#d6d3c9] bg-white px-4 py-1.5 text-[13.5px] font-medium text-[#18181b] hover:border-[#18181b]"
                   >
                     + 导入本地素材（Logo / 实拍图 / 礼盒图）
                   </button>
@@ -589,10 +589,10 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                         } ${
                           isChecked
                             ? 'border-[#18181b] ring-2 ring-[#18181b]'
-                            : 'border-[#e5e2da] hover:border-[#b8b4a6]'
+                            : 'border-[#e5e7eb] hover:border-[#b8b4a6]'
                         }`}
                       >
-                        <div className="relative aspect-[3/4] overflow-hidden bg-[#efede7]">
+                        <div className="relative aspect-[3/4] overflow-hidden bg-[#eef2f6]">
                           <img
                             src={asset.imageUrl}
                             alt={asset.title}
@@ -604,7 +604,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                             }}
                             className="h-full w-full cursor-zoom-in object-cover transition-transform duration-300 group-hover:scale-103"
                           />
-                          <span className="absolute left-2 top-2 rounded-full bg-white/92 px-2 py-0.5 text-[10px] font-semibold text-[#18181b] shadow-2xs backdrop-blur-xs">
+                          <span className="absolute left-2 top-2 rounded-full bg-white/92 px-2 py-0.5 text-[13.5px] font-semibold text-[#18181b] shadow-2xs backdrop-blur-xs">
                             {ASSET_KIND_LABELS[asset.kind] ?? '图片'}
                           </span>
 
@@ -634,7 +634,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                         </div>
 
                         <div className="space-y-2 p-2.5">
-                          <div className="truncate text-[11.5px] font-medium text-[#18181b]">
+                          <div className="truncate text-[13px] font-medium text-[#18181b]">
                             {asset.title}
                           </div>
                           {!batchMode && (
@@ -647,9 +647,9 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                                     onClose();
                                   }}
                                   title="设为参考垫图"
-                                  className="flex h-6.5 items-center gap-1 rounded-full bg-[#18181b] px-2 text-[10px] font-medium text-white hover:bg-[#27272a]"
+                                  className="flex h-6.5 items-center gap-1 rounded-full bg-[#18181b] px-2 text-[13.5px] font-medium text-white hover:bg-[#27272a]"
                                 >
-                                  <Pin className="h-2.5 w-2.5 text-[#e6c998]" />
+                                  <Pin className="h-2.5 w-2.5 text-[#60a5fa]" />
                                   <span>垫图</span>
                                 </button>
                                 <button
@@ -659,7 +659,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                                     onClose();
                                   }}
                                   title="放入左侧画布"
-                                  className="flex h-6.5 items-center gap-1 rounded-full border border-[#e3e0d8] bg-[#faf9f6] px-2 text-[10px] font-medium text-[#3f3f46] hover:border-[#18181b]"
+                                  className="flex h-6.5 items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2 text-[13.5px] font-medium text-[#3f3f46] hover:border-[#18181b]"
                                 >
                                   <Layers className="h-2.5 w-2.5" />
                                   <span>画布</span>
@@ -683,7 +683,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                                   type="button"
                                   onClick={() => onDeleteAsset(asset.id)}
                                   title="删除资产"
-                                  className="flex h-6.5 w-6.5 items-center justify-center rounded-full text-[#8c8c96] hover:bg-[#fef2f2] hover:text-[#dc2626]"
+                                  className="flex h-6.5 w-6.5 items-center justify-center rounded-full text-[#64748b] hover:bg-[#fef2f2] hover:text-[#dc2626]"
                                 >
                                   <Trash2 className="h-3 w-3" />
                                 </button>
@@ -733,7 +733,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
               onClick={(e) => e.stopPropagation()}
               className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/15 bg-[#18181b]/95 px-4 py-2 text-white shadow-xl"
             >
-              <span className="max-w-[240px] truncate text-[12px] font-medium text-white/85">
+              <span className="max-w-[240px] truncate text-[13.5px] font-medium text-white/85">
                 {previewAsset.title}
               </span>
               <button
@@ -742,7 +742,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                   onUseAssetAsUnderlay(previewAsset.imageUrl);
                   onClose();
                 }}
-                className="flex h-7 items-center gap-1 rounded-full bg-[#c49a5a] px-3 text-[11px] font-semibold text-[#18181b] hover:bg-[#d8b174]"
+                className="flex h-7 items-center gap-1 rounded-full bg-[#c49a5a] px-3 text-[14px] font-semibold text-[#18181b] hover:bg-[#d8b174]"
               >
                 <Pin className="h-3 w-3" />
                 <span>设为参考垫图</span>
@@ -753,7 +753,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                   onSendAssetToCanvas(previewAsset.imageUrl, previewAsset.title);
                   onClose();
                 }}
-                className="flex h-7 items-center gap-1 rounded-full bg-white/14 px-3 text-[11px] font-medium text-white hover:bg-white/25"
+                className="flex h-7 items-center gap-1 rounded-full bg-white/14 px-3 text-[14px] font-medium text-white hover:bg-white/25"
               >
                 <Layers className="h-3 w-3" />
                 <span>放入画布</span>
@@ -766,7 +766,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                     `${previewAsset.title.replace(/\s+/g, '_')}.png`,
                   )
                 }
-                className="flex h-7 items-center gap-1 rounded-full bg-white/14 px-3 text-[11px] font-medium text-white hover:bg-white/25"
+                className="flex h-7 items-center gap-1 rounded-full bg-white/14 px-3 text-[14px] font-medium text-white hover:bg-white/25"
               >
                 <Download className="h-3 w-3" />
                 <span>下载原图</span>

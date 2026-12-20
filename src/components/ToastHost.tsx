@@ -20,8 +20,8 @@ const TONE_STYLES: Record<
   { border: string; iconColor: string; Icon: React.ComponentType<{ className?: string }> }
 > = {
   info: {
-    border: 'border-[#e5e2da]',
-    iconColor: 'text-[#9a7748]',
+    border: 'border-[#e5e7eb]',
+    iconColor: 'text-[#2563eb]',
     Icon: Info,
   },
   success: {
@@ -59,9 +59,9 @@ export const ToastHost: React.FC<ToastHostProps> = ({ toasts, onDismiss }) => {
           >
             <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${cfg.iconColor}`} />
             <div className="min-w-0 flex-1">
-              <div className="text-[12px] font-semibold text-[#18181b]">{toast.title}</div>
+              <div className="text-[13.5px] font-semibold text-[#18181b]">{toast.title}</div>
               {toast.detail && (
-                <div className="mt-0.5 text-[11px] leading-snug text-[#71717a] break-words">
+                <div className="mt-0.5 text-[14px] leading-snug text-[#71717a] break-words">
                   {toast.detail}
                 </div>
               )}
@@ -69,7 +69,7 @@ export const ToastHost: React.FC<ToastHostProps> = ({ toasts, onDismiss }) => {
             <button
               type="button"
               onClick={() => onDismiss(toast.id)}
-              className="rounded-full p-0.5 text-[#8c8c96] hover:bg-[#f4f3ef] hover:text-[#18181b]"
+              className="rounded-full p-0.5 text-[#64748b] hover:bg-[#f4f3ef] hover:text-[#18181b]"
               aria-label="关闭通知"
             >
               <X className="h-3.5 w-3.5" />

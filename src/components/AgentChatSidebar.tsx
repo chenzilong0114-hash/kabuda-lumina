@@ -26,6 +26,7 @@ import {
   BuiltinBrowserMiniPreview,
   type LiveBrowserState,
 } from './BuiltinBrowserDock';
+import { KabudaBrandMark } from './KabudaBrandMark';
 import { studioHistory, useStudioStore } from '../store/studioStore';
 import {
   DEFAULT_SUITE_ROLES,
@@ -363,7 +364,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
         const files = Array.from(e.dataTransfer.files);
         if (files.length > 0) stageIncomingFiles(files);
       }}
-      className="relative flex h-full w-[396px] shrink-0 flex-col overflow-hidden border-l border-[#e6e4dd] bg-white"
+      className="relative flex h-full w-[396px] shrink-0 flex-col overflow-hidden border-l border-[#e5e7eb] bg-white"
       aria-label="Agent 对话框"
     >
       <input
@@ -391,20 +392,16 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
       />
 
       {/* Minimalist Clean Header */}
-      <div className="flex h-13 shrink-0 items-center justify-between border-b border-[#eceae4] px-4">
-        <div className="flex items-center gap-2">
-          <div
-            className={`flex h-6 w-6 items-center justify-center rounded-full bg-[#18181b] text-white ${
-              isProcessing || suiteGenerating ? 'atelier-agent-orb' : ''
-            }`}
-          >
-            <Sparkles className="h-3 w-3 text-[#e6c998]" />
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-[#e5e7eb] px-4">
+        <div className="flex items-center gap-2.5">
+          <div className={isProcessing || suiteGenerating ? 'atelier-agent-orb rounded-lg' : ''}>
+            <KabudaBrandMark size={26} />
           </div>
-          <span className="text-[13px] font-semibold tracking-tight text-[#18181b]">
-            Agent
+          <span className="text-[14.5px] font-bold tracking-tight text-[#18181b]">
+            Kabuda AI 助理
           </span>
           {productBrief?.styleReferenceImageUrl && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#fbf7f0] px-2 py-0.5 text-[10px] font-medium text-[#8c6a3d] ring-1 ring-[#eadbc5]">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#eff6ff] px-2 py-0.5 text-[13.5px] font-medium text-[#1d4ed8] ring-1 ring-[#bfdbfe]">
               <Pin className="h-2.5 w-2.5" />
               已挂垫图
             </span>
@@ -421,7 +418,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                 useStudioStore.getState().replaceSuitePages([], 0);
               }}
               title="开启新会话"
-              className="flex items-center gap-1 rounded-full border border-[#e5e3dc] bg-[#faf9f6] px-2.5 py-1 text-[11px] font-medium text-[#52525b] transition-colors hover:border-[#18181b] hover:text-[#18181b]"
+              className="flex items-center gap-1 rounded-full border border-[#e5e3dc] bg-[#f8f9fb] px-2.5 py-1 text-[14px] font-medium text-[#52525b] transition-colors hover:border-[#18181b] hover:text-[#18181b]"
             >
               <RotateCcw className="h-3 w-3" />
               <span>清空</span>
@@ -431,7 +428,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
             type="button"
             onClick={() => setAgentChatOpen(false)}
             title="收起对话栏"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[#8c8c96] hover:bg-[#f4f3ef] hover:text-[#18181b]"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[#64748b] hover:bg-[#f4f3ef] hover:text-[#18181b]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -442,7 +439,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5">
         {chatMessages.length === 0 && !isProcessing && (
           <div className="flex h-full flex-col items-center justify-center text-center">
-            <p className="text-[12.5px] text-[#a1a1aa]">
+            <p className="text-[14px] text-[#a1a1aa]">
               直接发消息生图 / 生垫图，或拖入商品图开始
             </p>
           </div>
@@ -460,12 +457,12 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                         key={idx}
                         src={thumb}
                         alt={`附件 ${idx + 1}`}
-                        className="h-14 w-14 rounded-xl border border-[#e5e2da] object-cover shadow-2xs"
+                        className="h-14 w-14 rounded-xl border border-[#e5e7eb] object-cover shadow-2xs"
                       />
                     ))}
                   </div>
                 )}
-                <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#18181b] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-white">
+                <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#18181b] px-3.5 py-2.5 text-[14px] leading-relaxed text-white">
                   {msg.content}
                 </div>
               </div>
@@ -482,8 +479,8 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                     {renderFormattedText(msg.content)}
                   </div>
                 )}
-                <div className="overflow-hidden rounded-2xl border border-[#e5e2da] bg-[#faf9f6] shadow-[0_6px_24px_rgba(0,0,0,0.05)]">
-                  <div className="relative overflow-hidden bg-[#efede7]">
+                <div className="overflow-hidden rounded-2xl border border-[#e5e7eb] bg-[#f8f9fb] shadow-[0_6px_24px_rgba(0,0,0,0.05)]">
+                  <div className="relative overflow-hidden bg-[#eef2f6]">
                     <img
                       src={gi.imageUrl}
                       alt={gi.labelZh ?? 'AI 生成图片'}
@@ -495,9 +492,9 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                       <button
                         type="button"
                         onClick={() => onUseGeneratedAsUnderlay(gi.imageUrl)}
-                        className="flex items-center gap-1 rounded-full bg-[#18181b] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#27272a]"
+                        className="flex items-center gap-1 rounded-full bg-[#18181b] px-2.5 py-1 text-[14px] font-medium text-white hover:bg-[#27272a]"
                       >
-                        <Pin className="h-3 w-3 text-[#e6c998]" />
+                        <Pin className="h-3 w-3 text-[#60a5fa]" />
                         <span>设为参考垫图</span>
                       </button>
                       <button
@@ -505,7 +502,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                         onClick={() =>
                           onSendGeneratedToCanvas(gi.imageUrl, gi.labelZh ?? '对话生成图')
                         }
-                        className="flex items-center gap-1 rounded-full border border-[#e2dfd7] bg-[#faf9f6] px-2.5 py-1 text-[11px] font-medium text-[#3f3f46] hover:border-[#18181b] hover:text-[#18181b]"
+                        className="flex items-center gap-1 rounded-full border border-[#e2dfd7] bg-[#f8f9fb] px-2.5 py-1 text-[14px] font-medium text-[#3f3f46] hover:border-[#18181b] hover:text-[#18181b]"
                       >
                         <Layers className="h-3 w-3" />
                         <span>放入左侧画布</span>
@@ -536,14 +533,14 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
             const disabled = Boolean(detailGenerating) || isProcessing;
             return (
               <div key={msg.id} className="space-y-2.5">
-                <div className="text-[12.5px] leading-relaxed text-[#27272a]">
+                <div className="text-[14px] leading-relaxed text-[#27272a]">
                   {renderFormattedText(msg.content)}
                 </div>
 
-                <div className="overflow-hidden rounded-2xl border border-[#e5e2da] bg-[#faf9f6] shadow-[0_6px_24px_rgba(0,0,0,0.04)]">
+                <div className="overflow-hidden rounded-2xl border border-[#e5e7eb] bg-[#f8f9fb] shadow-[0_6px_24px_rgba(0,0,0,0.04)]">
                   {/* Channel Rhythm Selector */}
                   <div className="border-b border-[#ece9e1] bg-white p-3">
-                    <div className="mb-1.5 text-[11px] font-semibold text-[#52525b]">
+                    <div className="mb-1.5 text-[14px] font-semibold text-[#52525b]">
                       详情页渠道风格与节奏
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
@@ -568,13 +565,13 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                             className={`rounded-xl border px-2.5 py-2 text-left transition-all ${
                               active
                                 ? 'border-[#18181b] bg-[#18181b] text-white'
-                                : 'border-[#e5e2da] bg-[#faf9f6] text-[#18181b] hover:border-[#b8b4a8]'
+                                : 'border-[#e5e7eb] bg-[#f8f9fb] text-[#18181b] hover:border-[#b8b4a8]'
                             }`}
                           >
-                            <div className="text-[11.5px] font-semibold">{title}</div>
+                            <div className="text-[13px] font-semibold">{title}</div>
                             <div
-                              className={`text-[10px] ${
-                                active ? 'text-white/70' : 'text-[#8c8c96]'
+                              className={`text-[13.5px] ${
+                                active ? 'text-white/70' : 'text-[#64748b]'
                               }`}
                             >
                               {sub}
@@ -587,13 +584,13 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
 
                   {/* Category-Specific Real Measurements / Conversion Facts */}
                   <div className="space-y-2 p-3">
-                    <div className="text-[11px] font-semibold text-[#52525b]">
+                    <div className="text-[14px] font-semibold text-[#52525b]">
                       真实核心参数（将直接写入尺寸标尺图与规格墙）
                     </div>
                     <div className="space-y-1.5">
                       {intake.fields.map((field) => (
                         <div key={field.key} className="flex items-center gap-2">
-                          <span className="w-[88px] shrink-0 text-[11px] font-medium text-[#52525b]">
+                          <span className="w-[88px] shrink-0 text-[14px] font-medium text-[#52525b]">
                             {field.labelZh}
                           </span>
                           <input
@@ -610,7 +607,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                                 ),
                               }));
                             }}
-                            className="h-7.5 min-w-0 flex-1 rounded-lg border border-[#e5e2da] bg-white px-2.5 text-[11.5px] text-[#18181b] outline-none placeholder:text-[#a1a1aa] focus:border-[#18181b]"
+                            className="h-7.5 min-w-0 flex-1 rounded-lg border border-[#e5e7eb] bg-white px-2.5 text-[13px] text-[#18181b] outline-none placeholder:text-[#a1a1aa] focus:border-[#18181b]"
                           />
                         </div>
                       ))}
@@ -618,7 +615,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
 
                     {/* Optional Real-Asset Reverse Upload Slots */}
                     <div className="pt-2">
-                      <div className="mb-1.5 text-[11px] font-semibold text-[#52525b]">
+                      <div className="mb-1.5 text-[14px] font-semibold text-[#52525b]">
                         可选补充实拍素材（未传的由影棚自动拍摄）
                       </div>
                       <div className="grid grid-cols-3 gap-1.5">
@@ -652,12 +649,12 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                                 className="mb-1 h-10 w-10 rounded-lg object-cover ring-1 ring-black/10"
                               />
                             ) : (
-                              <ImagePlus className="mb-1 h-4 w-4 text-[#9a7748]" />
+                              <ImagePlus className="mb-1 h-4 w-4 text-[#2563eb]" />
                             )}
-                            <span className="line-clamp-1 text-[10px] font-semibold text-[#18181b]">
+                            <span className="line-clamp-1 text-[13.5px] font-semibold text-[#18181b]">
                               {slot.labelZh}
                             </span>
-                            <span className="text-[9px] text-[#8c8c96]">
+                            <span className="text-[9px] text-[#64748b]">
                               {slot.imageUrl ? '已补充 ✓' : '点击补传'}
                             </span>
                           </label>
@@ -670,9 +667,9 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                         type="button"
                         disabled={disabled}
                         onClick={() => void onSubmitDetailIntake?.(msg.id, false)}
-                        className="flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-[#18181b] text-[12px] font-semibold text-white transition-colors hover:bg-[#27272a] disabled:opacity-45"
+                        className="flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-[#18181b] text-[13.5px] font-semibold text-white transition-colors hover:bg-[#27272a] disabled:opacity-45"
                       >
-                        <Sparkles className="h-3.5 w-3.5 text-[#e6c998]" />
+                        <Sparkles className="h-3.5 w-3.5 text-[#60a5fa]" />
                         <span>
                           {detailGenerating
                             ? '正在实时动效搭建 6 屏详情页...'
@@ -684,7 +681,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                         type="button"
                         disabled={disabled}
                         onClick={() => void onSubmitDetailIntake?.(msg.id, true)}
-                        className="flex h-8 w-full items-center justify-center gap-1 rounded-full border border-[#dfdace] bg-white text-[11.5px] font-semibold text-[#18181b] transition-colors hover:border-[#18181b] disabled:opacity-45"
+                        className="flex h-8 w-full items-center justify-center gap-1 rounded-full border border-[#dfdace] bg-white text-[13px] font-semibold text-[#18181b] transition-colors hover:border-[#18181b] disabled:opacity-45"
                       >
                         <span>复用现有主图底图 · 极速搭建 6 屏详情页</span>
                       </button>
@@ -699,13 +696,13 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
           if (msg.kind === 'analysis_form' && productBrief) {
             return (
               <div key={msg.id} className="space-y-2.5">
-                <div className="text-[12.5px] leading-relaxed text-[#27272a]">
+                <div className="text-[14px] leading-relaxed text-[#27272a]">
                   {renderFormattedText(msg.content)}
                 </div>
 
-                <div className="overflow-hidden rounded-2xl border border-[#e5e2da] bg-[#faf9f6] shadow-[0_6px_24px_rgba(0,0,0,0.04)]">
+                <div className="overflow-hidden rounded-2xl border border-[#e5e7eb] bg-[#f8f9fb] shadow-[0_6px_24px_rgba(0,0,0,0.04)]">
                   <div className="flex items-start gap-3 border-b border-[#ece9e1] bg-white p-3">
-                    <div className="h-13 w-13 shrink-0 overflow-hidden rounded-xl border border-[#eae7df] bg-[#f5f4f0]">
+                    <div className="h-13 w-13 shrink-0 overflow-hidden rounded-xl border border-[#eae7df] bg-[#f8f9fb]">
                       <img
                         src={productBrief.sourceImageUrl ?? productBrief.productCutoutUrl}
                         alt={productBrief.productName}
@@ -714,7 +711,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                     </div>
                     <div className="min-w-0 flex-1 space-y-1">
                       {productBrief.industryLabel && (
-                        <span className="inline-block rounded-full bg-[#f6f1e7] px-2 py-0.5 text-[10px] font-semibold text-[#8c6a3d]">
+                        <span className="inline-block rounded-full bg-[#eff6ff] px-2 py-0.5 text-[13.5px] font-semibold text-[#1d4ed8]">
                           {productBrief.industryLabel}
                         </span>
                       )}
@@ -722,21 +719,21 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                         type="text"
                         value={productBrief.productName}
                         onChange={(e) => patchProductBrief({ productName: e.target.value })}
-                        className="w-full truncate rounded-md border border-transparent bg-transparent px-1 py-0.5 text-[12.5px] font-semibold text-[#18181b] outline-none hover:bg-[#f5f4f0] focus:border-[#18181b] focus:bg-white"
+                        className="w-full truncate rounded-md border border-transparent bg-transparent px-1 py-0.5 text-[14px] font-semibold text-[#18181b] outline-none hover:bg-[#f8f9fb] focus:border-[#18181b] focus:bg-white"
                       />
                       <input
                         type="text"
                         value={productBrief.metalLabel}
                         onChange={(e) => patchProductBrief({ metalLabel: e.target.value })}
                         placeholder="核心材质与结构锚点"
-                        className="w-full truncate rounded-md border border-[#ebe8e0] bg-[#faf9f6] px-2 py-0.5 text-[11px] text-[#52525b] outline-none focus:border-[#18181b] focus:bg-white"
+                        className="w-full truncate rounded-md border border-[#ebe8e0] bg-[#f8f9fb] px-2 py-0.5 text-[14px] text-[#52525b] outline-none focus:border-[#18181b] focus:bg-white"
                       />
                     </div>
                   </div>
 
                   <div className="space-y-3 p-3">
                     <div>
-                      <div className="mb-1.5 text-[11px] font-semibold text-[#52525b]">
+                      <div className="mb-1.5 text-[14px] font-semibold text-[#52525b]">
                         平台比例
                       </div>
                       <div className="grid grid-cols-2 gap-1.5">
@@ -747,14 +744,14 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                               key={p.id}
                               type="button"
                               onClick={() => patchProductBrief({ platform: p.id })}
-                              className={`flex items-center justify-between rounded-xl border px-2.5 py-1.5 text-[11.5px] transition-all ${
+                              className={`flex items-center justify-between rounded-xl border px-2.5 py-1.5 text-[13px] transition-all ${
                                 active
                                   ? 'border-[#18181b] bg-[#18181b] font-medium text-white'
-                                  : 'border-[#e5e2da] bg-white text-[#52525b] hover:border-[#b8b4a8]'
+                                  : 'border-[#e5e7eb] bg-white text-[#52525b] hover:border-[#b8b4a8]'
                               }`}
                             >
                               <span className="truncate">{p.label}</span>
-                              <span className="font-mono text-[10px] opacity-70">{p.ratio}</span>
+                              <span className="font-mono text-[13.5px] opacity-70">{p.ratio}</span>
                             </button>
                           );
                         })}
@@ -763,13 +760,13 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
 
                     <div>
                       <div className="mb-1.5 flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-[#52525b]">
+                        <span className="text-[14px] font-semibold text-[#52525b]">
                           视觉调性 / 参考垫图
                         </span>
                         <button
                           type="button"
                           onClick={() => styleRefInputRef.current?.click()}
-                          className="flex items-center gap-1 text-[11px] font-medium text-[#9a7748] hover:underline"
+                          className="flex items-center gap-1 text-[14px] font-medium text-[#2563eb] hover:underline"
                         >
                           <ImagePlus className="h-3 w-3" />
                           <span>{productBrief.styleReferenceImageUrl ? '换垫图' : '传垫图'}</span>
@@ -777,7 +774,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                       </div>
 
                       {productBrief.styleReferenceImageUrl && (
-                        <div className="mb-2 flex items-center justify-between rounded-xl border border-[#e3d5be] bg-[#fbf7f0] p-2 text-[11px] text-[#7c5c34]">
+                        <div className="mb-2 flex items-center justify-between rounded-xl border border-[#e3d5be] bg-[#eff6ff] p-2 text-[14px] text-[#7c5c34]">
                           <div className="flex items-center gap-2">
                             <img
                               src={productBrief.styleReferenceImageUrl}
@@ -789,7 +786,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                           <button
                             type="button"
                             onClick={() => patchProductBrief({ styleReferenceImageUrl: undefined })}
-                            className="text-[#8c8c96] hover:text-[#18181b]"
+                            className="text-[#64748b] hover:text-[#18181b]"
                           >
                             移除
                           </button>
@@ -807,7 +804,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                               className={`flex items-center gap-2 rounded-xl border p-1.5 text-left transition-all ${
                                 active
                                   ? 'border-[#18181b] bg-white ring-1 ring-[#18181b]'
-                                  : 'border-[#e5e2da] bg-white hover:border-[#bfbba8]'
+                                  : 'border-[#e5e7eb] bg-white hover:border-[#bfbba8]'
                               }`}
                             >
                               <img
@@ -816,10 +813,10 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                                 className="h-9 w-9 shrink-0 rounded-lg object-cover"
                               />
                               <div className="min-w-0">
-                                <div className="truncate text-[11px] font-semibold text-[#18181b]">
+                                <div className="truncate text-[14px] font-semibold text-[#18181b]">
                                   {s.label}
                                 </div>
-                                <div className="truncate text-[10px] text-[#8c8c96]">{s.desc}</div>
+                                <div className="truncate text-[13.5px] text-[#64748b]">{s.desc}</div>
                               </div>
                             </button>
                           );
@@ -828,7 +825,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                     </div>
 
                     <div>
-                      <div className="mb-1.5 text-[11px] font-semibold text-[#52525b]">
+                      <div className="mb-1.5 text-[14px] font-semibold text-[#52525b]">
                         推荐套图（{productBrief.selectedRoles.length} 张）
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -844,10 +841,10 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                               key={role}
                               type="button"
                               onClick={() => toggleBriefRole(role)}
-                              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition-all ${
+                              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[14px] transition-all ${
                                 checked
                                   ? 'border-[#18181b] bg-[#18181b] font-medium text-white'
-                                  : 'border-[#e5e2da] bg-white text-[#71717a] hover:text-[#18181b]'
+                                  : 'border-[#e5e7eb] bg-white text-[#71717a] hover:text-[#18181b]'
                               }`}
                             >
                               {checked && <Check className="h-2.5 w-2.5" />}
@@ -866,7 +863,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                           patchProductBrief({ suggestedHeadline: e.target.value })
                         }
                         placeholder="主标题文案"
-                        className="h-8.5 min-w-0 flex-1 rounded-xl border border-[#e3e0d8] bg-white px-2.5 text-[11.5px] text-[#18181b] outline-none focus:border-[#18181b]"
+                        className="h-8.5 min-w-0 flex-1 rounded-xl border border-[#e5e7eb] bg-white px-2.5 text-[13px] text-[#18181b] outline-none focus:border-[#18181b]"
                       />
                       <input
                         type="text"
@@ -875,7 +872,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                           patchProductBrief({ suggestedPrice: e.target.value })
                         }
                         placeholder="¥299"
-                        className="h-8.5 w-20 shrink-0 rounded-xl border border-[#e3e0d8] bg-white px-2 text-center font-mono text-[11.5px] font-semibold text-[#18181b] outline-none focus:border-[#18181b]"
+                        className="h-8.5 w-20 shrink-0 rounded-xl border border-[#e5e7eb] bg-white px-2 text-center font-mono text-[13px] font-semibold text-[#18181b] outline-none focus:border-[#18181b]"
                       />
                     </div>
 
@@ -883,11 +880,11 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                       type="button"
                       disabled={suiteGenerating || isProcessing}
                       onClick={onGenerateFullSuite}
-                      className="flex h-9.5 w-full items-center justify-center gap-2 rounded-xl bg-[#18181b] text-[12px] font-semibold text-white transition-all hover:bg-[#27272a] disabled:opacity-45"
+                      className="flex h-9.5 w-full items-center justify-center gap-2 rounded-xl bg-[#18181b] text-[13.5px] font-semibold text-white transition-all hover:bg-[#27272a] disabled:opacity-45"
                     >
                       {suiteGenerating ? (
                         <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e6c998]" />
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#60a5fa]" />
                           <span>正在生成套图...</span>
                         </>
                       ) : (
@@ -907,17 +904,17 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
             return (
               <div
                 key={msg.id}
-                className="overflow-hidden rounded-2xl border border-[#e5e2da] bg-[#faf9f6] p-3"
+                className="overflow-hidden rounded-2xl border border-[#e5e7eb] bg-[#f8f9fb] p-3"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-semibold text-[#18181b]">
+                  <span className="text-[13.5px] font-semibold text-[#18181b]">
                     {allDone ? '已生成全部套图' : '正在显影套图...'}
                   </span>
                   {allDone && (
                     <button
                       type="button"
                       onClick={() => setCanvaViewMode('suite_grid')}
-                      className="flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10.5px] font-medium text-[#18181b] ring-1 ring-black/8 hover:bg-[#18181b] hover:text-white"
+                      className="flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[13.5px] font-medium text-[#18181b] ring-1 ring-black/8 hover:bg-[#18181b] hover:text-white"
                     >
                       <LayoutGrid className="h-3 w-3" />
                       <span>总览</span>
@@ -929,15 +926,15 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                   {(msg.progressItems ?? []).map((item) => (
                     <div
                       key={`${item.role}_${item.pageIndex}`}
-                      className="flex items-center justify-between rounded-xl bg-white px-2.5 py-1.5 text-[11.5px] ring-1 ring-black/4"
+                      className="flex items-center justify-between rounded-xl bg-white px-2.5 py-1.5 text-[13px] ring-1 ring-black/4"
                     >
                       <div className="flex items-center gap-2">
                         {item.status === 'done' ? (
                           <CheckCircle2 className="h-3.5 w-3.5 text-[#10b981]" />
                         ) : item.status === 'running' ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#9a7748]" />
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563eb]" />
                         ) : (
-                          <span className="h-3 w-3 rounded-full border border-[#d4d0c5]" />
+                          <span className="h-3 w-3 rounded-full border border-[#d1d5db]" />
                         )}
                         <span className="text-[#18181b]">{item.title}</span>
                       </div>
@@ -949,7 +946,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                             switchSuitePage(item.pageIndex);
                             setCanvaViewMode('single');
                           }}
-                          className="text-[11px] font-medium text-[#9a7748] hover:underline"
+                          className="text-[14px] font-medium text-[#2563eb] hover:underline"
                         >
                           查看
                         </button>
@@ -972,12 +969,12 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
 
             return (
               <div key={msg.id} className="space-y-2.5">
-                <div className="overflow-hidden rounded-2xl border border-[#e5e2da] bg-[#faf9f6] p-3">
+                <div className="overflow-hidden rounded-2xl border border-[#e5e7eb] bg-[#f8f9fb] p-3">
                   {/* Top Browser Badge Row */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#18181b] px-2.5 py-0.5 text-[10.5px] font-semibold text-white">
-                        <Globe className="h-3 w-3 text-[#e6c998]" />
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#18181b] px-2.5 py-0.5 text-[13.5px] font-semibold text-white">
+                        <Globe className="h-3 w-3 text-[#60a5fa]" />
                         <span>
                           {br.engineUsed === 'builtin-chromium'
                             ? '内置浏览器实时巡航'
@@ -988,7 +985,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                         </span>
                       </span>
                       {br.platformLabel && (
-                        <span className="rounded-full border border-[#e3e0d8] bg-white px-2 py-0.5 text-[10.5px] font-medium text-[#52525b]">
+                        <span className="rounded-full border border-[#e5e7eb] bg-white px-2 py-0.5 text-[13.5px] font-medium text-[#52525b]">
                           {br.platformLabel}
                         </span>
                       )}
@@ -998,7 +995,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                         href={br.sourceUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9a7748] hover:underline"
+                        className="inline-flex items-center gap-1 text-[14px] font-medium text-[#2563eb] hover:underline"
                       >
                         <span>打开原页</span>
                         <ExternalLink className="h-3 w-3" />
@@ -1007,7 +1004,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                   </div>
 
                   {/* Summary Reply */}
-                  <div className="mt-2 text-[12.5px] leading-relaxed text-[#27272a]">
+                  <div className="mt-2 text-[14px] leading-relaxed text-[#27272a]">
                     {renderFormattedText(msg.content)}
                   </div>
 
@@ -1021,14 +1018,14 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                       {shots.map((shotUrl, sIdx) => (
                         <div
                           key={sIdx}
-                          className="group relative overflow-hidden rounded-xl border border-[#e3e0d8] bg-white"
+                          className="group relative overflow-hidden rounded-xl border border-[#e5e7eb] bg-white"
                         >
                           <img
                             src={shotUrl}
                             alt={`浏览器实时快照 ${sIdx + 1}`}
                             className="h-28 w-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
                           />
-                          <span className="absolute bottom-1.5 left-1.5 rounded-md bg-black/65 px-1.5 py-0.5 text-[9.5px] font-medium text-white backdrop-blur-xs">
+                          <span className="absolute bottom-1.5 left-1.5 rounded-md bg-black/65 px-1.5 py-0.5 text-[13px] font-medium text-white backdrop-blur-xs">
                             {sIdx === 0 ? '实时画面快照 01' : '详情视觉快照 02'}
                           </span>
                         </div>
@@ -1039,7 +1036,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                   {/* Hand-off Prompt When User Login/Confirmation Is Needed in Browser */}
                   {br.needsUserBrowserAction && (
                     <div className="mt-2.5 rounded-xl border border-[#ead6b3] bg-[#fdf8ef] p-2.5">
-                      <div className="text-[11.5px] leading-relaxed text-[#6b4e24]">
+                      <div className="text-[13px] leading-relaxed text-[#6b4e24]">
                         {br.userActionHintZh ??
                           '已在内置浏览器打开该页面，请展开浏览器登录后继续拆解：'}
                       </div>
@@ -1048,9 +1045,9 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                           <button
                             type="button"
                             onClick={onExpandBuiltinBrowser}
-                            className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#18181b] bg-white px-2.5 text-[11.5px] font-semibold text-[#18181b] hover:bg-[#faf9f6]"
+                            className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#18181b] bg-white px-2.5 text-[13px] font-semibold text-[#18181b] hover:bg-[#f8f9fb]"
                           >
-                            <Globe className="h-3.5 w-3.5 text-[#9a7748]" />
+                            <Globe className="h-3.5 w-3.5 text-[#2563eb]" />
                             <span>展开内置浏览器扫码/操作</span>
                           </button>
                         )}
@@ -1060,9 +1057,9 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                           onClick={() =>
                             onSendChatMessage('我弄好了，继续拆解当前浏览器页面并生成 DNA')
                           }
-                          className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#18181b] px-2.5 text-[11.5px] font-semibold text-white hover:bg-[#27272a]"
+                          className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#18181b] px-2.5 text-[13px] font-semibold text-white hover:bg-[#27272a]"
                         >
-                          <Compass className="h-3.5 w-3.5 text-[#e6c998]" />
+                          <Compass className="h-3.5 w-3.5 text-[#60a5fa]" />
                           <span>继续拆解生成 DNA</span>
                         </button>
                       </div>
@@ -1071,17 +1068,17 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
 
                   {/* 4-Dimension Visual Style Breakdown */}
                   {br.styleBreakdown && (
-                    <div className="mt-2.5 space-y-1.5 rounded-xl border border-[#e8e5dd] bg-white p-2.5 text-[11.5px]">
+                    <div className="mt-2.5 space-y-1.5 rounded-xl border border-[#e8e5dd] bg-white p-2.5 text-[13px]">
                       <div className="flex items-center justify-between">
                         <span className="font-semibold text-[#18181b]">
                           {br.styleBreakdown.brandOrShopName}
                         </span>
-                        <span className="text-[10.5px] text-[#9a7748]">视觉拆解报告</span>
+                        <span className="text-[13.5px] text-[#2563eb]">视觉拆解报告</span>
                       </div>
-                      <div className="text-[11px] font-medium text-[#52525b]">
+                      <div className="text-[14px] font-medium text-[#52525b]">
                         定位：{br.styleBreakdown.visualPositioning}
                       </div>
-                      <div className="grid grid-cols-1 gap-1 border-t border-[#f1efe9] pt-1.5 text-[11px] text-[#52525b]">
+                      <div className="grid grid-cols-1 gap-1 border-t border-[#f1efe9] pt-1.5 text-[14px] text-[#52525b]">
                         <div>
                           <span className="font-semibold text-[#18181b]">色彩：</span>
                           {br.styleBreakdown.colorSystemZh}
@@ -1105,7 +1102,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                   {/* Real-Time Search Citations */}
                   {br.citations && br.citations.length > 0 && (
                     <div className="mt-2 space-y-1 rounded-xl border border-[#ece9e1] bg-white p-2">
-                      <div className="text-[10px] font-semibold tracking-wide text-[#71717a] uppercase">
+                      <div className="text-[13.5px] font-semibold tracking-wide text-[#71717a] uppercase">
                         实时检索来源 ({br.citations.length})
                       </div>
                       {br.citations.slice(0, 3).map((cit, cIdx) => (
@@ -1114,7 +1111,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                           href={cit.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="block truncate text-[11px] text-[#3f3f46] hover:text-[#9a7748] hover:underline"
+                          className="block truncate text-[14px] text-[#3f3f46] hover:text-[#2563eb] hover:underline"
                         >
                           {cIdx + 1}. {cit.title}
                         </a>
@@ -1127,8 +1124,8 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                     <div className="mt-2.5 rounded-xl border border-[#dfd9cc] bg-white p-2.5 shadow-2xs">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-1.5">
-                          <Dna className="h-3.5 w-3.5 shrink-0 text-[#9a7748]" />
-                          <span className="truncate text-[12px] font-semibold text-[#18181b]">
+                          <Dna className="h-3.5 w-3.5 shrink-0 text-[#2563eb]" />
+                          <span className="truncate text-[13.5px] font-semibold text-[#18181b]">
                             {dna.brandName}
                           </span>
                         </div>
@@ -1149,7 +1146,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                           ))}
                         </div>
                       </div>
-                      <div className="mt-1 text-[11px] text-[#71717a]">
+                      <div className="mt-1 text-[14px] text-[#71717a]">
                         {dna.positioningTagline}
                       </div>
 
@@ -1157,9 +1154,9 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                         <button
                           type="button"
                           onClick={() => onApplyExtractedBrandDna?.(dna)}
-                          className={`flex h-7.5 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition-all ${
+                          className={`flex h-7.5 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-[14px] font-semibold transition-all ${
                             isDnaLocked
-                              ? 'bg-[#18181b] text-[#e6c998]'
+                              ? 'bg-[#18181b] text-[#60a5fa]'
                               : 'border border-[#18181b] bg-white text-[#18181b] hover:bg-[#18181b] hover:text-white'
                           }`}
                         >
@@ -1180,7 +1177,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                           <button
                             type="button"
                             onClick={() => onUseGeneratedAsUnderlay(shots[0]!)}
-                            className="flex h-7.5 items-center gap-1 rounded-lg border border-[#e3e0d8] bg-[#faf9f6] px-2.5 text-[11px] font-medium text-[#18181b] hover:border-[#18181b]"
+                            className="flex h-7.5 items-center gap-1 rounded-lg border border-[#e5e7eb] bg-[#f8f9fb] px-2.5 text-[14px] font-medium text-[#18181b] hover:border-[#18181b]"
                           >
                             <Pin className="h-3 w-3" />
                             <span>设为垫图</span>
@@ -1200,7 +1197,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                         type="button"
                         disabled={isProcessing}
                         onClick={() => onSendChatMessage(qr)}
-                        className="rounded-full border border-[#e4e1d8] bg-white px-2.5 py-1 text-[11px] font-medium text-[#3f3f46] transition-colors hover:border-[#18181b] hover:text-[#18181b]"
+                        className="rounded-full border border-[#e4e1d8] bg-white px-2.5 py-1 text-[14px] font-medium text-[#3f3f46] transition-colors hover:border-[#18181b] hover:text-[#18181b]"
                       >
                         {qr}
                       </button>
@@ -1219,20 +1216,20 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                 className="rounded-2xl border border-[#d1fae5] bg-[#f6fef9] p-3"
               >
                 <div className="mb-1 flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#059669]">
+                  <span className="inline-flex items-center gap-1 text-[14px] font-semibold text-[#059669]">
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     已完成
                   </span>
                   <button
                     type="button"
                     onClick={() => studioHistory.undo()}
-                    className="flex items-center gap-1 text-[11px] text-[#71717a] hover:text-[#18181b]"
+                    className="flex items-center gap-1 text-[14px] text-[#71717a] hover:text-[#18181b]"
                   >
                     <Undo2 className="h-3 w-3" />
                     <span>撤销</span>
                   </button>
                 </div>
-                <div className="text-[12.5px] leading-relaxed text-[#27272a]">
+                <div className="text-[14px] leading-relaxed text-[#27272a]">
                   {renderFormattedText(msg.content)}
                 </div>
               </div>
@@ -1254,22 +1251,22 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
 
         {/* Live Animated Status Pill While Generating */}
         {(isProcessing || suiteGenerating) && (
-          <div className="overflow-hidden rounded-2xl border border-[#eadbc5] bg-[#fbf7f0] p-3">
+          <div className="overflow-hidden rounded-2xl border border-[#bfdbfe] bg-[#eff6ff] p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
-                <span className="atelier-agent-orb flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#18181b] text-[10px] text-[#e6c998]">
+                <span className="atelier-agent-orb flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#18181b] text-[13.5px] text-[#60a5fa]">
                   ✦
                 </span>
-                <span className="truncate text-[12px] font-medium text-[#5c4528]">
+                <span className="truncate text-[13.5px] font-medium text-[#5c4528]">
                   {processingLabel ?? '生成中...'}
                 </span>
               </div>
-              <span className="shrink-0 font-mono text-[11px] text-[#9a7748]">
+              <span className="shrink-0 font-mono text-[14px] text-[#2563eb]">
                 {elapsedSec.toFixed(1)}s
               </span>
             </div>
             <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[#ede2d0]">
-              <div className="atelier-progress-bar h-full w-1/3 rounded-full bg-[#9a7748]" />
+              <div className="atelier-progress-bar h-full w-1/3 rounded-full bg-[#2563eb]" />
             </div>
           </div>
         )}
@@ -1278,7 +1275,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
       </div>
 
       {/* Bottom Real-Time Built-In Browser Working Preview + Minimalist Chat Composer */}
-      <div className="shrink-0 border-t border-[#efede7] bg-white p-3">
+      <div className="shrink-0 border-t border-[#eef2f6] bg-white p-3">
         {liveBrowserState && (
           <BuiltinBrowserMiniPreview
             liveState={liveBrowserState}
@@ -1290,7 +1287,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
 
         <form
           onSubmit={handleSubmit}
-          className="rounded-2xl border border-[#dcd9d0] bg-[#faf9f6] p-2.5 transition-all focus-within:border-[#18181b] focus-within:bg-white focus-within:shadow-[0_4px_20px_rgba(0,0,0,0.06)]"
+          className="rounded-2xl border border-[#d1d5db] bg-[#f8f9fb] p-2.5 transition-all focus-within:border-[#18181b] focus-within:bg-white focus-within:shadow-[0_4px_20px_rgba(0,0,0,0.06)]"
         >
           {stagedFiles.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5 px-1">
@@ -1299,7 +1296,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                   <img
                     src={item.previewUrl}
                     alt={item.file.name}
-                    className="h-full w-full rounded-lg border border-[#e5e2da] object-cover"
+                    className="h-full w-full rounded-lg border border-[#e5e7eb] object-cover"
                   />
                   <button
                     type="button"
@@ -1307,7 +1304,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                       URL.revokeObjectURL(item.previewUrl);
                       setStagedFiles((prev) => prev.filter((_, i) => i !== idx));
                     }}
-                    className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#18181b] text-[10px] text-white"
+                    className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#18181b] text-[13.5px] text-white"
                   >
                     ×
                   </button>
@@ -1318,10 +1315,10 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
 
           {/* Pinned Pinpoint Element / Marquee Region / Section Target Pill */}
           {selectedDetailTarget && (
-            <div className="mb-1.5 flex items-start justify-between gap-2 rounded-xl border border-[#b8955a]/45 bg-[#f9f4ea] px-2.5 py-1.5 text-[11px]">
+            <div className="mb-1.5 flex items-start justify-between gap-2 rounded-xl border border-[#2563eb]/45 bg-[#f9f4ea] px-2.5 py-1.5 text-[14px]">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 font-semibold text-[#18181b]">
-                  <span className="h-2 w-2 shrink-0 rounded-full bg-[#b8955a]" />
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-[#2563eb]" />
                   <span className="truncate">
                     {selectedDetailTarget.mode === 'element'
                       ? `已点选：${selectedDetailTarget.sectionTitleZh} → ${selectedDetailTarget.elementRoleZh || '元素'}`
@@ -1335,14 +1332,14 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                   </span>
                 </div>
                 {selectedDetailTarget.mode === 'element' && selectedDetailTarget.elementText && (
-                  <div className="mt-0.5 truncate pl-3.5 text-[10.5px] text-[#78613b]">
+                  <div className="mt-0.5 truncate pl-3.5 text-[13.5px] text-[#78613b]">
                     「{selectedDetailTarget.elementText}」
                   </div>
                 )}
                 {selectedDetailTarget.mode === 'region' &&
                   selectedDetailTarget.regionElements &&
                   selectedDetailTarget.regionElements.length > 0 && (
-                    <div className="mt-0.5 truncate pl-3.5 text-[10.5px] text-[#78613b]">
+                    <div className="mt-0.5 truncate pl-3.5 text-[13.5px] text-[#78613b]">
                       命中：
                       {selectedDetailTarget.regionElements
                         .slice(0, 3)
@@ -1354,7 +1351,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
               <button
                 type="button"
                 onClick={() => onClearSelectedDetailTarget?.()}
-                className="shrink-0 rounded-full px-1.5 text-[10.5px] text-[#71717a] hover:bg-black/5 hover:text-[#18181b]"
+                className="shrink-0 rounded-full px-1.5 text-[13.5px] text-[#71717a] hover:bg-black/5 hover:text-[#18181b]"
               >
                 取消 ×
               </button>
@@ -1392,7 +1389,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                 disabled={isProcessing}
                 onClick={() => fileInputRef.current?.click()}
                 title="上传商品图片"
-                className="flex h-7 items-center gap-1 rounded-full border border-[#e4e1d8] bg-white px-2.5 text-[11px] font-medium text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
+                className="flex h-7 items-center gap-1 rounded-full border border-[#e4e1d8] bg-white px-2.5 text-[14px] font-medium text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>传商品图</span>
@@ -1402,7 +1399,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                 disabled={isProcessing}
                 onClick={() => styleRefInputRef.current?.click()}
                 title="上传参考垫图"
-                className="flex h-7 items-center gap-1 rounded-full border border-[#e4e1d8] bg-white px-2.5 text-[11px] font-medium text-[#71717a] hover:border-[#18181b] hover:text-[#18181b]"
+                className="flex h-7 items-center gap-1 rounded-full border border-[#e4e1d8] bg-white px-2.5 text-[14px] font-medium text-[#71717a] hover:border-[#18181b] hover:text-[#18181b]"
               >
                 <ImagePlus className="h-3 w-3" />
                 <span>传垫图</span>
@@ -1412,9 +1409,9 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                 disabled={isProcessing}
                 onClick={() => onExpandBuiltinBrowser?.()}
                 title="打开内置跨平台浏览器（Windows / macOS 通用，可自由访问淘宝/品牌链接并一键拆解 DNA）"
-                className="flex h-7 items-center gap-1 rounded-full border border-[#e4e1d8] bg-white px-2.5 text-[11px] font-medium text-[#71717a] hover:border-[#18181b] hover:text-[#18181b]"
+                className="flex h-7 items-center gap-1 rounded-full border border-[#e4e1d8] bg-white px-2.5 text-[14px] font-medium text-[#71717a] hover:border-[#18181b] hover:text-[#18181b]"
               >
-                <Globe className="h-3 w-3 text-[#9a7748]" />
+                <Globe className="h-3 w-3 text-[#2563eb]" />
                 <span>浏览器</span>
               </button>
 
@@ -1424,7 +1421,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                   type="button"
                   onClick={() => setModelPickerOpen((v) => !v)}
                   title="切换 Kabuda AI 识图/对话模型与生图模型"
-                  className={`flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors ${
+                  className={`flex h-7 items-center gap-1 rounded-full border px-2.5 text-[14px] font-medium transition-colors ${
                     modelPickerOpen
                       ? 'border-[#18181b] bg-[#18181b] text-white'
                       : 'border-[#e4e1d8] bg-white text-[#3f3f46] hover:border-[#18181b] hover:text-[#18181b]'
@@ -1432,22 +1429,22 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                 >
                   <Cpu
                     className={`h-3 w-3 ${
-                      modelPickerOpen ? 'text-[#e6c998]' : 'text-[#9a7748]'
+                      modelPickerOpen ? 'text-[#60a5fa]' : 'text-[#2563eb]'
                     }`}
                   />
-                  <span className="max-w-[96px] truncate font-mono text-[10.5px]">
+                  <span className="max-w-[96px] truncate font-mono text-[13.5px]">
                     {shortModelName(selectedAgentModel)}
                   </span>
                   <ChevronDown className="h-2.5 w-2.5 opacity-70" />
                 </button>
 
                 {modelPickerOpen && (
-                  <div className="absolute bottom-9 right-0 z-50 w-[300px] overflow-hidden rounded-2xl border border-[#e3e0d8] bg-white shadow-[0_18px_50px_rgba(24,24,27,0.16)]">
-                    <div className="flex items-center justify-between border-b border-[#efede7] bg-[#faf9f6] px-3 py-2">
-                      <span className="text-[11px] font-semibold text-[#18181b]">
+                  <div className="absolute bottom-9 right-0 z-50 w-[300px] overflow-hidden rounded-2xl border border-[#e5e7eb] bg-white shadow-[0_18px_50px_rgba(24,24,27,0.16)]">
+                    <div className="flex items-center justify-between border-b border-[#eef2f6] bg-[#f8f9fb] px-3 py-2">
+                      <span className="text-[14px] font-semibold text-[#18181b]">
                         Kabuda AI 模型路由
                       </span>
-                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9.5px] font-semibold text-emerald-700 ring-1 ring-emerald-500/20">
+                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[13px] font-semibold text-emerald-700 ring-1 ring-emerald-500/20">
                         实盘直连
                       </span>
                     </div>
@@ -1455,7 +1452,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                     <div className="max-h-[340px] space-y-2.5 overflow-y-auto p-2.5">
                       {/* Vision / Chat / DNA Model */}
                       <div>
-                        <div className="mb-1 px-1 text-[10px] font-semibold tracking-wide text-[#71717a]">
+                        <div className="mb-1 px-1 text-[13.5px] font-semibold tracking-wide text-[#71717a]">
                           识图 · 拆解 DNA · 对话模型
                         </div>
                         <div className="space-y-1">
@@ -1469,18 +1466,18 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                                 className={`flex w-full items-center justify-between rounded-xl border px-2.5 py-1.5 text-left transition-all ${
                                   active
                                     ? 'border-[#18181b] bg-[#18181b] text-white'
-                                    : 'border-transparent bg-[#faf9f6] text-[#18181b] hover:border-[#d6d3c9]'
+                                    : 'border-transparent bg-[#f8f9fb] text-[#18181b] hover:border-[#d6d3c9]'
                                 }`}
                               >
                                 <div className="min-w-0 pr-2">
                                   <div className="flex items-center gap-1.5">
-                                    <span className="truncate text-[11.5px] font-semibold">
+                                    <span className="truncate text-[13px] font-semibold">
                                       {m.label}
                                     </span>
                                     <span
                                       className={`shrink-0 rounded-full px-1.5 py-0 text-[9px] font-medium ${
                                         active
-                                          ? 'bg-white/15 text-[#e6c998]'
+                                          ? 'bg-white/15 text-[#60a5fa]'
                                           : 'bg-white text-[#71717a] ring-1 ring-black/6'
                                       }`}
                                     >
@@ -1488,7 +1485,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                                     </span>
                                   </div>
                                   <div
-                                    className={`truncate font-mono text-[9.5px] ${
+                                    className={`truncate font-mono text-[13px] ${
                                       active ? 'text-white/70' : 'text-[#71717a]'
                                     }`}
                                   >
@@ -1496,7 +1493,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                                   </div>
                                 </div>
                                 {active && (
-                                  <Check className="h-3.5 w-3.5 shrink-0 text-[#e6c998]" />
+                                  <Check className="h-3.5 w-3.5 shrink-0 text-[#60a5fa]" />
                                 )}
                               </button>
                             );
@@ -1505,8 +1502,8 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                       </div>
 
                       {/* Image Generation Model */}
-                      <div className="border-t border-[#f0eee8] pt-2">
-                        <div className="mb-1 px-1 text-[10px] font-semibold tracking-wide text-[#71717a]">
+                      <div className="border-t border-[#e5e7eb] pt-2">
+                        <div className="mb-1 px-1 text-[13.5px] font-semibold tracking-wide text-[#71717a]">
                           出图 · 重拍 · 垫图模型
                         </div>
                         <div className="space-y-1">
@@ -1520,18 +1517,18 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                                 className={`flex w-full items-center justify-between rounded-xl border px-2.5 py-1.5 text-left transition-all ${
                                   active
                                     ? 'border-[#18181b] bg-[#18181b] text-white'
-                                    : 'border-transparent bg-[#faf9f6] text-[#18181b] hover:border-[#d6d3c9]'
+                                    : 'border-transparent bg-[#f8f9fb] text-[#18181b] hover:border-[#d6d3c9]'
                                 }`}
                               >
                                 <div className="min-w-0 pr-2">
                                   <div className="flex items-center gap-1.5">
-                                    <span className="truncate text-[11.5px] font-semibold">
+                                    <span className="truncate text-[13px] font-semibold">
                                       {m.label}
                                     </span>
                                     <span
                                       className={`shrink-0 rounded-full px-1.5 py-0 text-[9px] font-medium ${
                                         active
-                                          ? 'bg-white/15 text-[#e6c998]'
+                                          ? 'bg-white/15 text-[#60a5fa]'
                                           : 'bg-white text-[#71717a] ring-1 ring-black/6'
                                       }`}
                                     >
@@ -1539,7 +1536,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                                     </span>
                                   </div>
                                   <div
-                                    className={`truncate font-mono text-[9.5px] ${
+                                    className={`truncate font-mono text-[13px] ${
                                       active ? 'text-white/70' : 'text-[#71717a]'
                                     }`}
                                   >
@@ -1547,7 +1544,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                                   </div>
                                 </div>
                                 {active && (
-                                  <Check className="h-3.5 w-3.5 shrink-0 text-[#e6c998]" />
+                                  <Check className="h-3.5 w-3.5 shrink-0 text-[#60a5fa]" />
                                 )}
                               </button>
                             );
@@ -1556,8 +1553,8 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                       </div>
 
                       {/* Custom Kabuda Model ID Passthrough */}
-                      <div className="border-t border-[#f0eee8] pt-2">
-                        <div className="mb-1 px-1 text-[10px] font-semibold text-[#71717a]">
+                      <div className="border-t border-[#e5e7eb] pt-2">
+                        <div className="mb-1 px-1 text-[13.5px] font-semibold text-[#71717a]">
                           手动输入 Kabuda 识图/对话模型 ID
                         </div>
                         <div className="flex gap-1">
@@ -1573,7 +1570,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                               }
                             }}
                             placeholder="如 gem-4-neon"
-                            className="h-7 min-w-0 flex-1 rounded-lg border border-[#dcd8ce] bg-[#faf9f6] px-2 font-mono text-[10.5px] text-[#18181b] outline-none focus:border-[#18181b] focus:bg-white"
+                            className="h-7 min-w-0 flex-1 rounded-lg border border-[#dcd8ce] bg-[#f8f9fb] px-2 font-mono text-[13.5px] text-[#18181b] outline-none focus:border-[#18181b] focus:bg-white"
                           />
                           <button
                             type="button"
@@ -1582,7 +1579,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                               setSelectedAgentModel(customModelDraft.trim());
                               setCustomModelDraft('');
                             }}
-                            className="h-7 shrink-0 rounded-lg bg-[#18181b] px-2.5 text-[10.5px] font-medium text-white hover:bg-[#27272a]"
+                            className="h-7 shrink-0 rounded-lg bg-[#18181b] px-2.5 text-[13.5px] font-medium text-white hover:bg-[#27272a]"
                           >
                             切换
                           </button>

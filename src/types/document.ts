@@ -11,8 +11,8 @@ export type UiEdition = 'canva' | 'pro';
 /** Active left drawer tab in Canva Edition (`null` when collapsed). */
 export type CanvaLeftTab = 'templates' | 'text' | 'uploads' | 'pages' | null;
 
-/** Center canvas presentation mode in Canva Edition. */
-export type CanvaViewMode = 'single' | 'suite_grid' | 'detail_html';
+/** Center canvas presentation mode in Kabuda Lumina. */
+export type CanvaViewMode = 'flow_waterfall' | 'suite_grid' | 'single' | 'detail_html';
 
 /** Canonical e-commerce 5-page jewelry suite roles (+ 'custom' user-added page). */
 export type SuiteRole =

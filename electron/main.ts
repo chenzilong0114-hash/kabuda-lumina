@@ -105,23 +105,25 @@ async function createDesktopWindow(): Promise<void> {
       port?: number;
       host?: string;
       staticDir?: string;
+      fallbackToEphemeral?: boolean;
     }) => Promise<{ server: http.Server; port: number; url: string }>;
   };
 
   const started = await serverMod.startLuminaServer({
-    port: 0,
+    port: 8787,
     host: '127.0.0.1',
     staticDir,
+    fallbackToEphemeral: true,
   });
   embeddedServer = started.server;
 
   mainWindow = new BrowserWindow({
-    width: 1460,
-    height: 920,
+    width: 1480,
+    height: 940,
     minWidth: 1120,
     minHeight: 700,
-    title: 'Kabuda Lumina · AI 电商视觉工坊',
-    backgroundColor: '#f5f4f0',
+    title: 'Kabuda AI · Lumina 视觉工坊',
+    backgroundColor: '#f8f9fb',
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

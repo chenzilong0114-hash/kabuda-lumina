@@ -1,0 +1,63 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="titaniumBg" x1="120" y1="64" x2="904" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#282C37" />
+      <stop offset="46%" stop-color="#14161D" />
+      <stop offset="100%" stop-color="#0B0C10" />
+    </linearGradient>
+    <linearGradient id="titaniumInner" x1="160" y1="120" x2="864" y2="904" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1D202A" />
+      <stop offset="55%" stop-color="#121318" />
+      <stop offset="100%" stop-color="#0D0E13" />
+    </linearGradient>
+    <linearGradient id="bevelRim" x1="160" y1="72" x2="864" y2="952" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="38%" stop-color="#94A3B8" stop-opacity="0.14" />
+      <stop offset="72%" stop-color="#2563EB" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.08" />
+    </linearGradient>
+    <radialGradient id="cobaltGlow" cx="56%" cy="50%" r="44%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.38" />
+      <stop offset="48%" stop-color="#2563EB" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#2563EB" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="silverBright" x1="250" y1="210" x2="760" y2="810" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="52%" stop-color="#E2E8F0" />
+      <stop offset="100%" stop-color="#94A3B8" />
+    </linearGradient>
+    <linearGradient id="cobaltPrism" x1="560" y1="224" x2="778" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="45%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#1D4ED8" />
+    </linearGradient>
+    <linearGradient id="cobaltEdge" x1="374" y1="218" x2="408" y2="806" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA" />
+      <stop offset="50%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#1E40AF" />
+    </linearGradient>
+    <linearGradient id="glassFacet" x1="378" y1="396" x2="568" y2="628" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22" />
+      <stop offset="50%" stop-color="#2563EB" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.62" />
+    </linearGradient>
+  </defs>
+  <rect x="44" y="44" width="936" height="936" rx="220" fill="url(#titaniumBg)" />
+  <rect x="76" y="76" width="872" height="872" rx="192" fill="url(#titaniumInner)" stroke="url(#bevelRim)" stroke-width="5" />
+  <rect x="47" y="47" width="930" height="930" rx="218" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="4" />
+  <circle cx="552" cy="512" r="360" fill="url(#cobaltGlow)" />
+  <polygon points="274,274 374,218 374,404 274,488" fill="url(#silverBright)" />
+  <polygon points="374,218 408,242 408,392 374,404" fill="url(#cobaltEdge)" />
+  <polygon points="274,488 374,404 408,392 318,488" fill="#64748B" opacity="0.65" />
+  <polygon points="274,536 374,620 374,806 274,750" fill="url(#silverBright)" />
+  <polygon points="374,620 408,632 408,782 374,806" fill="url(#cobaltEdge)" />
+  <polygon points="274,536 318,536 408,632 374,620" fill="#94A3B8" opacity="0.7" />
+  <polygon points="568,512 754,226 786,226 624,512 786,798 754,798" fill="url(#cobaltPrism)" />
+  <polygon points="378,512 492,398 564,512 492,626" fill="url(#glassFacet)" stroke="#E2E8F0" stroke-opacity="0.68" stroke-width="7" stroke-linejoin="round" />
+  <polygon points="354,512 630,224 756,224 568,512 486,512 648,266 598,266 410,512" fill="url(#silverBright)" />
+  <polygon points="354,512 410,512 598,758 648,758 486,512 568,512 756,800 630,800" fill="url(#silverBright)" />
+  <path d="M356 512 L632 226 L754 226 L568 512 L754 798 L632 798 Z" stroke="#FFFFFF" stroke-opacity="0.94" stroke-width="10" stroke-linejoin="round" fill="none" />
+  <line x1="486" y1="512" x2="646" y2="266" stroke="#38BDF8" stroke-opacity="0.88" stroke-width="7" stroke-linecap="round" />
+  <line x1="486" y1="512" x2="646" y2="758" stroke="#38BDF8" stroke-opacity="0.88" stroke-width="7" stroke-linecap="round" />
+  <line x1="378" y1="512" x2="564" y2="512" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="6" stroke-linecap="round" />
+</svg>

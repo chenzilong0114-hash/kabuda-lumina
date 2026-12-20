@@ -11,6 +11,7 @@
  * - Strict secret hygiene: raw `sk-...` keys are NEVER returned to the frontend or logged!
  */
 
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -28,6 +29,8 @@ export interface PersistedKabudaConfig {
   email?: string;
   userId?: number;
   accessToken?: string;
+  mcpToken?: string;
+  mcpPort?: number;
   updatedAt?: number;
 }
 
@@ -146,6 +149,14 @@ export function loadLocalKabudaConfig(): {
             typeof raw.accessToken === 'string' && raw.accessToken.trim()
               ? raw.accessToken.trim()
               : undefined,
+          mcpToken:
+            typeof raw.mcpToken === 'string' && raw.mcpToken.trim()
+              ? raw.mcpToken.trim()
+              : undefined,
+          mcpPort:
+            typeof raw.mcpPort === 'number' && Number.isInteger(raw.mcpPort)
+              ? raw.mcpPort
+              : undefined,
           updatedAt:
             typeof raw.updatedAt === 'number' ? raw.updatedAt : undefined,
         },
@@ -183,6 +194,21 @@ export function saveLocalKabudaConfig(config: PersistedKabudaConfig): string {
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true });
   }
+  let existingMcpToken: string | undefined;
+  let existingMcpPort: number | undefined;
+  if (existsSync(targetPath)) {
+    try {
+      const prev = JSON.parse(readFileSync(targetPath, 'utf8')) as Record<string, unknown>;
+      if (typeof prev.mcpToken === 'string' && prev.mcpToken.trim()) {
+        existingMcpToken = prev.mcpToken.trim();
+      }
+      if (typeof prev.mcpPort === 'number' && Number.isInteger(prev.mcpPort)) {
+        existingMcpPort = prev.mcpPort;
+      }
+    } catch {
+      // ignore
+    }
+  }
   const payload: PersistedKabudaConfig = {
     baseUrl: normalizeGatewayOrigin(config.baseUrl),
     apiKey: normalizeApiKey(config.apiKey),
@@ -191,6 +217,8 @@ export function saveLocalKabudaConfig(config: PersistedKabudaConfig): string {
     email: config.email,
     userId: config.userId,
     accessToken: config.accessToken,
+    mcpToken: config.mcpToken || existingMcpToken,
+    mcpPort: config.mcpPort ?? existingMcpPort,
     updatedAt: Date.now(),
   };
   writeFileSync(targetPath, `${JSON.stringify(payload, null, 2)}\n`, {
@@ -204,15 +232,133 @@ export function clearLocalKabudaConfig(): void {
   const targetPath = getWritableConfigPath();
   if (existsSync(targetPath)) {
     try {
+      let existingMcpToken: string | undefined;
+      let existingMcpPort: number | undefined;
+      try {
+        const prev = JSON.parse(readFileSync(targetPath, 'utf8')) as Record<string, unknown>;
+        if (typeof prev.mcpToken === 'string' && prev.mcpToken.trim()) {
+          existingMcpToken = prev.mcpToken.trim();
+        }
+        if (typeof prev.mcpPort === 'number' && Number.isInteger(prev.mcpPort)) {
+          existingMcpPort = prev.mcpPort;
+        }
+      } catch {
+        // ignore
+      }
       writeFileSync(
         targetPath,
-        `${JSON.stringify({ baseUrl: DEFAULT_KABUDA_ORIGIN, apiKey: '' }, null, 2)}\n`,
+        `${JSON.stringify(
+          {
+            baseUrl: DEFAULT_KABUDA_ORIGIN,
+            apiKey: '',
+            ...(existingMcpToken ? { mcpToken: existingMcpToken } : {}),
+            ...(existingMcpPort ? { mcpPort: existingMcpPort } : {}),
+          },
+          null,
+          2,
+        )}\n`,
         { encoding: 'utf8', mode: 0o600 },
       );
     } catch {
       // ignore
     }
   }
+}
+
+export function getLuminaDataRoot(): string {
+  const explicit = process.env.LUMINA_DATA_DIR?.trim();
+  if (explicit) return explicit;
+  return path.join(os.homedir(), '.kabuda-lumina');
+}
+
+function readRawConfigJson(filePath: string): Record<string, unknown> {
+  if (!existsSync(filePath)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Ensures a persistent cryptographically strong MCP Bearer token exists
+ * across restarts and survives Kabuda account logout/re-login.
+ */
+export function ensurePersistentMcpToken(): string {
+  const envToken = process.env.LUMINA_MCP_TOKEN?.trim();
+  if (envToken && envToken.length >= 16) return envToken;
+
+  for (const filePath of getCandidateConfigPaths()) {
+    const raw = readRawConfigJson(filePath);
+    if (typeof raw.mcpToken === 'string' && raw.mcpToken.trim().length >= 24) {
+      return raw.mcpToken.trim();
+    }
+  }
+
+  const generated = `kbl_${randomBytes(24).toString('hex')}`;
+  persistMcpToken(generated);
+  return generated;
+}
+
+export function persistMcpToken(token: string, port?: number): string {
+  const targetPath = getWritableConfigPath();
+  const dir = path.dirname(targetPath);
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  const raw = readRawConfigJson(targetPath);
+  const next = {
+    baseUrl: DEFAULT_KABUDA_ORIGIN,
+    apiKey: '',
+    ...raw,
+    mcpToken: token,
+    ...(port ? { mcpPort: port } : {}),
+    updatedAt: Date.now(),
+  };
+  writeFileSync(targetPath, `${JSON.stringify(next, null, 2)}\n`, {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+  return token;
+}
+
+export function regenerateMcpToken(port?: number): string {
+  const nextToken = `kbl_${randomBytes(24).toString('hex')}`;
+  persistMcpToken(nextToken, port);
+  return nextToken;
+}
+
+export function maskMcpToken(token: string): string {
+  const t = token.trim();
+  if (t.length <= 12) return 'kbl_••••';
+  return `${t.slice(0, 8)}••••••••${t.slice(-6)}`;
+}
+
+export function writeMcpRuntimeFile(params: {
+  port: number;
+  host?: string;
+  token: string;
+}): string {
+  const host = params.host === '0.0.0.0' || !params.host ? '127.0.0.1' : params.host;
+  const runtimeDir = getLuminaDataRoot();
+  if (!existsSync(runtimeDir)) {
+    mkdirSync(runtimeDir, { recursive: true });
+  }
+  const runtimePath = path.join(runtimeDir, 'mcp-runtime.json');
+  const payload = {
+    pid: process.pid,
+    port: params.port,
+    url: `http://${host}:${params.port}/mcp`,
+    apiBaseUrl: `http://${host}:${params.port}`,
+    token: params.token,
+    updatedAt: new Date().toISOString(),
+  };
+  writeFileSync(runtimePath, `${JSON.stringify(payload, null, 2)}\n`, {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+  return runtimePath;
 }
 
 interface NewApiEnvelope<T> {
@@ -321,6 +467,7 @@ export async function verifyKabudaApiKey(
     name?: string;
     total_available?: number;
     total_used?: number;
+    unlimited_quota?: boolean;
     user_quota?: { total_available?: number; total_used?: number };
   }>({
     origin: cleanOrigin,
@@ -328,8 +475,20 @@ export async function verifyKabudaApiKey(
     bearer: apiKey,
   });
 
-  const avail = usage?.user_quota?.total_available ?? usage?.total_available ?? 0;
-  const used = usage?.user_quota?.total_used ?? usage?.total_used ?? 0;
+  const unlimited = Boolean(usage?.unlimited_quota);
+  const tokenAvail = Number(usage?.total_available ?? 0);
+  const userAvail = Number(usage?.user_quota?.total_available ?? 0);
+  const avail = unlimited
+    ? userAvail > 0
+      ? userAvail
+      : tokenAvail
+    : userAvail > 0 && tokenAvail > 0
+      ? Math.min(tokenAvail, userAvail)
+      : tokenAvail || userAvail;
+
+  const tokenUsed = Number(usage?.total_used ?? 0);
+  const userUsed = Number(usage?.user_quota?.total_used ?? 0);
+  const used = unlimited && userUsed > 0 ? userUsed : tokenUsed || userUsed;
 
   return {
     apiKey,

@@ -734,7 +734,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
       }}
     >
       {/* ==================== TOP BEGINNER ACTION BAR ==================== */}
-      <div className="z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[#e6e4dd] bg-white px-4 py-2.5">
+      <div className="z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[#e5e7eb] bg-white px-4 py-2.5">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -742,19 +742,19 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
               if (splitSession) onCancelSplitResize();
               setCanvaViewMode('suite_grid');
             }}
-            className="flex h-8 items-center gap-1.5 rounded-full border border-[#e3e0d8] bg-[#faf9f6] px-3 text-[12px] font-medium text-[#18181b] transition-colors hover:border-[#18181b]"
+            className="flex h-8 items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[13.5px] font-medium text-[#18181b] transition-colors hover:border-[#18181b]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>返回总览</span>
           </button>
 
-          <span className="hidden text-[12px] font-medium text-[#71717a] lg:inline">
+          <span className="hidden text-[13.5px] font-medium text-[#71717a] lg:inline">
             {doc.pageTitle ?? `第 ${activePageIndex + 1} 张`}
           </span>
         </div>
 
         {/* 3 Plain-Chinese Beginner Mode Buttons */}
-        <div className="flex flex-wrap items-center gap-1 rounded-full border border-[#e5e2da] bg-[#f5f4f0] p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] p-1">
           <button
             type="button"
             disabled={isProcessing}
@@ -762,7 +762,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
               if (splitSession) onCancelSplitResize();
               onChangeEditMode('text');
             }}
-            className={`flex h-7.5 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold transition-all ${
+            className={`flex h-7.5 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-semibold transition-all ${
               editMode === 'text'
                 ? 'bg-[#18181b] text-white shadow-xs'
                 : 'text-[#52525b] hover:text-[#18181b]'
@@ -781,7 +781,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                 void onStartSplitResize();
               }
             }}
-            className={`flex h-7.5 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold transition-all ${
+            className={`flex h-7.5 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-semibold transition-all ${
               editMode === 'split_resize'
                 ? 'bg-[#18181b] text-white shadow-xs'
                 : 'text-[#52525b] hover:text-[#18181b]'
@@ -798,7 +798,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
               if (splitSession) onCancelSplitResize();
               onChangeEditMode('region_inpaint');
             }}
-            className={`flex h-7.5 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold transition-all ${
+            className={`flex h-7.5 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-semibold transition-all ${
               editMode === 'region_inpaint'
                 ? 'bg-[#18181b] text-white shadow-xs'
                 : 'text-[#52525b] hover:text-[#18181b]'
@@ -816,7 +816,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
               type="button"
               disabled={isProcessing}
               onClick={handleAddNewText}
-              className="flex h-8 items-center gap-1 rounded-full border border-[#e3e0d8] bg-[#faf9f6] px-3 text-[12px] font-medium text-[#18181b] hover:border-[#18181b]"
+              className="flex h-8 items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[13.5px] font-medium text-[#18181b] hover:border-[#18181b]"
             >
               <Type className="h-3.5 w-3.5" />
               <span>加字</span>
@@ -826,7 +826,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
             type="button"
             disabled={isProcessing}
             onClick={() => void onRegenerateThisPage()}
-            className="flex h-8 items-center gap-1.5 rounded-full border border-[#e3e0d8] bg-[#faf9f6] px-3 text-[12px] font-medium text-[#18181b] hover:border-[#18181b] disabled:opacity-45"
+            className="flex h-8 items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[13.5px] font-medium text-[#18181b] hover:border-[#18181b] disabled:opacity-45"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isProcessing ? 'animate-spin' : ''}`} />
             <span>重拍这张</span>
@@ -835,7 +835,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
             type="button"
             disabled={isProcessing}
             onClick={() => void onDownloadThisPage()}
-            className="flex h-8 items-center gap-1.5 rounded-full bg-[#18181b] px-3.5 text-[12px] font-semibold text-white hover:bg-[#27272a]"
+            className="flex h-8 items-center gap-1.5 rounded-full bg-[#18181b] px-3.5 text-[13.5px] font-semibold text-white hover:bg-[#27272a]"
           >
             <Download className="h-3.5 w-3.5" />
             <span>下载</span>
@@ -845,17 +845,17 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
 
       {/* ==================== CONTEXTUAL HELPER BAR ==================== */}
       {editMode === 'text' && selectedTextLayer?.textData && (
-        <div className="z-20 flex flex-wrap items-center justify-center gap-2 border-b border-[#e6e4dd] bg-white/95 px-4 py-2 backdrop-blur-xs">
+        <div className="z-20 flex flex-wrap items-center justify-center gap-2 border-b border-[#e5e7eb] bg-white/95 px-4 py-2 backdrop-blur-xs">
           <button
             type="button"
             onClick={() => beginInlineTextEdit(selectedTextLayer)}
-            className="flex h-7 items-center gap-1 rounded-full bg-[#18181b] px-3 text-[11px] font-semibold text-white hover:bg-[#27272a]"
+            className="flex h-7 items-center gap-1 rounded-full bg-[#18181b] px-3 text-[14px] font-semibold text-white hover:bg-[#27272a]"
           >
             <Pencil className="h-3 w-3" />
             <span>修改文字内容</span>
           </button>
 
-          <div className="flex h-7 items-center rounded-full border border-[#e3e0d8] bg-[#faf9f6]">
+          <div className="flex h-7 items-center rounded-full border border-[#e5e7eb] bg-[#f8f9fb]">
             <button
               type="button"
               onClick={() =>
@@ -875,7 +875,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
             >
               <Minus className="h-3 w-3" />
             </button>
-            <span className="px-1.5 font-mono text-[11px] font-medium text-[#18181b]">
+            <span className="px-1.5 font-mono text-[14px] font-medium text-[#18181b]">
               {Math.round(selectedTextLayer.textData.fontSize)}
             </span>
             <button
@@ -942,10 +942,10 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                 'ui',
               );
             }}
-            className={`h-7 rounded-full border px-3 text-[11px] font-medium ${
+            className={`h-7 rounded-full border px-3 text-[14px] font-medium ${
               selectedTextLayer.textData.backgroundColor
                 ? 'border-[#18181b] bg-[#18181b] text-white'
-                : 'border-[#e3e0d8] bg-[#faf9f6] text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]'
+                : 'border-[#e5e7eb] bg-[#f8f9fb] text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]'
             }`}
           >
             深色底衬
@@ -957,7 +957,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
               dispatchCommand({ type: 'DELETE_LAYER', layerId: selectedTextLayer.id }, 'ui');
               selectLayer(null);
             }}
-            className="flex h-7 items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 text-[11px] font-medium text-red-600 hover:bg-red-100"
+            className="flex h-7 items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 text-[14px] font-medium text-red-600 hover:bg-red-100"
           >
             <Trash2 className="h-3 w-3" />
             <span>删字</span>
@@ -966,12 +966,12 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
       )}
 
       {editMode === 'split_resize' && splitSession && (
-        <div className="z-20 flex flex-wrap items-center justify-center gap-3 border-b border-[#e6e4dd] bg-white/95 px-4 py-2.5 backdrop-blur-xs">
-          <span className="text-[12px] font-medium text-[#18181b]">
+        <div className="z-20 flex flex-wrap items-center justify-center gap-3 border-b border-[#e5e7eb] bg-white/95 px-4 py-2.5 backdrop-blur-xs">
+          <span className="text-[13.5px] font-medium text-[#18181b]">
             直接拖动图上商品位置，或拉滑块调到真实比例：
           </span>
 
-          <div className="flex items-center gap-2 rounded-full border border-[#e3e0d8] bg-[#faf9f6] px-3 py-1">
+          <div className="flex items-center gap-2 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 py-1">
             <button
               type="button"
               onClick={() =>
@@ -979,7 +979,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                   scale: Number(Math.max(0.25, splitSession.scale * 0.9).toFixed(3)),
                 })
               }
-              className="rounded-full px-1.5 py-0.5 text-[11px] font-medium text-[#52525b] hover:bg-white hover:text-[#18181b]"
+              className="rounded-full px-1.5 py-0.5 text-[14px] font-medium text-[#52525b] hover:bg-white hover:text-[#18181b]"
             >
               调小
             </button>
@@ -1000,11 +1000,11 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                   scale: Number(Math.min(2.1, splitSession.scale * 1.1).toFixed(3)),
                 })
               }
-              className="rounded-full px-1.5 py-0.5 text-[11px] font-medium text-[#52525b] hover:bg-white hover:text-[#18181b]"
+              className="rounded-full px-1.5 py-0.5 text-[14px] font-medium text-[#52525b] hover:bg-white hover:text-[#18181b]"
             >
               调大
             </button>
-            <span className="min-w-[44px] text-right font-mono text-[11px] font-semibold text-[#18181b]">
+            <span className="min-w-[44px] text-right font-mono text-[14px] font-semibold text-[#18181b]">
               {Math.round(splitSession.scale * 100)}%
             </span>
             {Math.round(splitSession.scale * 100) !== 100 && (
@@ -1017,7 +1017,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                     ...(splitSession.origCy !== undefined ? { cy: splitSession.origCy } : {}),
                   })
                 }
-                className="rounded-full border border-[#e3e0d8] bg-white px-2 py-0.5 text-[10px] font-medium text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
+                className="rounded-full border border-[#e5e7eb] bg-white px-2 py-0.5 text-[13.5px] font-medium text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
               >
                 原大
               </button>
@@ -1029,14 +1029,14 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
             value={splitNote}
             onChange={(e) => setSplitNote(e.target.value)}
             placeholder="可选补充：如 自然挂在肩下..."
-            className="h-8 w-44 rounded-full border border-[#e3e0d8] bg-[#faf9f6] px-3 text-[11px] text-[#18181b] outline-none focus:border-[#18181b] focus:bg-white"
+            className="h-8 w-44 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[14px] text-[#18181b] outline-none focus:border-[#18181b] focus:bg-white"
           />
 
           <button
             type="button"
             disabled={isProcessing}
             onClick={() => void onConfirmSplitReblend(splitNote)}
-            className="flex h-8 items-center gap-1.5 rounded-full bg-[#18181b] px-4 text-[12px] font-semibold text-white shadow-sm hover:bg-[#27272a] disabled:opacity-45"
+            className="flex h-8 items-center gap-1.5 rounded-full bg-[#18181b] px-4 text-[13.5px] font-semibold text-white shadow-sm hover:bg-[#27272a] disabled:opacity-45"
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span>按这个大小重新生成</span>
@@ -1047,7 +1047,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
             disabled={isProcessing}
             onClick={() => void onApplySplitDirectWithoutAi()}
             title="不调大模型，直接保留当前摆放效果"
-            className="flex h-8 items-center gap-1 rounded-full border border-[#e3e0d8] bg-[#faf9f6] px-3 text-[11px] font-medium text-[#18181b] hover:border-[#18181b]"
+            className="flex h-8 items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[14px] font-medium text-[#18181b] hover:border-[#18181b]"
           >
             <Check className="h-3.5 w-3.5 text-emerald-600" />
             <span>直接保留</span>
@@ -1057,7 +1057,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
             type="button"
             disabled={isProcessing}
             onClick={onCancelSplitResize}
-            className="flex h-8 items-center gap-1 rounded-full px-2 text-[11px] text-[#71717a] hover:text-[#18181b]"
+            className="flex h-8 items-center gap-1 rounded-full px-2 text-[14px] text-[#71717a] hover:text-[#18181b]"
           >
             <X className="h-3.5 w-3.5" />
             <span>取消</span>
@@ -1066,12 +1066,12 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
       )}
 
       {editMode === 'region_inpaint' && (
-        <div className="z-20 flex flex-wrap items-center justify-center gap-3 border-b border-[#e6e4dd] bg-white/95 px-4 py-2 backdrop-blur-xs">
-          <div className="flex items-center rounded-full border border-[#e3e0d8] bg-[#f5f4f0] p-0.5">
+        <div className="z-20 flex flex-wrap items-center justify-center gap-3 border-b border-[#e5e7eb] bg-white/95 px-4 py-2 backdrop-blur-xs">
+          <div className="flex items-center rounded-full border border-[#e5e7eb] bg-[#f8f9fb] p-0.5">
             <button
               type="button"
               onClick={() => setRegionTool('box')}
-              className={`flex h-7 items-center gap-1 rounded-full px-3 text-[11px] font-semibold transition-colors ${
+              className={`flex h-7 items-center gap-1 rounded-full px-3 text-[14px] font-semibold transition-colors ${
                 regionTool === 'box'
                   ? 'bg-[#18181b] text-white'
                   : 'text-[#52525b] hover:text-[#18181b]'
@@ -1083,7 +1083,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
             <button
               type="button"
               onClick={() => setRegionTool('brush')}
-              className={`flex h-7 items-center gap-1 rounded-full px-3 text-[11px] font-semibold transition-colors ${
+              className={`flex h-7 items-center gap-1 rounded-full px-3 text-[14px] font-semibold transition-colors ${
                 regionTool === 'brush'
                   ? 'bg-[#18181b] text-white'
                   : 'text-[#52525b] hover:text-[#18181b]'
@@ -1095,7 +1095,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
           </div>
 
           {regionTool === 'brush' && (
-            <div className="flex items-center gap-1.5 rounded-full border border-[#e3e0d8] bg-[#faf9f6] px-3 py-1 text-[11px] text-[#52525b]">
+            <div className="flex items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 py-1 text-[14px] text-[#52525b]">
               <span>笔刷</span>
               <input
                 type="range"
@@ -1108,7 +1108,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
             </div>
           )}
 
-          <span className="text-[11.5px] text-[#71717a]">
+          <span className="text-[13px] text-[#71717a]">
             {hasMaskSelection
               ? '在选区下方直接输入修改要求，按 Enter 即可生成（Esc 取消选区）'
               : '直接在图片上拖框或涂抹要修改的区域，松手即可就地输入提示词'}
@@ -1118,7 +1118,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
             <button
               type="button"
               onClick={clearRegionMask}
-              className="flex h-7 items-center gap-1 rounded-full border border-[#e3e0d8] bg-[#faf9f6] px-2.5 text-[11px] font-medium text-[#52525b] hover:border-red-300 hover:bg-red-50 hover:text-red-600"
+              className="flex h-7 items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2.5 text-[14px] font-medium text-[#52525b] hover:border-red-300 hover:bg-red-50 hover:text-red-600"
             >
               <Eraser className="h-3 w-3" />
               <span>清除选区</span>
@@ -1392,7 +1392,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
             <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-white/75 backdrop-blur-xs">
               <div className="atelier-scan-beam" />
               <div className="h-9 w-9 animate-spin rounded-full border-2.5 border-[#18181b] border-t-transparent" />
-              <div className="mt-3 rounded-full border border-[#e5e2da] bg-white px-4 py-2 text-[12.5px] font-semibold text-[#18181b] shadow-lg">
+              <div className="mt-3 rounded-full border border-[#e5e7eb] bg-white px-4 py-2 text-[14px] font-semibold text-[#18181b] shadow-lg">
                 {processingLabel ?? '正在渲染生成中...'}
               </div>
             </div>
@@ -1460,7 +1460,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                     {regionCustomRefs.map((refItem) => (
                       <div
                         key={refItem.id}
-                        className="group relative flex items-center gap-1.5 rounded-xl border border-[#e5e2da] bg-[#faf9f6] p-1 pr-2"
+                        className="group relative flex items-center gap-1.5 rounded-xl border border-[#e5e7eb] bg-[#f8f9fb] p-1 pr-2"
                       >
                         <img
                           src={refItem.dataUrl}
@@ -1468,10 +1468,10 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                           className="h-9 w-9 rounded-lg border border-black/5 bg-white object-contain"
                         />
                         <div className="flex flex-col">
-                          <span className="max-w-[96px] truncate text-[10.5px] font-semibold text-[#18181b]">
+                          <span className="max-w-[96px] truncate text-[13.5px] font-semibold text-[#18181b]">
                             {refItem.name}
                           </span>
-                          <span className="text-[9.5px] text-emerald-600">局部参考图</span>
+                          <span className="text-[13px] text-emerald-600">局部参考图</span>
                         </div>
                         <button
                           type="button"
@@ -1490,7 +1490,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                         type="button"
                         onClick={() => regionRefInputRef.current?.click()}
                         title="继续添加参考图（最多 3 张）"
-                        className="flex h-11 w-11 items-center justify-center rounded-xl border border-dashed border-[#d4d0c5] bg-[#faf9f6] text-[#71717a] transition-colors hover:border-[#18181b] hover:bg-white hover:text-[#18181b]"
+                        className="flex h-11 w-11 items-center justify-center rounded-xl border border-dashed border-[#d1d5db] bg-[#f8f9fb] text-[#71717a] transition-colors hover:border-[#18181b] hover:bg-white hover:text-[#18181b]"
                       >
                         <Plus className="h-4 w-4" />
                       </button>
@@ -1529,7 +1529,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                         ? '说明怎么把参考图放进选区（如：绣成深棕色刺绣 logo / 印在瓶身 / 摆在桌面）...'
                         : '描述圈出区域怎么改（支持直接 ⌘V 粘贴或点下方传 Logo / 道具参考图）...'
                     }
-                    className="min-h-[44px] flex-1 resize-none rounded-xl border border-[#e5e2da] bg-[#faf9f6] px-3 py-2 text-[12.5px] leading-snug text-[#18181b] outline-none placeholder:text-[#a1a1aa] focus:border-[#18181b] focus:bg-white"
+                    className="min-h-[44px] flex-1 resize-none rounded-xl border border-[#e5e7eb] bg-[#f8f9fb] px-3 py-2 text-[14px] leading-snug text-[#18181b] outline-none placeholder:text-[#a1a1aa] focus:border-[#18181b] focus:bg-white"
                   />
                 </div>
 
@@ -1545,7 +1545,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                           setRegionRefMode(item.includeRefs ? 'on' : 'off');
                           regionInputRef.current?.focus();
                         }}
-                        className="rounded-full border border-[#e5e2da] bg-[#faf9f6] px-2.5 py-0.5 text-[11px] font-medium text-[#52525b] transition-colors hover:border-[#18181b] hover:bg-white hover:text-[#18181b]"
+                        className="rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2.5 py-0.5 text-[14px] font-medium text-[#52525b] transition-colors hover:border-[#18181b] hover:bg-white hover:text-[#18181b]"
                       >
                         {item.label}
                       </button>
@@ -1560,10 +1560,10 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                       disabled={loadingRegionRefs || regionCustomRefs.length >= 3}
                       onClick={() => regionRefInputRef.current?.click()}
                       title="上传 Logo 图、道具图或纹理图作为这块局部重画的参考（也支持直接 ⌘V 粘贴或拖进来）"
-                      className={`flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-45 ${
+                      className={`flex h-7 items-center gap-1 rounded-full border px-2.5 text-[14px] font-semibold transition-colors disabled:opacity-45 ${
                         regionCustomRefs.length > 0
                           ? 'border-[#18181b] bg-[#18181b] text-white'
-                          : 'border-[#e5e2da] bg-[#faf9f6] text-[#18181b] hover:border-[#18181b] hover:bg-white'
+                          : 'border-[#e5e7eb] bg-[#f8f9fb] text-[#18181b] hover:border-[#18181b] hover:bg-white'
                       }`}
                     >
                       <ImagePlus className="h-3.5 w-3.5" />
@@ -1590,10 +1590,10 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                         )
                       }
                       title="修商品细节时开启对照商品原图；改衣服/背景/放 Logo 图时关闭更干净"
-                      className={`flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors ${
+                      className={`flex h-7 items-center gap-1 rounded-full border px-2.5 text-[14px] font-medium transition-colors ${
                         effectiveIncludeRefs
                           ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
-                          : 'border-[#e5e2da] bg-[#faf9f6] text-[#71717a] hover:border-[#18181b] hover:text-[#18181b]'
+                          : 'border-[#e5e7eb] bg-[#f8f9fb] text-[#71717a] hover:border-[#18181b] hover:text-[#18181b]'
                       }`}
                     >
                       <ImageIcon className="h-3 w-3" />
@@ -1603,7 +1603,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                     <button
                       type="button"
                       onClick={clearRegionMask}
-                      className="flex h-7 items-center gap-1 rounded-full px-2 text-[11px] text-[#71717a] hover:bg-[#f5f4f0] hover:text-[#18181b]"
+                      className="flex h-7 items-center gap-1 rounded-full px-2 text-[14px] text-[#71717a] hover:bg-[#f8f9fb] hover:text-[#18181b]"
                     >
                       <X className="h-3 w-3" />
                       <span>取消</span>
@@ -1614,7 +1614,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                     type="button"
                     disabled={isProcessing || (!regionPrompt.trim() && regionCustomRefs.length === 0)}
                     onClick={() => void handleSubmitRegionInpaint()}
-                    className="flex h-7.5 shrink-0 items-center gap-1.5 rounded-full bg-[#18181b] px-4 text-[12px] font-semibold text-white shadow-xs transition-colors hover:bg-[#27272a] disabled:opacity-40"
+                    className="flex h-7.5 shrink-0 items-center gap-1.5 rounded-full bg-[#18181b] px-4 text-[13.5px] font-semibold text-white shadow-xs transition-colors hover:bg-[#27272a] disabled:opacity-40"
                   >
                     <Sparkles className="h-3.5 w-3.5 text-[#e6c27a]" />
                     <span>生成</span>
@@ -1630,17 +1630,17 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
           lastInpaintBeforeUrl &&
           !isProcessing && (
             <div className="absolute bottom-5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#18181b]/15 bg-white/95 px-3.5 py-1.5 shadow-[0_12px_32px_rgba(24,24,27,0.16)] backdrop-blur-md">
-              <span className="flex items-center gap-1 text-[11.5px] font-semibold text-emerald-700">
+              <span className="flex items-center gap-1 text-[13px] font-semibold text-emerald-700">
                 <Check className="h-3.5 w-3.5" />
                 <span>局部重画完成</span>
               </span>
-              <span className="h-3.5 w-px bg-[#e5e2da]" />
+              <span className="h-3.5 w-px bg-[#e5e7eb]" />
               <button
                 type="button"
                 onPointerDown={() => setHoldingCompareBefore(true)}
                 onPointerUp={() => setHoldingCompareBefore(false)}
                 onPointerLeave={() => setHoldingCompareBefore(false)}
-                className="flex h-6.5 items-center gap-1 rounded-full border border-[#e5e2da] bg-[#faf9f6] px-2.5 text-[11px] font-medium text-[#18181b] hover:border-[#18181b]"
+                className="flex h-6.5 items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2.5 text-[14px] font-medium text-[#18181b] hover:border-[#18181b]"
               >
                 <Eye className="h-3 w-3" />
                 <span>{holdingCompareBefore ? '正在查看修改前' : '按住对比原图'}</span>
@@ -1651,7 +1651,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                   studioHistory.undo();
                   setLastInpaintBeforeUrl(null);
                 }}
-                className="flex h-6.5 items-center gap-1 rounded-full border border-[#e5e2da] bg-[#faf9f6] px-2.5 text-[11px] font-medium text-[#18181b] hover:border-[#18181b]"
+                className="flex h-6.5 items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2.5 text-[14px] font-medium text-[#18181b] hover:border-[#18181b]"
               >
                 <Undo2 className="h-3 w-3" />
                 <span>撤销</span>

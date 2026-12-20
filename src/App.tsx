@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { AgentChatSidebar } from './components/AgentChatSidebar';
 import { BrandDnaModal } from './components/BrandDnaModal';
@@ -8,7 +8,9 @@ import {
 } from './components/BuiltinBrowserDock';
 import type { StudioViewportHandle } from './components/CanvasWorkspace';
 import { DetailPageWorkshop } from './components/DetailPageWorkshop';
+import { FlowWaterfallStudio } from './components/FlowWaterfallStudio';
 import { KabudaAccountModal } from './components/KabudaAccountModal';
+import { McpConnectModal } from './components/McpConnectModal';
 import { ProjectAndAssetsModal } from './components/ProjectAndAssetsModal';
 import { SimpleSinglePageStage } from './components/SimpleSinglePageStage';
 import { SuiteFilmstrip } from './components/SuiteFilmstrip';
@@ -16,7 +18,32 @@ import { SuiteGridBoard } from './components/SuiteGridBoard';
 import { ToastHost } from './components/ToastHost';
 import { TopBar } from './components/TopBar';
 import { useStudioOrchestrator } from './components/useStudioOrchestrator';
+import {
+  apiClient,
+  type McpActivityItem,
+  type McpStatusView,
+  type WorkspaceAssetItem,
+} from './services/apiClient';
 import { useStudioStore } from './store/studioStore';
+
+async function fetchImageUrlAsDataUrl(url: string): Promise<string> {
+  if (url.startsWith('data:')) return url;
+  const res = await fetch(url);
+  const blob = await res.blob();
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('读取图片失败'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function fetchImageUrlAsFile(url: string, filename: string): Promise<File> {
+  const res = await fetch(url);
+  const blob = await res.blob();
+  const safeName = filename.endsWith('.png') || filename.endsWith('.jpg') ? filename : `${filename}.png`;
+  return new File([blob], safeName, { type: blob.type || 'image/png' });
+}
 
 export const App: React.FC = () => {
   const viewportRef = useRef<StudioViewportHandle | null>(null);
@@ -24,6 +51,7 @@ export const App: React.FC = () => {
   const builtinBrowser = useLiveBuiltinBrowser();
 
   const canvaViewMode = useStudioStore((s) => s.canvaViewMode);
+  const setCanvaViewMode = useStudioStore((s) => s.setCanvaViewMode);
   const suitePages = useStudioStore((s) => s.suitePages);
   const productBrief = useStudioStore((s) => s.productBrief);
   const activePageIndex = useStudioStore((s) => s.activePageIndex);
@@ -31,10 +59,119 @@ export const App: React.FC = () => {
 
   const [globalDragOver, setGlobalDragOver] = useState(false);
 
+  // Persistent Disk Flow Assets + Live MCP Status & Real-Time SSE Bridge
+  const [flowAssets, setFlowAssets] = useState<WorkspaceAssetItem[]>([]);
+  const [loadingFlowAssets, setLoadingFlowAssets] = useState(true);
+  const [mcpModalOpen, setMcpModalOpen] = useState(false);
+  const [mcpStatus, setMcpStatus] = useState<McpStatusView | null>(null);
+  const [mcpActivity, setMcpActivity] = useState<McpActivityItem[]>([]);
+  const [loadingMcp, setLoadingMcp] = useState(false);
+
+  const refreshFlowAssets = useCallback(async () => {
+    setLoadingFlowAssets(true);
+    try {
+      const res = await apiClient.listWorkspaceAssets({ limit: 160 });
+      setFlowAssets(res.assets ?? []);
+    } catch {
+      // ignore initial offline error
+    } finally {
+      setLoadingFlowAssets(false);
+    }
+  }, []);
+
+  const refreshMcpStatus = useCallback(async () => {
+    setLoadingMcp(true);
+    try {
+      const status = await apiClient.getMcpStatus();
+      setMcpStatus(status);
+      setMcpActivity(status.recentActivity ?? []);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingMcp(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshFlowAssets();
+    void refreshMcpStatus();
+
+    const es = new EventSource('/api/mcp/events');
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data) as {
+          type?: string;
+          asset?: WorkspaceAssetItem;
+          assetId?: string;
+          activity?: McpActivityItem;
+        };
+        if (msg.type === 'asset_created' && msg.asset) {
+          const incoming = msg.asset;
+          setFlowAssets((prev) => [incoming, ...prev.filter((a) => a.id !== incoming.id)]);
+          if (incoming.source === 'mcp') {
+            orchestrator.pushToast(
+              'success',
+              `MCP 新图已到达 · ${incoming.callerLabel || '外部智能体'}`,
+              incoming.title,
+            );
+            void orchestrator.refreshGatewayStatus(true);
+          }
+        } else if (msg.type === 'asset_deleted' && msg.assetId) {
+          setFlowAssets((prev) => prev.filter((a) => a.id !== msg.assetId));
+        } else if (msg.type === 'mcp_activity' && msg.activity) {
+          const act = msg.activity;
+          setMcpActivity((prev) => [act, ...prev.filter((x) => x.id !== act.id)].slice(0, 50));
+        }
+      } catch {
+        // ignore malformed SSE event
+      }
+    };
+    return () => {
+      es.close();
+    };
+  }, [refreshFlowAssets, refreshMcpStatus]);
+
+  const handleRegenerateMcpToken = useCallback(async () => {
+    await apiClient.regenerateMcpToken();
+    await refreshMcpStatus();
+  }, [refreshMcpStatus]);
+
+  const handleSendFlowAssetToSingleEditor = useCallback(
+    async (imageUrl: string, title: string) => {
+      try {
+        const dataUrl = await fetchImageUrlAsDataUrl(imageUrl);
+        await orchestrator.handleSendGeneratedToCanvas(dataUrl, title);
+      } catch {
+        orchestrator.pushToast('error', '无法加载图片进入精修画布');
+      }
+    },
+    [orchestrator],
+  );
+
+  const handlePromoteFlowAssetToEcommerce = useCallback(
+    async (imageUrl: string, title: string) => {
+      try {
+        const file = await fetchImageUrlAsFile(imageUrl, title);
+        setCanvaViewMode('suite_grid');
+        await orchestrator.handleAnalyzeUploadedProduct([file]);
+      } catch {
+        orchestrator.pushToast('error', '转为电商套图失败');
+      }
+    },
+    [orchestrator, setCanvaViewMode],
+  );
+
+  const notifyFlow = useCallback(
+    (type: 'success' | 'error' | 'info', message: string) => {
+      orchestrator.pushToast(type, message);
+    },
+    [orchestrator],
+  );
+
   return (
     <div
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('Files')) {
+        if (canvaViewMode !== 'flow_waterfall' && e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
           setGlobalDragOver(true);
         }
@@ -46,27 +183,37 @@ export const App: React.FC = () => {
       }}
       onDrop={(e) => {
         setGlobalDragOver(false);
+        if (canvaViewMode === 'flow_waterfall') return;
         const files = Array.from(e.dataTransfer.files);
         if (files.length > 0) {
           e.preventDefault();
           void orchestrator.handleAnalyzeUploadedProduct(files);
         }
       }}
-      className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#f5f4f0] text-[#18181b]"
+      className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#f8f9fb] text-[#18181b]"
     >
-      {/* Minimalist Top Studio Header */}
+      {/* Unified Kabuda AI Top Studio Header */}
       <TopBar
         onUploadNewProductFiles={(files) =>
           void orchestrator.handleAnalyzeUploadedProduct(files)
         }
-        onCreateNewProject={() => orchestrator.handleCreateNewProject()}
+        onCreateNewProject={() => {
+          orchestrator.handleCreateNewProject();
+          setCanvaViewMode('suite_grid');
+        }}
         onOpenProjectsModal={(tab) => orchestrator.openProjectsVaultModal(tab)}
         projectsCount={orchestrator.savedProjects.length}
         assetsCount={orchestrator.savedAssets.length}
+        flowAssetsCount={flowAssets.length}
         activeBrandDna={orchestrator.activeBrandDna}
         onOpenBrandDnaModal={() => orchestrator.setBrandDnaModalOpen(true)}
         onOpenBuiltinBrowser={() => builtinBrowser.setExpandedModalOpen(true)}
         builtinBrowserBusy={builtinBrowser.liveState.busy}
+        mcpOnline={mcpStatus?.online ?? true}
+        onOpenMcpModal={() => {
+          setMcpModalOpen(true);
+          void refreshMcpStatus();
+        }}
         hasDetailPage={Boolean(orchestrator.detailPage?.sections?.length || orchestrator.detailPage?.html)}
         detailStreaming={orchestrator.detailStreamState.active}
         onOpenDetailTab={() => orchestrator.handleOpenDetailWorkshop()}
@@ -84,9 +231,39 @@ export const App: React.FC = () => {
         onOpenAccountModal={() => orchestrator.setAccountModalOpen(true)}
       />
 
-      {/* Pure 2-Column Body: Left Visual Stage + Right Agent */}
+      {/* Main Visual Stage + Optional Right Conversational Agent */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {canvaViewMode === 'suite_grid' ? (
+        {canvaViewMode === 'flow_waterfall' ? (
+          <FlowWaterfallStudio
+            assets={flowAssets}
+            loadingAssets={loadingFlowAssets}
+            authSession={orchestrator.authSession}
+            onRefreshAssets={refreshFlowAssets}
+            onAssetsCreated={(created) =>
+              setFlowAssets((prev) => {
+                const seen = new Set(created.map((c) => c.id));
+                return [...created, ...prev.filter((p) => !seen.has(p.id))];
+              })
+            }
+            onAssetDeleted={(assetId) =>
+              setFlowAssets((prev) => prev.filter((a) => a.id !== assetId))
+            }
+            onSendToSingleEditor={(url, title) =>
+              void handleSendFlowAssetToSingleEditor(url, title)
+            }
+            onPromoteToEcommerceSuite={(url, title) =>
+              void handlePromoteFlowAssetToEcommerce(url, title)
+            }
+            onSwitchToEcommerceMode={() => setCanvaViewMode('suite_grid')}
+            onOpenAccountModal={() => orchestrator.setAccountModalOpen(true)}
+            onOpenMcpModal={() => {
+              setMcpModalOpen(true);
+              void refreshMcpStatus();
+            }}
+            onNotify={notifyFlow}
+            onRefreshBalance={() => void orchestrator.refreshGatewayStatus(true)}
+          />
+        ) : canvaViewMode === 'suite_grid' ? (
           <SuiteGridBoard
             regeneratingPageIndex={orchestrator.regeneratingPageIndex}
             onUploadProductFiles={(files) =>
@@ -265,7 +442,10 @@ export const App: React.FC = () => {
         projects={orchestrator.savedProjects}
         assets={orchestrator.savedAssets}
         onSwitchProject={(id) => void orchestrator.handleSwitchProject(id)}
-        onCreateNewProject={() => orchestrator.handleCreateNewProject()}
+        onCreateNewProject={() => {
+          orchestrator.handleCreateNewProject();
+          setCanvaViewMode('suite_grid');
+        }}
         onDeleteProject={(id) => void orchestrator.handleDeleteProject(id)}
         onRenameProject={(id, title) => orchestrator.handleRenameProject(id, title)}
         onDuplicateProject={(id) => orchestrator.handleDuplicateProject(id)}
@@ -293,6 +473,18 @@ export const App: React.FC = () => {
         onRedeemCard={(code) => orchestrator.handleRedeemKabudaCard(code)}
         onLogout={() => orchestrator.handleLogoutKabuda()}
         onRefresh={() => orchestrator.refreshGatewayStatus(false)}
+      />
+
+      {/* Stateless Self-Healing MCP Connect Center (Feishu / OpenClaw / DSH / Codex / Antigravity) */}
+      <McpConnectModal
+        open={mcpModalOpen}
+        onClose={() => setMcpModalOpen(false)}
+        status={mcpStatus}
+        liveActivity={mcpActivity}
+        loading={loadingMcp}
+        onRefresh={refreshMcpStatus}
+        onRegenerateToken={handleRegenerateMcpToken}
+        onNotify={notifyFlow}
       />
 
       {/* Cross-Platform Interactive Built-In Browser Modal (Windows & macOS) */}
@@ -328,11 +520,11 @@ export const App: React.FC = () => {
         }
       />
 
-      {/* Global Window Drag Halo */}
-      {globalDragOver && !orchestrator.brandDnaModalOpen && (
-        <div className="pointer-events-none fixed inset-3 z-50 flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#18181b] bg-white/85 backdrop-blur-xs">
-          <Upload className="h-9 w-9 text-[#18181b]" />
-          <div className="mt-2.5 text-[15px] font-semibold text-[#18181b]">
+      {/* Global Window Drag Halo (E-Commerce Mode) */}
+      {globalDragOver && !orchestrator.brandDnaModalOpen && canvaViewMode !== 'flow_waterfall' && (
+        <div className="pointer-events-none fixed inset-3 z-50 flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#2563eb] bg-white/88 backdrop-blur-xs">
+          <Upload className="h-10 w-10 text-[#2563eb]" />
+          <div className="mt-3 text-[16px] font-semibold text-[#18181b]">
             松手即可导入商品照片（当前项目已自动保存，支持多图 & HEIC）
           </div>
         </div>

@@ -34,18 +34,18 @@ export const BrandDnaModal: React.FC<BrandDnaModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[88vh] w-full max-w-[780px] flex-col overflow-hidden rounded-3xl border border-[#e5e2da] bg-white shadow-[0_24px_80px_rgba(0,0,0,0.16)]">
+      <div className="flex max-h-[88vh] w-full max-w-[780px] flex-col overflow-hidden rounded-3xl border border-[#e5e7eb] bg-white shadow-[0_24px_80px_rgba(0,0,0,0.16)]">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#eceae4] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[#e5e7eb] px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#18181b] text-white">
-              <Dna className="h-4 w-4 text-[#e6c998]" />
+              <Dna className="h-4 w-4 text-[#60a5fa]" />
             </div>
             <div>
               <h2 className="text-[15px] font-semibold text-[#18181b]">
                 店铺品牌 DNA · KV 视觉基因锁
               </h2>
-              <p className="text-[11.5px] text-[#71717a]">
+              <p className="text-[13px] text-[#71717a]">
                 锁定色彩系统、专属材质光影视觉锤、留白网格与文案语调，让全店上新套图保持高度统一的品牌辨识度
               </p>
             </div>
@@ -54,7 +54,7 @@ export const BrandDnaModal: React.FC<BrandDnaModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-[#8c8c96] hover:bg-[#f4f3ef] hover:text-[#18181b]"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-[#64748b] hover:bg-[#f4f3ef] hover:text-[#18181b]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -78,8 +78,8 @@ export const BrandDnaModal: React.FC<BrandDnaModalProps> = ({
             }}
             className={`rounded-2xl border-2 border-dashed p-5 transition-all ${
               dragOver
-                ? 'border-[#18181b] bg-[#faf9f6]'
-                : 'border-[#dcd8ce] bg-[#faf9f6]/80 hover:border-[#b5b0a2]'
+                ? 'border-[#18181b] bg-[#f8f9fb]'
+                : 'border-[#dcd8ce] bg-[#f8f9fb]/80 hover:border-[#b5b0a2]'
             }`}
           >
             <input
@@ -100,10 +100,10 @@ export const BrandDnaModal: React.FC<BrandDnaModalProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#18181b]">
-                  <Sparkles className="h-3.5 w-3.5 text-[#9a7748]" />
+                  <Sparkles className="h-3.5 w-3.5 text-[#2563eb]" />
                   <span>从参考海报自动提取自家品牌 DNA</span>
                 </div>
-                <p className="mt-0.5 text-[11.5px] text-[#71717a]">
+                <p className="mt-0.5 text-[13px] text-[#71717a]">
                   拖入 1~3 张您店铺过往的 KV 主图或心仪对标品牌的视觉海报，AI 自动逆向提取色板、光影材质锤与排版规范并永久保存
                 </p>
               </div>
@@ -114,17 +114,17 @@ export const BrandDnaModal: React.FC<BrandDnaModalProps> = ({
                   value={brandNameHint}
                   onChange={(e) => setBrandNameHint(e.target.value)}
                   placeholder="输入品牌名（可选）"
-                  className="h-9 w-36 rounded-full border border-[#dfdCD3] bg-white px-3.5 text-[12px] text-[#18181b] outline-none focus:border-[#18181b]"
+                  className="h-9 w-36 rounded-full border border-[#dfdCD3] bg-white px-3.5 text-[13.5px] text-[#18181b] outline-none focus:border-[#18181b]"
                 />
                 <button
                   type="button"
                   disabled={extracting}
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex h-9 items-center gap-1.5 rounded-full bg-[#18181b] px-4 text-[12px] font-semibold text-white hover:bg-[#27272a] disabled:opacity-50"
+                  className="flex h-9 items-center gap-1.5 rounded-full bg-[#18181b] px-4 text-[13.5px] font-semibold text-white hover:bg-[#27272a] disabled:opacity-50"
                 >
                   {extracting ? (
                     <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e6c998]" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#60a5fa]" />
                       <span>正在提取基因...</span>
                     </>
                   ) : (
@@ -141,14 +141,14 @@ export const BrandDnaModal: React.FC<BrandDnaModalProps> = ({
           {/* 2) Select from Extracted Store DNAs + Master Benchmark KV Archetypes */}
           <div>
             <div className="mb-3 flex items-center justify-between">
-              <span className="text-[12px] font-semibold text-[#52525b]">
+              <span className="text-[13.5px] font-semibold text-[#52525b]">
                 选择要锁定的品牌 KV 基因（当前：{activeBrandDna ? activeBrandDna.brandName : '未锁定，自由匹配'}）
               </span>
               {activeBrandDna && (
                 <button
                   type="button"
                   onClick={() => onSelectBrandDna(null)}
-                  className="text-[11.5px] font-medium text-[#8c8c96] hover:text-[#18181b]"
+                  className="text-[13px] font-medium text-[#64748b] hover:text-[#18181b]"
                 >
                   解除锁定（恢复自由风格）
                 </button>
@@ -164,8 +164,8 @@ export const BrandDnaModal: React.FC<BrandDnaModalProps> = ({
                     onClick={() => onSelectBrandDna(dna)}
                     className={`group relative flex cursor-pointer flex-col justify-between rounded-2xl border p-4 transition-all ${
                       isSelected
-                        ? 'border-[#18181b] bg-[#faf9f6] ring-1 ring-[#18181b]'
-                        : 'border-[#e5e2da] bg-white hover:border-[#b8b4a6]'
+                        ? 'border-[#18181b] bg-[#f8f9fb] ring-1 ring-[#18181b]'
+                        : 'border-[#e5e7eb] bg-white hover:border-[#b8b4a6]'
                     }`}
                   >
                     <div>
@@ -184,12 +184,12 @@ export const BrandDnaModal: React.FC<BrandDnaModalProps> = ({
                                 {dna.brandName}
                               </span>
                               {dna.isCustomExtracted && (
-                                <span className="rounded-full bg-[#f6f1e7] px-2 py-0.5 text-[10px] font-semibold text-[#8c6a3d]">
+                                <span className="rounded-full bg-[#eff6ff] px-2 py-0.5 text-[13.5px] font-semibold text-[#1d4ed8]">
                                   专属提取
                                 </span>
                               )}
                             </div>
-                            <p className="mt-0.5 text-[11px] text-[#71717a]">
+                            <p className="mt-0.5 text-[14px] text-[#71717a]">
                               {dna.positioningTagline}
                             </p>
                           </div>
@@ -204,7 +204,7 @@ export const BrandDnaModal: React.FC<BrandDnaModalProps> = ({
                                 onDeleteCustomBrandDna(dna.id);
                               }}
                               title="删除该自定义品牌基因"
-                              className="rounded-full p-1 text-[#8c8c96] hover:bg-[#fef2f2] hover:text-[#dc2626]"
+                              className="rounded-full p-1 text-[#64748b] hover:bg-[#fef2f2] hover:text-[#dc2626]"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -218,7 +218,7 @@ export const BrandDnaModal: React.FC<BrandDnaModalProps> = ({
                       </div>
 
                       {/* 5-Dimension KV Token Summary */}
-                      <div className="mt-3 space-y-1.5 rounded-xl bg-[#f5f4f0]/80 p-2.5 text-[11px] text-[#52525b]">
+                      <div className="mt-3 space-y-1.5 rounded-xl bg-[#f8f9fb]/80 p-2.5 text-[14px] text-[#52525b]">
                         <div>
                           <strong className="text-[#18181b]">视觉锤：</strong>
                           {dna.visualHammer.summaryZh}
@@ -235,8 +235,8 @@ export const BrandDnaModal: React.FC<BrandDnaModalProps> = ({
                     </div>
 
                     {/* 5 Brand Color Swatch Tokens */}
-                    <div className="mt-3 flex items-center justify-between border-t border-[#efede7] pt-2.5">
-                      <span className="text-[10.5px] font-medium text-[#8c8c96]">KV 色彩规范</span>
+                    <div className="mt-3 flex items-center justify-between border-t border-[#eef2f6] pt-2.5">
+                      <span className="text-[13.5px] font-medium text-[#64748b]">KV 色彩规范</span>
                       <div className="flex items-center gap-1.5">
                         {[
                           { hex: dna.palette.surfaceHex, label: '背景主调' },
@@ -261,11 +261,11 @@ export const BrandDnaModal: React.FC<BrandDnaModalProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-end border-t border-[#eceae4] bg-[#faf9f6] px-6 py-3.5">
+        <div className="flex items-center justify-end border-t border-[#e5e7eb] bg-[#f8f9fb] px-6 py-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="h-9 rounded-full bg-[#18181b] px-6 text-[12.5px] font-semibold text-white hover:bg-[#27272a]"
+            className="h-9 rounded-full bg-[#18181b] px-6 text-[14px] font-semibold text-white hover:bg-[#27272a]"
           >
             完成设定
           </button>

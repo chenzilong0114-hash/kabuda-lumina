@@ -806,6 +806,99 @@ export interface LuminaApiClient {
       height: number;
     }>;
   }>;
+  generateFlowImages(
+    req: FlowGenerateRequest,
+    options?: RequestOptions,
+  ): Promise<FlowGenerateResponse>;
+  listWorkspaceAssets(
+    params?: { source?: string; kind?: string; query?: string; limit?: number },
+    options?: RequestOptions,
+  ): Promise<{ ok: boolean; assetsDirectory: string; assets: WorkspaceAssetItem[] }>;
+  deleteWorkspaceAsset(
+    assetId: string,
+    options?: RequestOptions,
+  ): Promise<{ ok: boolean; assetId: string }>;
+  getMcpStatus(options?: RequestOptions): Promise<McpStatusView>;
+  regenerateMcpToken(
+    options?: RequestOptions,
+  ): Promise<{ ok: boolean; maskedToken: string; token: string; mcpUrl: string }>;
+}
+
+export interface WorkspaceAssetItem {
+  id: string;
+  title: string;
+  prompt: string;
+  model: string;
+  aspectRatio: string;
+  resolution: string;
+  transparent?: boolean;
+  source: 'flow_ui' | 'mcp' | 'suite' | 'detail' | 'upload';
+  callerLabel?: string;
+  kind: 'flow_single' | 'suite_page' | 'detail_page' | 'product_ref';
+  fileName: string;
+  localFilePath: string;
+  localUrl: string;
+  filePathUrl: string;
+  mimeType: string;
+  bytes: number;
+  width?: number;
+  height?: number;
+  costCny?: number;
+  latencySec?: number;
+  publicImageUrl?: string;
+  tags: string[];
+  createdAt: number;
+}
+
+export interface McpActivityItem {
+  id: string;
+  toolName: string;
+  callerLabel: string;
+  status: 'running' | 'ok' | 'error';
+  summary: string;
+  assetIds?: string[];
+  costCny?: number;
+  latencySec?: number;
+  timestamp: number;
+}
+
+export interface McpStatusView {
+  ok: boolean;
+  online: boolean;
+  stateless: boolean;
+  protocolVersion: string;
+  serverName: string;
+  version: string;
+  mcpUrl: string;
+  apiBaseUrl: string;
+  port: number;
+  maskedToken: string;
+  token: string;
+  assetsDirectory: string;
+  totalAssets: number;
+  stdioScriptPath: string;
+  recentActivity: McpActivityItem[];
+}
+
+export interface FlowGenerateRequest {
+  prompt: string;
+  model?: string;
+  aspectRatio?: '1:1' | '3:4' | '4:3' | '4:5' | '9:16' | '16:9';
+  resolution?: '1K' | '2K' | '4K';
+  count?: number;
+  transparent?: boolean;
+  lightingPreset?: StudioLightingPreset | 'none';
+  refImageDataUrls?: string[];
+  title?: string;
+  tags?: string[];
+}
+
+export interface FlowGenerateResponse {
+  ok: boolean;
+  model: string;
+  costCny: number;
+  latencySec: number;
+  assets: WorkspaceAssetItem[];
 }
 
 export type DetailStreamDonePayload = {
@@ -819,7 +912,7 @@ export type DetailStreamDonePayload = {
 
 export function createApiClient(basePath = ''): LuminaApiClient {
   async function requestJson<TResponse>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     endpoint: string,
     body?: unknown,
     options?: RequestOptions,
@@ -1165,6 +1258,45 @@ export function createApiClient(basePath = ''): LuminaApiClient {
         timeoutMs: 120_000,
         ...options,
       });
+    },
+    generateFlowImages(req, options) {
+      return requestJson<FlowGenerateResponse>('POST', '/api/flow/generate', req, {
+        timeoutMs: 240_000,
+        ...options,
+      });
+    },
+    listWorkspaceAssets(params, options) {
+      const sp = new URLSearchParams();
+      if (params?.source) sp.set('source', params.source);
+      if (params?.kind) sp.set('kind', params.kind);
+      if (params?.query) sp.set('query', params.query);
+      if (params?.limit) sp.set('limit', String(params.limit));
+      const qs = sp.toString();
+      return requestJson<{ ok: boolean; assetsDirectory: string; assets: WorkspaceAssetItem[] }>(
+        'GET',
+        `/api/workspace-assets${qs ? `?${qs}` : ''}`,
+        undefined,
+        options,
+      );
+    },
+    deleteWorkspaceAsset(assetId, options) {
+      return requestJson<{ ok: boolean; assetId: string }>(
+        'DELETE',
+        `/api/workspace-assets/${encodeURIComponent(assetId)}`,
+        undefined,
+        options,
+      );
+    },
+    getMcpStatus(options) {
+      return requestJson<McpStatusView>('GET', '/api/mcp/status', undefined, options);
+    },
+    regenerateMcpToken(options) {
+      return requestJson<{ ok: boolean; maskedToken: string; token: string; mcpUrl: string }>(
+        'POST',
+        '/api/mcp/regenerate-token',
+        {},
+        options,
+      );
     },
   };
 }

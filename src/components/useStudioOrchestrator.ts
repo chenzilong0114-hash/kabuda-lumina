@@ -480,6 +480,7 @@ export function useStudioOrchestrator(
 
   const spacePrevToolRef = useRef<ToolId | null>(null);
   const bootInitDoneRef = useRef(false);
+  const autoPromptedLoginRef = useRef(false);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
@@ -507,6 +508,11 @@ export function useStudioOrchestrator(
         ]);
         if (authRes?.session) {
           setAuthSession(authRes.session);
+          // First launch with no configured Kabuda AI key -> politely open Login/Key modal once
+          if (!authRes.session.loggedIn && !autoPromptedLoginRef.current) {
+            autoPromptedLoginRef.current = true;
+            setAccountModalOpen(true);
+          }
         }
 
         useStudioStore.getState().setKabudaBalance({

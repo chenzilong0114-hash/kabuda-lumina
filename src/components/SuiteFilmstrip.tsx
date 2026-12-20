@@ -33,7 +33,7 @@ export const SuiteFilmstrip: React.FC<SuiteFilmstripProps> = () => {
 
   return (
     <div
-      className="flex h-15 shrink-0 select-none items-center justify-between gap-3 border-t border-[#e6e4dd] bg-white px-4"
+      className="flex h-15 shrink-0 select-none items-center justify-between gap-3 border-t border-[#e5e7eb] bg-white px-4"
       aria-label="页面切换栏"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1">
@@ -49,8 +49,8 @@ export const SuiteFilmstrip: React.FC<SuiteFilmstripProps> = () => {
               onClick={() => switchSuitePage(idx)}
               className={`group relative flex h-11 shrink-0 cursor-pointer items-center gap-2 rounded-xl border px-2 transition-all ${
                 isActive
-                  ? 'border-[#18181b] bg-[#faf9f6] ring-1 ring-[#18181b]'
-                  : 'border-[#e5e2da] bg-white hover:border-[#b8b4a6]'
+                  ? 'border-[#18181b] bg-[#f8f9fb] ring-1 ring-[#18181b]'
+                  : 'border-[#e5e7eb] bg-white hover:border-[#b8b4a6]'
               }`}
             >
               <div className="w-7 shrink-0 overflow-hidden rounded border border-black/8">
@@ -59,10 +59,10 @@ export const SuiteFilmstrip: React.FC<SuiteFilmstripProps> = () => {
 
               <div className="flex flex-col pr-1">
                 <div className="flex items-center gap-1">
-                  <span className="font-mono text-[10px] font-bold text-[#8c8c96]">
+                  <span className="font-mono text-[13.5px] font-bold text-[#64748b]">
                     {idx + 1}
                   </span>
-                  <span className="text-[11.5px] font-semibold text-[#18181b]">
+                  <span className="text-[13px] font-semibold text-[#18181b]">
                     {shortName}
                   </span>
                 </div>
@@ -101,7 +101,7 @@ export const SuiteFilmstrip: React.FC<SuiteFilmstripProps> = () => {
         <button
           type="button"
           onClick={() => addBlankOrClonedSuitePage({ cloneCurrent: true })}
-          className="flex h-11 shrink-0 items-center gap-1 rounded-xl border border-dashed border-[#d4d0c5] bg-[#faf9f6] px-3 text-[11.5px] font-medium text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
+          className="flex h-11 shrink-0 items-center gap-1 rounded-xl border border-dashed border-[#d1d5db] bg-[#f8f9fb] px-3 text-[13px] font-medium text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
         >
           <Plus className="h-3.5 w-3.5" />
           <span>加一页</span>
@@ -111,7 +111,7 @@ export const SuiteFilmstrip: React.FC<SuiteFilmstripProps> = () => {
       <button
         type="button"
         onClick={() => setCanvaViewMode('suite_grid')}
-        className="flex h-8.5 shrink-0 items-center gap-1.5 rounded-full border border-[#e3e0d8] bg-[#faf9f6] px-3.5 text-[11.5px] font-semibold text-[#18181b] hover:border-[#18181b]"
+        className="flex h-8.5 shrink-0 items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3.5 text-[13px] font-semibold text-[#18181b] hover:border-[#18181b]"
       >
         <LayoutGrid className="h-3.5 w-3.5" />
         <span>返回总览 ({syncedPages.length})</span>

@@ -182,16 +182,16 @@ export const BuiltinBrowserMiniPreview: React.FC<BuiltinBrowserMiniPreviewProps>
   return (
     <div className="mb-2.5 overflow-hidden rounded-2xl border border-[#dcd8ce] bg-white shadow-[0_10px_30px_rgba(24,24,27,0.08)]">
       {/* Mini Browser Window Titlebar */}
-      <div className="flex items-center justify-between gap-2 border-b border-[#efede7] bg-[#faf9f6] px-2.5 py-1.5">
+      <div className="flex items-center justify-between gap-2 border-b border-[#eef2f6] bg-[#f8f9fb] px-2.5 py-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <div className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[#e5e2da]" />
-            <span className="h-2 w-2 rounded-full bg-[#e5e2da]" />
+            <span className="h-2 w-2 rounded-full bg-[#e5e7eb]" />
+            <span className="h-2 w-2 rounded-full bg-[#e5e7eb]" />
           </div>
           <span
-            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[13.5px] font-semibold ${
               liveState.busy
-                ? 'bg-[#18181b] text-[#e6c998]'
+                ? 'bg-[#18181b] text-[#60a5fa]'
                 : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-500/20'
             }`}
           >
@@ -202,7 +202,7 @@ export const BuiltinBrowserMiniPreview: React.FC<BuiltinBrowserMiniPreviewProps>
             />
             <span>{liveState.busy ? 'LIVE 工作中' : '内置浏览器'}</span>
           </span>
-          <span className="truncate font-mono text-[10.5px] text-[#71717a]">
+          <span className="truncate font-mono text-[13.5px] text-[#71717a]">
             {formatCompactHost(liveState.url)}
           </span>
         </div>
@@ -212,7 +212,7 @@ export const BuiltinBrowserMiniPreview: React.FC<BuiltinBrowserMiniPreviewProps>
             type="button"
             onClick={onExpandInteractive}
             title="展开完整内置浏览器（支持直接点击、滚动、扫码登录与一键拆 DNA）"
-            className="flex h-6 items-center gap-1 rounded-full border border-[#e3e0d8] bg-white px-2 text-[10.5px] font-medium text-[#18181b] transition-colors hover:border-[#18181b]"
+            className="flex h-6 items-center gap-1 rounded-full border border-[#e5e7eb] bg-white px-2 text-[13.5px] font-medium text-[#18181b] transition-colors hover:border-[#18181b]"
           >
             <Maximize2 className="h-2.5 w-2.5" />
             <span>展开交互</span>
@@ -222,7 +222,7 @@ export const BuiltinBrowserMiniPreview: React.FC<BuiltinBrowserMiniPreviewProps>
               type="button"
               onClick={onClose}
               aria-label="收起预览"
-              className="flex h-6 w-6 items-center justify-center rounded-full text-[#71717a] hover:bg-[#efede7] hover:text-[#18181b]"
+              className="flex h-6 w-6 items-center justify-center rounded-full text-[#71717a] hover:bg-[#eef2f6] hover:text-[#18181b]"
             >
               <X className="h-3 w-3" />
             </button>
@@ -244,8 +244,8 @@ export const BuiltinBrowserMiniPreview: React.FC<BuiltinBrowserMiniPreviewProps>
           />
         ) : (
           <div className="atelier-developing-surface flex h-full w-full flex-col items-center justify-center text-[#71717a]">
-            <Globe className="h-5 w-5 animate-pulse text-[#9a7748]" />
-            <span className="mt-1.5 text-[11px]">正在渲染实时网页画面...</span>
+            <Globe className="h-5 w-5 animate-pulse text-[#2563eb]" />
+            <span className="mt-1.5 text-[14px]">正在渲染实时网页画面...</span>
           </div>
         )}
 
@@ -262,10 +262,10 @@ export const BuiltinBrowserMiniPreview: React.FC<BuiltinBrowserMiniPreviewProps>
             className="pointer-events-none absolute z-20 -translate-x-1 -translate-y-1 transition-all duration-300 ease-out"
           >
             <div className="relative flex items-center">
-              <span className="absolute -left-1.5 -top-1.5 h-5 w-5 animate-ping rounded-full bg-[#9a7748]/40" />
+              <span className="absolute -left-1.5 -top-1.5 h-5 w-5 animate-ping rounded-full bg-[#2563eb]/40" />
               <MousePointer2 className="h-4 w-4 fill-[#18181b] text-white drop-shadow-md" />
               {liveState.cursor.label && (
-                <span className="ml-1 whitespace-nowrap rounded-full bg-[#18181b]/90 px-2 py-0.5 text-[9.5px] font-medium text-[#e6c998] shadow-sm">
+                <span className="ml-1 whitespace-nowrap rounded-full bg-[#18181b]/90 px-2 py-0.5 text-[13px] font-medium text-[#60a5fa] shadow-sm">
                   {liveState.cursor.label}
                 </span>
               )}
@@ -274,25 +274,25 @@ export const BuiltinBrowserMiniPreview: React.FC<BuiltinBrowserMiniPreviewProps>
         )}
 
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-all group-hover:bg-black/15 group-hover:opacity-100">
-          <span className="rounded-full bg-white/95 px-3 py-1 text-[11px] font-semibold text-[#18181b] shadow-md">
+          <span className="rounded-full bg-white/95 px-3 py-1 text-[14px] font-semibold text-[#18181b] shadow-md">
             点击展开内置浏览器自由操作
           </span>
         </div>
       </div>
 
       {/* Bottom Live Action Status Bar */}
-      <div className="flex items-center justify-between gap-2 border-t border-[#efede7] bg-[#faf9f6] px-2.5 py-1.5">
+      <div className="flex items-center justify-between gap-2 border-t border-[#eef2f6] bg-[#f8f9fb] px-2.5 py-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           {liveState.busy ? (
-            <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#9a7748]" />
+            <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#2563eb]" />
           ) : (
             <Globe className="h-3 w-3 shrink-0 text-emerald-600" />
           )}
-          <span className="truncate text-[11px] font-medium text-[#3f3f46]">
+          <span className="truncate text-[14px] font-medium text-[#3f3f46]">
             {liveState.statusText}
           </span>
         </div>
-        <span className="shrink-0 text-[9.5px] text-[#9c9ca6]">Win/Mac 内置核</span>
+        <span className="shrink-0 text-[13px] text-[#9c9ca6]">Win/Mac 内置核</span>
       </div>
     </div>
   );
@@ -377,19 +377,19 @@ export const BuiltinBrowserModal: React.FC<BuiltinBrowserModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
-      <div className="flex h-[88vh] w-full max-w-[1180px] flex-col overflow-hidden rounded-3xl border border-[#e3e0d8] bg-white shadow-[0_28px_90px_rgba(0,0,0,0.22)]">
+      <div className="flex h-[88vh] w-full max-w-[1180px] flex-col overflow-hidden rounded-3xl border border-[#e5e7eb] bg-white shadow-[0_28px_90px_rgba(0,0,0,0.22)]">
         {/* Top Browser Chrome Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#eceae4] bg-[#faf9f6] px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5e7eb] bg-[#f8f9fb] px-4 py-2.5">
           <div className="flex items-center gap-2">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#18181b] text-white">
-              <Globe className="h-3.5 w-3.5 text-[#e6c998]" />
+              <Globe className="h-3.5 w-3.5 text-[#60a5fa]" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[13px] font-semibold text-[#18181b]">
                   Lumina 内置跨平台浏览器
                 </span>
-                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-500/20">
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[13.5px] font-semibold text-emerald-700 ring-1 ring-emerald-500/20">
                   Windows / macOS 免配置通用 · 登录态自动持久化
                 </span>
               </div>
@@ -407,9 +407,9 @@ export const BuiltinBrowserModal: React.FC<BuiltinBrowserModalProps> = ({
                     onClose();
                   }
                 }}
-                className="flex h-8 items-center gap-1.5 rounded-full border border-[#e3e0d8] bg-white px-3 text-[11.5px] font-medium text-[#18181b] hover:border-[#18181b]"
+                className="flex h-8 items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-white px-3 text-[13px] font-medium text-[#18181b] hover:border-[#18181b]"
               >
-                <Pin className="h-3.5 w-3.5 text-[#9a7748]" />
+                <Pin className="h-3.5 w-3.5 text-[#2563eb]" />
                 <span>截取当前画面设为垫图</span>
               </button>
             )}
@@ -420,16 +420,16 @@ export const BuiltinBrowserModal: React.FC<BuiltinBrowserModalProps> = ({
                 onClose();
                 onExtractCurrentPageBrandDna();
               }}
-              className="flex h-8 items-center gap-1.5 rounded-full bg-[#18181b] px-3.5 text-[11.5px] font-semibold text-white shadow-xs hover:bg-[#27272a]"
+              className="flex h-8 items-center gap-1.5 rounded-full bg-[#18181b] px-3.5 text-[13px] font-semibold text-white shadow-xs hover:bg-[#27272a]"
             >
-              <Dna className="h-3.5 w-3.5 text-[#e6c998]" />
+              <Dna className="h-3.5 w-3.5 text-[#60a5fa]" />
               <span>拆解当前画面生成品牌 DNA</span>
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-[#71717a] hover:bg-[#efede7] hover:text-[#18181b]"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-[#71717a] hover:bg-[#eef2f6] hover:text-[#18181b]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -437,12 +437,12 @@ export const BuiltinBrowserModal: React.FC<BuiltinBrowserModalProps> = ({
         </div>
 
         {/* Address Bar & Quick Site Bookmarks */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-[#eceae4] bg-white px-4 py-2">
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#e5e7eb] bg-white px-4 py-2">
           <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => void onInteract({ type: 'back' })}
-              className="flex h-7.5 w-7.5 items-center justify-center rounded-full border border-[#e5e2da] text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
+              className="flex h-7.5 w-7.5 items-center justify-center rounded-full border border-[#e5e7eb] text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
               title="后退"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -450,7 +450,7 @@ export const BuiltinBrowserModal: React.FC<BuiltinBrowserModalProps> = ({
             <button
               type="button"
               onClick={() => void onInteract({ type: 'forward' })}
-              className="flex h-7.5 w-7.5 items-center justify-center rounded-full border border-[#e5e2da] text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
+              className="flex h-7.5 w-7.5 items-center justify-center rounded-full border border-[#e5e7eb] text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
               title="前进"
             >
               <ArrowRight className="h-3.5 w-3.5" />
@@ -458,7 +458,7 @@ export const BuiltinBrowserModal: React.FC<BuiltinBrowserModalProps> = ({
             <button
               type="button"
               onClick={() => void onInteract({ type: 'reload' })}
-              className="flex h-7.5 w-7.5 items-center justify-center rounded-full border border-[#e5e2da] text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
+              className="flex h-7.5 w-7.5 items-center justify-center rounded-full border border-[#e5e7eb] text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
               title="刷新"
             >
               <RotateCw className={`h-3.5 w-3.5 ${liveState.busy ? 'animate-spin' : ''}`} />
@@ -470,7 +470,7 @@ export const BuiltinBrowserModal: React.FC<BuiltinBrowserModalProps> = ({
               e.preventDefault();
               void onNavigate(addressInput);
             }}
-            className="flex min-w-[260px] flex-1 items-center gap-2 rounded-full border border-[#dcd8ce] bg-[#faf9f6] px-3.5 py-1 focus-within:border-[#18181b] focus-within:bg-white"
+            className="flex min-w-[260px] flex-1 items-center gap-2 rounded-full border border-[#dcd8ce] bg-[#f8f9fb] px-3.5 py-1 focus-within:border-[#18181b] focus-within:bg-white"
           >
             <Search className="h-3.5 w-3.5 shrink-0 text-[#71717a]" />
             <input
@@ -478,11 +478,11 @@ export const BuiltinBrowserModal: React.FC<BuiltinBrowserModalProps> = ({
               value={addressInput}
               onChange={(e) => setAddressInput(e.target.value)}
               placeholder="输入淘宝/天猫/小红书/品牌官网链接，或输入搜索词回车访问..."
-              className="h-6 w-full bg-transparent text-[12px] text-[#18181b] outline-none"
+              className="h-6 w-full bg-transparent text-[13.5px] text-[#18181b] outline-none"
             />
             <button
               type="submit"
-              className="shrink-0 rounded-full bg-[#18181b] px-2.5 py-0.5 text-[11px] font-medium text-white hover:bg-[#27272a]"
+              className="shrink-0 rounded-full bg-[#18181b] px-2.5 py-0.5 text-[14px] font-medium text-white hover:bg-[#27272a]"
             >
               前往
             </button>
@@ -497,7 +497,7 @@ export const BuiltinBrowserModal: React.FC<BuiltinBrowserModalProps> = ({
                   setAddressInput(s.url);
                   void onNavigate(s.url);
                 }}
-                className="rounded-full border border-[#e5e2da] bg-[#faf9f6] px-2.5 py-1 text-[11px] font-medium text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
+                className="rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2.5 py-1 text-[14px] font-medium text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
               >
                 {s.label}
               </button>
@@ -522,8 +522,8 @@ export const BuiltinBrowserModal: React.FC<BuiltinBrowserModalProps> = ({
               />
             ) : (
               <div className="flex h-[520px] w-[832px] flex-col items-center justify-center text-[#71717a]">
-                <Loader2 className="h-6 w-6 animate-spin text-[#9a7748]" />
-                <span className="mt-2 text-[12.5px]">正在启动内置浏览器并加载页面...</span>
+                <Loader2 className="h-6 w-6 animate-spin text-[#2563eb]" />
+                <span className="mt-2 text-[14px]">正在启动内置浏览器并加载页面...</span>
               </div>
             )}
 
@@ -533,14 +533,14 @@ export const BuiltinBrowserModal: React.FC<BuiltinBrowserModalProps> = ({
                   left: `${Math.round(clickRipple.nx * 100)}%`,
                   top: `${Math.round(clickRipple.ny * 100)}%`,
                 }}
-                className="pointer-events-none absolute h-7 w-7 -translate-x-1/2 -translate-y-1/2 animate-ping rounded-full border-2 border-[#9a7748] bg-[#9a7748]/25"
+                className="pointer-events-none absolute h-7 w-7 -translate-x-1/2 -translate-y-1/2 animate-ping rounded-full border-2 border-[#2563eb] bg-[#2563eb]/25"
               />
             )}
           </div>
         </div>
 
         {/* Footer Text Input Helper (For typing into search inputs inside remote pages) & Status */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#eceae4] bg-[#faf9f6] px-4 py-2 text-[11.5px] text-[#52525b]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e5e7eb] bg-[#f8f9fb] px-4 py-2 text-[13px] text-[#52525b]">
           <div className="flex items-center gap-2">
             <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
             <span className="truncate">{liveState.statusText}</span>
@@ -562,11 +562,11 @@ export const BuiltinBrowserModal: React.FC<BuiltinBrowserModalProps> = ({
               value={typeInput}
               onChange={(e) => setTypeInput(e.target.value)}
               placeholder="点击网页输入框后，可在此输入文字回车发送..."
-              className="h-7 w-64 rounded-full border border-[#dcd8ce] bg-white px-3 text-[11px] text-[#18181b] outline-none focus:border-[#18181b]"
+              className="h-7 w-64 rounded-full border border-[#dcd8ce] bg-white px-3 text-[14px] text-[#18181b] outline-none focus:border-[#18181b]"
             />
             <button
               type="submit"
-              className="h-7 rounded-full border border-[#e3e0d8] bg-white px-2.5 text-[11px] font-medium text-[#18181b] hover:border-[#18181b]"
+              className="h-7 rounded-full border border-[#e5e7eb] bg-white px-2.5 text-[14px] font-medium text-[#18181b] hover:border-[#18181b]"
             >
               发送输入
             </button>

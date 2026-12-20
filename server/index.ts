@@ -68,26 +68,35 @@ import {
 import {
   clearLocalKabudaConfig,
   DEFAULT_KABUDA_ORIGIN,
+  ensurePersistentMcpToken,
   loadLocalKabudaConfig,
   loginWithKabudaAccount,
   maskApiKey,
+  maskMcpToken,
   normalizeGatewayOrigin,
   redeemKabudaCard,
+  regenerateMcpToken,
   registerKabudaAccount,
   saveLocalKabudaConfig,
   verifyKabudaApiKey,
+  writeMcpRuntimeFile,
   type KabudaAuthSessionView,
   type PersistedKabudaConfig,
 } from './kabudaAuth';
 import { KabudaClient, KabudaUpstreamError } from './kabudaClient';
+import { createLuminaMcpRouter } from './mcpServer';
+import { workspaceAssetStore } from './workspaceAssetStore';
 
 const SERVICE_NAME = 'kabuda-lumina-bff';
-const SERVICE_VERSION = '1.0.0';
+const SERVICE_VERSION = '1.1.0';
 const PORT = Number(process.env.PORT ?? 8787) || 8787;
 
 const bootLocal = loadLocalKabudaConfig();
 let activeAuthConfig: PersistedKabudaConfig | null = bootLocal.config;
 let activeAuthSource = bootLocal.source;
+let activeMcpToken: string = ensurePersistentMcpToken();
+let activeServerPort = PORT;
+let activeServerBaseUrl = `http://127.0.0.1:${PORT}`;
 
 const kabudaClient = new KabudaClient(
   activeAuthConfig
@@ -104,6 +113,21 @@ app.disable('x-powered-by');
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+// Stateless Self-Healing Streamable HTTP MCP Endpoint (Feishu / OpenClaw / DSH / Codex / Antigravity)
+app.use(
+  '/mcp',
+  createLuminaMcpRouter({
+    kabudaClient,
+    getToken: () => activeMcpToken,
+    getServerInfo: () => ({
+      mcpUrl: `${activeServerBaseUrl}/mcp`,
+      apiBaseUrl: activeServerBaseUrl,
+      port: activeServerPort,
+      userName: activeAuthConfig?.userName || 'Kabuda AI',
+    }),
+  }),
+);
 
 function sendBadRequest(res: Response, message: string, details?: unknown): void {
   res.status(400).json({
@@ -178,11 +202,19 @@ app.get('/api/auth/session', async (_req: Request, res: Response) => {
   }
   try {
     const bal = await kabudaClient.getBalance();
+    if (
+      activeAuthConfig.mode !== 'account' &&
+      bal.userLabel &&
+      bal.userLabel !== '未登录 Kabuda AI' &&
+      bal.userLabel !== '网关暂不可达（已切演示回退）'
+    ) {
+      activeAuthConfig = { ...activeAuthConfig, userName: bal.userLabel };
+    }
     res.json({
       ok: true,
       session: buildSessionView(
-        bal.balance ?? null,
-        bal.quotaUsed !== undefined ? Number((bal.quotaUsed / 500_000).toFixed(2)) : null,
+        bal.mode === 'live' ? (bal.balance ?? null) : null,
+        bal.mode === 'live' ? (bal.quotaUsed ?? null) : null,
       ),
     });
   } catch {
@@ -323,7 +355,7 @@ app.post('/api/auth/redeem', async (req: Request, res: Response) => {
     res.json({
       ok: true,
       addedCny: out.addedCny,
-      session: buildSessionView(bal?.balance ?? null, null),
+      session: buildSessionView(bal?.balance ?? null, bal?.quotaUsed ?? null),
     });
   } catch (err) {
     res.status(400).json({
@@ -1097,6 +1129,155 @@ app.post('/api/agent/chat', async (req: Request, res: Response) => {
 });
 
 /* ============================================================================
+ * Flow Waterfall Single/Batch Studio + Persistent Disk Workspace Assets + MCP Status
+ * ============================================================================ */
+
+app.post('/api/flow/generate', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as {
+    prompt?: string;
+    model?: string;
+    aspectRatio?: string;
+    resolution?: '1K' | '2K' | '4K';
+    count?: number;
+    transparent?: boolean;
+    lightingPreset?: StudioLightingPreset | 'none';
+    refImageDataUrls?: string[];
+    title?: string;
+    tags?: string[];
+  };
+  if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
+    sendBadRequest(res, '请输入画面描述提示词');
+    return;
+  }
+  const result = await kabudaClient.generateFlowImages({
+    prompt: body.prompt,
+    model: body.model,
+    aspectRatio: body.aspectRatio,
+    resolution: body.resolution,
+    count: body.count,
+    transparent: body.transparent,
+    lightingPreset: body.lightingPreset,
+    refImageDataUrls: Array.isArray(body.refImageDataUrls)
+      ? body.refImageDataUrls.map((item) => workspaceAssetStore.resolveImageInput(item)).filter(Boolean)
+      : undefined,
+  });
+
+  const baseTitle =
+    typeof body.title === 'string' && body.title.trim()
+      ? body.title.trim()
+      : body.prompt.trim().slice(0, 28);
+
+  const savedAssets = result.images.map((img, idx) =>
+    workspaceAssetStore.saveImageAsset({
+      imageDataUrl: img.imageUrl,
+      title: result.images.length > 1 ? `${baseTitle} #${idx + 1}` : baseTitle,
+      prompt: body.prompt!.trim(),
+      model: result.model,
+      aspectRatio: body.aspectRatio || '3:4',
+      resolution: body.resolution || '2K',
+      transparent: Boolean(body.transparent),
+      source: 'flow_ui',
+      callerLabel: '灵感瀑布流',
+      kind: 'flow_single',
+      costCny: Number((result.costCny / Math.max(1, result.images.length)).toFixed(4)),
+      latencySec: result.latencySec,
+      tags: Array.isArray(body.tags) ? body.tags : ['单图灵感'],
+    }),
+  );
+
+  res.json({
+    ok: true,
+    model: result.model,
+    costCny: result.costCny,
+    latencySec: result.latencySec,
+    assets: savedAssets,
+  });
+});
+
+app.get('/api/workspace-assets', (req: Request, res: Response) => {
+  const limit = req.query.limit ? Number(req.query.limit) : 120;
+  const source = typeof req.query.source === 'string' && req.query.source ? req.query.source : undefined;
+  const kind = typeof req.query.kind === 'string' && req.query.kind ? req.query.kind : undefined;
+  const query = typeof req.query.query === 'string' ? req.query.query : undefined;
+  const assets = workspaceAssetStore.listAssets({
+    source: source as never,
+    kind: kind as never,
+    query,
+    limit: Number.isFinite(limit) ? limit : 120,
+  });
+  res.json({
+    ok: true,
+    assetsDirectory: workspaceAssetStore.getAssetsDirectory(),
+    assets,
+  });
+});
+
+app.get('/api/workspace-assets/:id/file', async (req: Request, res: Response) => {
+  const id = String(req.params.id ?? '').trim();
+  const asset = workspaceAssetStore.getAsset(id);
+  if (!asset) {
+    res.status(404).json({ ok: false, error: 'Asset not found' });
+    return;
+  }
+  try {
+    const buf = await fs.readFile(asset.localFilePath);
+    res.setHeader('Content-Type', asset.mimeType || 'image/png');
+    res.setHeader('Content-Length', String(buf.byteLength));
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(buf);
+  } catch {
+    res.status(404).json({ ok: false, error: 'Asset file missing on disk' });
+  }
+});
+
+app.delete('/api/workspace-assets/:id', (req: Request, res: Response) => {
+  const id = String(req.params.id ?? '').trim();
+  const ok = workspaceAssetStore.deleteAsset(id);
+  res.json({ ok, assetId: id });
+});
+
+app.get('/api/mcp/status', (_req: Request, res: Response) => {
+  const stdioScriptPath = path.resolve(process.cwd(), 'scripts', 'mcp-stdio.mjs');
+  const assets = workspaceAssetStore.listAssets({ limit: 300 });
+  res.json({
+    ok: true,
+    online: true,
+    stateless: true,
+    protocolVersion: '2025-03-26',
+    serverName: 'kabuda-lumina',
+    version: SERVICE_VERSION,
+    mcpUrl: `${activeServerBaseUrl}/mcp`,
+    apiBaseUrl: activeServerBaseUrl,
+    port: activeServerPort,
+    maskedToken: maskMcpToken(activeMcpToken),
+    token: activeMcpToken,
+    assetsDirectory: workspaceAssetStore.getAssetsDirectory(),
+    totalAssets: assets.length,
+    stdioScriptPath,
+    recentActivity: workspaceAssetStore.listMcpActivity(30),
+  });
+});
+
+app.post('/api/mcp/regenerate-token', (_req: Request, res: Response) => {
+  activeMcpToken = regenerateMcpToken(activeServerPort);
+  writeMcpRuntimeFile({
+    port: activeServerPort,
+    host: '127.0.0.1',
+    token: activeMcpToken,
+  });
+  res.json({
+    ok: true,
+    maskedToken: maskMcpToken(activeMcpToken),
+    token: activeMcpToken,
+    mcpUrl: `${activeServerBaseUrl}/mcp`,
+  });
+});
+
+app.get('/api/mcp/events', (_req: Request, res: Response) => {
+  workspaceAssetStore.subscribeSse(res);
+});
+
+/* ============================================================================
  * 404 & Global Error Handling Middleware
  * ============================================================================ */
 
@@ -1147,7 +1328,7 @@ function mountStaticFrontendIfPresent(staticDir?: string): void {
     const idxFile = path.join(dir, 'index.html');
     if (existsSync(idxFile)) {
       app.use(express.static(dir, { maxAge: '1h' }));
-      app.get(/^(?!\/api(?:\/|$)).*/, (_req: Request, res: Response) => {
+      app.get(/^(?!\/(?:api|mcp)(?:\/|$)).*/, (_req: Request, res: Response) => {
         res.sendFile(idxFile);
       });
       return;
@@ -1159,10 +1340,27 @@ function mountStaticFrontendIfPresent(staticDir?: string): void {
  * Server Bootstrap & Graceful Shutdown
  * ============================================================================ */
 
-export function startLuminaServer(options?: {
+function listenOnce(
+  port: number,
+  host: string,
+): Promise<{ server: http.Server; port: number; url: string }> {
+  return new Promise((resolve, reject) => {
+    const srv = app.listen(port, host, () => {
+      const addr = srv.address();
+      const boundPort = typeof addr === 'object' && addr ? addr.port : port;
+      const publicHost = host === '0.0.0.0' ? '127.0.0.1' : host;
+      const url = `http://${publicHost}:${boundPort}`;
+      resolve({ server: srv, port: boundPort, url });
+    });
+    srv.on('error', reject);
+  });
+}
+
+export async function startLuminaServer(options?: {
   port?: number;
   host?: string;
   staticDir?: string;
+  fallbackToEphemeral?: boolean;
 }): Promise<{ server: http.Server; port: number; url: string }> {
   const serveStatic =
     Boolean(options?.staticDir) ||
@@ -1174,20 +1372,33 @@ export function startLuminaServer(options?: {
   const targetPort = options?.port ?? PORT;
   const targetHost = options?.host ?? '127.0.0.1';
 
-  return new Promise((resolve, reject) => {
-    const srv = app.listen(targetPort, targetHost, () => {
-      const addr = srv.address();
-      const boundPort = typeof addr === 'object' && addr ? addr.port : targetPort;
-      const status = kabudaClient.getStatus();
-      const modeLabel = status.configured ? 'LIVE (Kabuda Gateway)' : 'UNBOUND (Waiting for Login)';
-      const url = `http://${targetHost}:${boundPort}`;
-      console.log(
-        `[kabuda-lumina-bff] Listening on ${url} | mode=${modeLabel} | gateway=${status.baseUrl} | config=${activeAuthSource}`,
-      );
-      resolve({ server: srv, port: boundPort, url });
-    });
-    srv.on('error', reject);
+  let started: { server: http.Server; port: number; url: string };
+  try {
+    started = await listenOnce(targetPort, targetHost);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (options?.fallbackToEphemeral && targetPort !== 0 && code === 'EADDRINUSE') {
+      started = await listenOnce(0, targetHost);
+    } else {
+      throw err;
+    }
+  }
+
+  activeServerPort = started.port;
+  activeServerBaseUrl = started.url;
+  workspaceAssetStore.setActiveApiBaseUrl(started.url);
+  writeMcpRuntimeFile({
+    port: started.port,
+    host: targetHost,
+    token: activeMcpToken,
   });
+
+  const status = kabudaClient.getStatus();
+  const modeLabel = status.configured ? 'LIVE (Kabuda Gateway)' : 'UNBOUND (Waiting for Login)';
+  console.log(
+    `[kabuda-lumina-bff] Listening on ${started.url} | mcp=${started.url}/mcp | mode=${modeLabel} | gateway=${status.baseUrl} | config=${activeAuthSource}`,
+  );
+  return started;
 }
 
 if (process.env.LUMINA_NO_AUTO_LISTEN !== '1') {

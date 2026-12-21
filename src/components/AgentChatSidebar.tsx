@@ -172,6 +172,8 @@ function downloadDataUrl(url: string, filename: string) {
 
 const FALLBACK_AGENT_MODELS = [
   { id: 'gem-4-neon', label: 'Gem 4 Neon (VIP)', desc: '识品 / KV拆解 / 一致性首选', tag: 'DE-vip' },
+  { id: 'deepseek-v4.1-flash-1214', label: 'DeepSeek V4.1 (1214)', desc: '1214新版多模态 · 并发调工具极快', tag: '1214·5折' },
+  { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', desc: '深度推理 · 复杂策划与英文文案', tag: '5折' },
   { id: 'gem-4-hydrogen', label: 'Gem 4 Hydrogen', desc: '高速多模态看图质检', tag: '极速' },
   { id: 'gem-3.8-flash', label: 'Gem 3.8 Flash', desc: '零思考超低价初筛', tag: '省钱' },
   { id: 'claude-sonnet-5', label: 'Claude Sonnet 5', desc: '自然语言规划与改图', tag: '对话' },
@@ -186,6 +188,9 @@ const FALLBACK_IMAGE_MODELS = [
 ];
 
 function shortModelName(modelId: string): string {
+  if (modelId === 'deepseek-v4.1-flash-1214') return 'DS-1214';
+  if (modelId === 'deepseek-v4.1-flash') return 'DS-4.1';
+  if (modelId === 'deepseek-v4-pro') return 'DS-V4 Pro';
   if (modelId === 'gpt-image-2.6-sunburst-特价') return 'gpt-2.6-特价';
   if (modelId === 'gpt-image-2.6-flare-特价') return 'flare-2.6';
   if (modelId === 'doubao-seedream-5-5-261028') return 'seedream-5.5';

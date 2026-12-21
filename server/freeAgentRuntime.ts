@@ -2332,10 +2332,11 @@ export async function runFreeAgentStream(params: {
       break;
     }
 
-    // Record assistant tool-call turn in conversation
+    // Record assistant tool-call turn in conversation (preserve reasoning_content for DeepSeek V4.1/V4!)
     messages.push({
       role: 'assistant',
       content: llmRes.text.trim() || null,
+      ...(llmRes.reasoningContent ? { reasoning_content: llmRes.reasoningContent } : {}),
       tool_calls: llmRes.toolCalls,
     });
 

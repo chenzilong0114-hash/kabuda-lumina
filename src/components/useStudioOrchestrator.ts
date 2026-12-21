@@ -2937,29 +2937,29 @@ export function useStudioOrchestrator(
               }
             }),
           );
-          const normalizedRefs = await Promise.all(
-            rawUrls.map(async (u) => {
-              const sq = await normalizeUploadedImageToSquareDataUrl(u);
-              return persistImageToLocalDiskCache(sq);
-            }),
+          // Keep 100% full-resolution uncompressed originals (`rawUrls`, already persisted on local disk)
+          // for AI image generation so zero leather grain / zipper / jewelry micro-details are ever lost!
+          // Only square-normalize the first photo for the local 2D preview canvas (`cutoutDataUrl`).
+          const primarySquareUrl = await persistImageToLocalDiskCache(
+            await normalizeUploadedImageToSquareDataUrl(rawUrls[0]!),
           );
-          referenceImageUrls = normalizedRefs;
-          rawSquareUrl = normalizedRefs[0]!;
-          cutoutDataUrl = rawSquareUrl;
+          referenceImageUrls = rawUrls;
+          rawSquareUrl = rawUrls[0]!;
+          cutoutDataUrl = primarySquareUrl;
 
           useStudioStore.getState().updateChatMessage(uploadMsgId, {
-            attachmentThumbs: normalizedRefs.slice(0, 4),
+            attachmentThumbs: rawUrls.slice(0, 4),
           });
 
-          // Immediately anchor uploaded product photos into productBrief BEFORE async VLM analysis
-          // so if the user sends a chat prompt mid-analysis (aborting analyzeSignal), the 6 photos
+          // Immediately anchor uploaded full-res product photos into productBrief BEFORE async VLM analysis
+          // so if the user sends a chat prompt mid-analysis (aborting analyzeSignal), the photos
           // are NEVER lost or forgotten by the Free Agent!
           const curBeforeAnalyze = useStudioStore.getState().productBrief;
           if (curBeforeAnalyze) {
             useStudioStore.getState().patchProductBrief({
               sourceImageUrl: rawSquareUrl,
               productCutoutUrl: cutoutDataUrl,
-              referenceImageUrls: normalizedRefs,
+              referenceImageUrls: rawUrls,
             });
           } else {
             useStudioStore.getState().setProductBrief({
@@ -2967,13 +2967,13 @@ export function useStudioOrchestrator(
               productName: '待识别商品',
               sourceImageUrl: rawSquareUrl,
               productCutoutUrl: cutoutDataUrl,
-              referenceImageUrls: normalizedRefs,
+              referenceImageUrls: rawUrls,
               brandDna: activeBrandDnaRef.current ?? undefined,
             });
           }
 
           void archiveMediaAssetsToVault(
-            normalizedRefs.map((url, idx) => ({
+            rawUrls.map((url, idx) => ({
               kind: 'uploaded_product' as const,
               title: `${limitedFiles[idx]?.name.replace(/\.[^.]+$/, '') || '商品实拍'} #${idx + 1}`,
               imageUrl: url,

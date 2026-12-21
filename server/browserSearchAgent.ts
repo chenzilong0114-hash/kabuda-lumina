@@ -798,7 +798,8 @@ export async function runBrowserAndSearchTask(
           messages: browserMessages,
         });
       } catch (primaryErr) {
-        const fbModel = vlmModel === 'gem-3.8-flash' ? 'gpt-5.4' : 'gem-3.8-flash';
+        const fbModel =
+          vlmModel === 'deepseek-v4.1-flash-1214' ? 'gem-3.8-flash' : 'deepseek-v4.1-flash-1214';
         console.warn(
           `[browserSearchAgent] ${vlmModel} failed (${primaryErr instanceof Error ? primaryErr.message : primaryErr}), falling back to ${fbModel}`,
         );

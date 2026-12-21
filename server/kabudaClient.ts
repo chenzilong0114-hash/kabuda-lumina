@@ -152,11 +152,17 @@ export interface OpenAIToolCallItem {
 export type OpenAIToolChatMessage =
   | { role: 'system'; content: string }
   | { role: 'user'; content: string | ChatContentPart[] }
-  | { role: 'assistant'; content: string | null; tool_calls?: OpenAIToolCallItem[] }
+  | {
+      role: 'assistant';
+      content: string | null;
+      reasoning_content?: string;
+      tool_calls?: OpenAIToolCallItem[];
+    }
   | { role: 'tool'; tool_call_id: string; name?: string; content: string };
 
 export interface ChatCompletionWithToolsResult {
   text: string;
+  reasoningContent?: string;
   toolCalls: OpenAIToolCallItem[];
   finishReason: string;
   model: string;
@@ -1422,39 +1428,66 @@ export class KabudaClient {
     timeoutMs?: number;
   }): Promise<ChatCompletionResult> {
     const t0 = performance.now();
-    const res = await this.requestJson<{
-      choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>;
-    }>(
-      `${this.baseUrl}/chat/completions`,
-      'POST',
-      {
-        model: params.model,
-        messages: params.messages,
-        max_tokens: params.maxTokens ?? 2048,
-        ...(params.temperature !== undefined ? { temperature: params.temperature } : {}),
-        stream: false,
-      },
-      params.timeoutMs ?? 90_000,
-    );
+    // DeepSeek V4.1/V4 reasoning models emit reasoning_content before final content; ensure
+    // generous max_tokens so reasoning never truncates final JSON/HTML/text output!
+    const isDeepSeek = /deepseek/i.test(params.model);
+    const effectiveMaxTokens = isDeepSeek
+      ? Math.max(params.maxTokens ?? 2048, 4096)
+      : (params.maxTokens ?? 2048);
 
-    const rawContent = res.choices?.[0]?.message?.content;
-    const text =
-      typeof rawContent === 'string'
-        ? rawContent
-        : Array.isArray(rawContent)
+    const invoke = async (): Promise<ChatCompletionResult> => {
+      const res = await this.requestJson<{
+        choices?: Array<{
+          message?: {
+            content?: string | Array<{ type?: string; text?: string }> | null;
+            reasoning_content?: string | null;
+          };
+        }>;
+      }>(
+        `${this.baseUrl}/chat/completions`,
+        'POST',
+        {
+          model: params.model,
+          messages: params.messages,
+          max_tokens: effectiveMaxTokens,
+          ...(params.temperature !== undefined ? { temperature: params.temperature } : {}),
+          stream: false,
+        },
+        params.timeoutMs ?? 90_000,
+      );
+
+      const rawContent = res.choices?.[0]?.message?.content;
+      const text =
+        typeof rawContent === 'string'
           ? rawContent
-              .filter((p) => p.type === 'text' && typeof p.text === 'string')
-              .map((p) => p.text)
-              .join('\n')
-          : '';
+          : Array.isArray(rawContent)
+            ? rawContent
+                .filter((p) => p.type === 'text' && typeof p.text === 'string')
+                .map((p) => p.text)
+                .join('\n')
+            : '';
 
-    const latencySec = Number(((performance.now() - t0) / 1000).toFixed(2));
-    return {
-      text,
-      model: params.model,
-      latencySec,
-      costCny: estimateModelCostCny(params.model, 1),
+      const latencySec = Number(((performance.now() - t0) / 1000).toFixed(2));
+      return {
+        text,
+        model: params.model,
+        latencySec,
+        costCny: estimateModelCostCny(params.model, 1),
+      };
     };
+
+    try {
+      return await invoke();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient =
+        /connection reset|errno 104|connection refused|econnrefused|econnreset|broken pipe|socket|渠道暂时不可用|502|503|504|bad gateway/i.test(
+          msg,
+        );
+      if (!isTransient) throw err;
+      await new Promise((r) => setTimeout(r, 900));
+      return await invoke();
+    }
   }
 
   /**
@@ -1472,11 +1505,16 @@ export class KabudaClient {
     const t0 = performance.now();
 
     const invokeOnce = async (targetModel: string): Promise<ChatCompletionWithToolsResult> => {
+      const isDeepSeek = /deepseek/i.test(targetModel);
+      const effectiveMaxTokens = isDeepSeek
+        ? Math.max(params.maxTokens ?? 2048, 4096)
+        : (params.maxTokens ?? 2048);
       const res = await this.requestJson<{
         choices?: Array<{
           finish_reason?: string;
           message?: {
             content?: string | Array<{ type?: string; text?: string }> | null;
+            reasoning_content?: string | null;
             tool_calls?: OpenAIToolCallItem[];
           };
         }>;
@@ -1488,7 +1526,7 @@ export class KabudaClient {
           messages: params.messages,
           tools: params.tools,
           tool_choice: 'auto',
-          max_tokens: params.maxTokens ?? 2048,
+          max_tokens: effectiveMaxTokens,
           ...(params.temperature !== undefined ? { temperature: params.temperature } : {}),
           stream: false,
         },
@@ -1497,6 +1535,10 @@ export class KabudaClient {
 
       const choice = res.choices?.[0];
       const rawContent = choice?.message?.content;
+      const reasoningContent =
+        typeof choice?.message?.reasoning_content === 'string'
+          ? choice.message.reasoning_content
+          : undefined;
       const text =
         typeof rawContent === 'string'
           ? rawContent
@@ -1521,6 +1563,7 @@ export class KabudaClient {
       const latencySec = Number(((performance.now() - t0) / 1000).toFixed(2));
       return {
         text,
+        reasoningContent,
         toolCalls,
         finishReason: choice?.finish_reason ?? (toolCalls.length > 0 ? 'tool_calls' : 'stop'),
         model: targetModel,
@@ -1531,12 +1574,12 @@ export class KabudaClient {
 
     const isRetryableError = (err: unknown): boolean => {
       const msg = err instanceof Error ? err.message : String(err);
-      return /connection refused|econnrefused|econnreset|etimedout|socket|渠道暂时不可用|upstream|502|503|504|500|429|temporarily unavailable|bad gateway|empty_response/i.test(
+      return /connection reset|errno 104|connection refused|econnrefused|econnreset|etimedout|broken pipe|socket|渠道暂时不可用|upstream|502|503|504|500|429|temporarily unavailable|bad gateway|empty_response/i.test(
         msg,
       );
     };
 
-    const fallbackModels = ['gem-3.8-flash', 'gpt-5.4', 'claude-sonnet-4-6'].filter(
+    const fallbackModels = ['deepseek-v4.1-flash-1214', 'gem-3.8-flash', 'gpt-6.2-sol'].filter(
       (m) => m !== params.model,
     );
     const attemptModels = [params.model, params.model, ...fallbackModels.slice(0, 2)];
@@ -2531,7 +2574,7 @@ export class KabudaClient {
    * Produces a lightweight crisp JPEG (e.g. 640px or 960px) from localMediaCache for fast VLM
    * inspection (cuts upload + vision latency by 3x-5x without touching the full-res original!).
    */
-  private async prepareLightweightVlmRef(rawUrl: string, targetWidth = 640): Promise<string> {
+  public async prepareLightweightVlmRef(rawUrl: string, targetWidth = 640): Promise<string> {
     try {
       let fileName = localMediaCache.extractFileNameFromUrl(rawUrl);
       if (!fileName && rawUrl.startsWith('data:image/')) {
@@ -2621,8 +2664,8 @@ export class KabudaClient {
     // or blips, seamlessly fall back to gem-3.8-flash -> gpt-5.4. NEVER silently fake a "18K gold diamond ring"!
     const candidateModels = [
       requestedVlm,
+      ...(requestedVlm !== 'deepseek-v4.1-flash-1214' ? ['deepseek-v4.1-flash-1214'] : []),
       ...(requestedVlm !== 'gem-3.8-flash' ? ['gem-3.8-flash'] : []),
-      ...(requestedVlm !== 'gpt-5.4' ? ['gpt-5.4'] : []),
     ];
 
     const analyzeMessages: ChatCompletionMessage[] = [
@@ -4128,7 +4171,8 @@ Output ONLY pure JSON:
           messages: extractMessages,
         });
       } catch (primaryErr) {
-        const fallbackModel = vlmModel === 'gem-3.8-flash' ? 'gpt-5.4' : 'gem-3.8-flash';
+        const fallbackModel =
+          vlmModel === 'deepseek-v4.1-flash-1214' ? 'gem-3.8-flash' : 'deepseek-v4.1-flash-1214';
         console.warn(
           `[extractBrandDna] primary model ${vlmModel} failed (${primaryErr instanceof Error ? primaryErr.message : primaryErr}), falling back to ${fallbackModel}`,
         );

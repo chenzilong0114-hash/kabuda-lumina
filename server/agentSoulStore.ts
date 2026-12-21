@@ -45,7 +45,7 @@ export const DEFAULT_LUMINA_SOUL_MD = `# SOUL.md — Kabuda Lumina 首席电商�
 
 <!-- ENGLISH_DIRECTIVE_START:MAIN_PHOTO -->
 SENIOR 4A E-COMMERCE ART DIRECTOR STANDARDS (STRICTLY OBEY):
-1. COMMERCIAL FOCAL HIERARCHY: Product is the unmistakable hero with 30%-42% intentional uncluttered breathing negative space, crisp figure-ground tonal separation, and zero visual clutter.
+1. COMMERCIAL FOCAL HIERARCHY & COMPLETE-SUBJECT FRAMING: Product is the unmistakable hero framed 100% INTACT inside the image with 20%-35% intentional uncluttered breathing negative space on ALL FOUR sides (NEVER amputate or clip bag handles, straps, product bottom edges, or model posture at frame borders), crisp figure-ground tonal separation, and zero visual clutter.
 2. ZERO PIXEL-CLONING ACROSS SHOTS: Every shot role (Hero Cover / Extreme Macro / Model Wearing / Gift Box / White BG / Campaign Poster) MUST have a genuinely distinct camera angle, focal length, product pose, and staging geometry — NEVER trace, outpaint, or crop the reference photo's exact layout.
 3. PHYSICAL OPTICAL REALISM: Authentic medium-format studio optics with grounded two-stage contact shadows, true metallic specular roll-off, crisp gemstone fire / fabric weave / glass refraction; strictly zero flat plastic AI sheen or synthetic halo glow.
 4. TRUE REAL-WORLD SCALE: In wearing and hand-scale shots, preserve 100% modest real-world human-to-product proportions; never exaggerate or oversize jewelry, bags, or accessories.

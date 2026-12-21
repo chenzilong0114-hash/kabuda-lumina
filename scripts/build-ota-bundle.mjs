@@ -79,11 +79,11 @@ const notesRaw = process.env.LUMINA_OTA_NOTES || '';
 const notesZh = notesRaw
   ? notesRaw.split('|').map((s) => s.trim()).filter(Boolean)
   : [
-      '彻底根治“识图超时误报 18K 黄金钻戒”缺陷：上传识图改用 640px 极速压缩图 + 多模型自动容灾（gem-4-neon → gem-3.8-flash → gpt-5.4），绝不瞎猜兜底',
-      '全链路本地磁盘图片缓存（SHA-256 去重 + 不可变 HTTP 304 缓存 + 缩略图压缩 99%），不重复耗带宽、项目库极速秒开',
-      '品牌 DNA 拆解接入 LunarXuan/image-prompt-reverse 12 维视觉实证法（剥离原商品、前置视觉锚点、杜绝搜索页编造）',
-      '全面根治 AI 助理体验：不失忆商品图、不偷懒套旧预设、一键填入品牌资产库 + 生成绑定专属固定模特图、断网自动容灾重试',
-      '内置浏览器录屏智能限帧与空闲停流，彻底解决后台高 CPU 占用；新增按参考图偏差精准修词能力',
+      '全新接入 DeepSeek V4.1 Flash (1214新版 · 官方5折 · 1M上下文多模态并发调工具) 与 DeepSeek V4 Pro，支持下拉一键切换与推理容灾',
+      '彻底重构详情页多语言与 4A 高定版式：解决退回旧中文模板、中英混排、英文截断(Precision-c...)与标尺压图问题，新增非中文零汉字硬校验',
+      '生图参考图直通本地 100% 无损原始底片（仅预览与快速识图用小图），彻底保住皮纹、车缝线、拉链与珠宝微镶细节',
+      '新增 [Errno 104] Connection reset by peer 等上游断流自动静默重试与三模型无缝接力容灾',
+      '品牌 DNA 拆解接入 LunarXuan/image-prompt-reverse 12 维视觉实证 + 全链路本地磁盘图片缓存（SHA-256 去重与 304 秒开）',
     ];
 
 const latestManifest = {

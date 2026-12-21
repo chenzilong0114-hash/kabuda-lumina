@@ -33,6 +33,7 @@ import {
 import { agentSoulStore } from './agentSoulStore';
 import { resolveCrossPlatformBrowserExecutable } from './builtinBrowserEngine';
 import { localMediaCache } from './localMediaCache';
+import { probeImageDimensionsFromDataUrl } from './suiteDirector';
 import { studioMemoryStore } from './studioMemoryStore';
 import { workspaceAssetStore } from './workspaceAssetStore';
 import {
@@ -633,6 +634,9 @@ export function buildDetailPhotoSlots(brief: ProductAnalysisBrief): DetailPagePh
     ? `CRITICAL REAL-WORLD ON-BODY SCALE LOCK: Image 1 is the merchant's ACTUAL real-world wearing photograph showing the 100% TRUE physical size and product-to-body ratio of "${brief.productName}". Strictly lock that exact modest authentic physical proportion relative to the wearer's neck/shoulders/torso — DO NOT enlarge! Upgrade ONLY clothing, styling, lighting, and studio backdrop.`
     : 'PHYSICAL SCALE GUARD: Keep authentic modest real-world wearing/in-use proportion relative to the human body or scene props — never exaggerate or oversize the product.';
 
+  const fullSubjectFraming =
+    'MANDATORY COMPLETE-SUBJECT COMPOSITION LOCK: Frame the ENTIRE product 100% intact inside the image with at least 18%–26% clean breathing negative space on ALL FOUR sides (top, bottom, left, right). NEVER crop, amputate, or clip bag handles, straps, product bottom edges, pendant chains, or model posture awkwardly against the frame border!';
+
   return [
     {
       slotKey: 'PHOTO_HERO',
@@ -640,7 +644,7 @@ export function buildDetailPhotoSlots(brief: ProductAnalysisBrief): DetailPagePh
       descZh: '用于 01 首屏满幅海报，立体侧逆光 + 下方自然压暗留白区',
       aspectRatio: '3:4',
       status: 'pending',
-      promptEn: `High-fashion luxury commercial e-commerce campaign cover photograph of the EXACT product (${identity}) staged artfully on ${theme.sceneDir}. ${theme.lightingSig}. Leave graceful breathing space in the lower 24% and top corners for magazine typography. Avoid: ${theme.prohibited}. ${noText}`,
+      promptEn: `${fullSubjectFraming} High-fashion luxury commercial e-commerce campaign cover photograph of the COMPLETE EXACT product (${identity}) staged artfully on ${theme.sceneDir}. ${theme.lightingSig}. Position the product cleanly in the upper-middle focal stage with generous breathing space around all edges and in the lower 24% for magazine typography. Avoid: ${theme.prohibited}. ${noText}`,
     },
     {
       slotKey: 'PHOTO_MACRO',
@@ -648,7 +652,7 @@ export function buildDetailPhotoSlots(brief: ProductAnalysisBrief): DetailPagePh
       descZh: '用于 03 材质工艺引线标注屏，极致清晰展现肌理与光泽',
       aspectRatio: '1:1',
       status: 'pending',
-      promptEn: `Extreme 120mm commercial macro close-up photograph centered cleanly on the signature craftsmanship, fine material texture, luster, and structural artistry of the EXACT product (${identity}) resting on ${theme.sceneDir}. Razor-sharp micro-contrast, pinpoint specular highlights, tactile depth. Avoid: ${theme.prohibited}. ${noText}`,
+      promptEn: `Refined 120mm commercial macro close-up photograph composed with intentional gallery rule-of-thirds framing on the signature craftsmanship, fine material grain, hardware/stitching/gemstone luster, and structural artistry of the EXACT product (${identity}) resting on ${theme.sceneDir}. Balanced focal breathing space, razor-sharp micro-contrast, pinpoint specular highlights, tactile depth. Avoid: ${theme.prohibited}. ${noText}`,
     },
     {
       slotKey: 'PHOTO_WEARING',
@@ -656,7 +660,7 @@ export function buildDetailPhotoSlots(brief: ProductAnalysisBrief): DetailPagePh
       descZh: '用于 04 不对称穿搭场景拼版，严格锁定实拍物理比例',
       aspectRatio: '3:4',
       status: 'pending',
-      promptEn: `${wearingScaleNote} Magazine-grade editorial wearing or real-world lifestyle in-use photograph featuring the EXACT product (${identity}) styled cleanly to harmonize with ${theme.sceneDir} (${theme.lightingSig}). Quiet minimalist studio atmosphere, authentic lived-in luxury. Avoid: ${theme.prohibited}. ${noText}`,
+      promptEn: `${wearingScaleNote} ${fullSubjectFraming} Three-quarter editorial lookbook photograph (medium-wide magazine framing from shoulders/head or collarbone to below hips so BOTH the wearer's relaxed posture AND the 100% COMPLETE product — including full handles, straps, and entire bottom base — sit comfortably inside the frame with generous top and bottom margins, NEVER tightly zoomed in or cropping off the bottom of a bag or top of handles!) featuring the EXACT product (${identity}) styled cleanly to harmonize with ${theme.sceneDir} (${theme.lightingSig}). Quiet minimalist studio atmosphere, authentic lived-in luxury. Avoid: ${theme.prohibited}. ${noText}`,
     },
     {
       slotKey: 'PHOTO_SPEC',
@@ -664,7 +668,7 @@ export function buildDetailPhotoSlots(brief: ProductAnalysisBrief): DetailPagePh
       descZh: '用于 05 工程双箭头尺寸标尺图，居中端正无透视变形',
       aspectRatio: '4:3',
       status: 'pending',
-      promptEn: `Clean orthographic commercial studio catalog photograph displaying the COMPLETE exact product (${identity}) laid straight, symmetrical, and crystal-clear centered with generous even margins on a smooth neutral matte surface (${theme.sceneDir}), soft physically grounded contact shadow, ideal for overlaying dimension measurement arrows. Avoid: ${theme.prohibited}. ${noText}`,
+      promptEn: `${fullSubjectFraming} Clean orthographic commercial studio catalog photograph displaying the 100% COMPLETE exact product (${identity}) laid straight, symmetrical, and crystal-clear dead-center with generous 24% even margins on all four sides over a smooth neutral matte surface (${theme.sceneDir}), soft physically grounded contact shadow. Avoid: ${theme.prohibited}. ${noText}`,
     },
     {
       slotKey: 'PHOTO_GIFT',
@@ -672,7 +676,7 @@ export function buildDetailPhotoSlots(brief: ProductAnalysisBrief): DetailPagePh
       descZh: '用于 06 满幅开箱体验与印章背书屏',
       aspectRatio: '4:3',
       status: 'pending',
-      promptEn: `Elevated luxury gift unboxing campaign photograph: the EXACT product (${identity}) artfully presented beside a refined minimalist rigid gift box and tactile ribbon/paper accents on ${theme.sceneDir} (${theme.lightingSig}). Warm gallery campaign mood with clean lower 28% for brand assurance stamps. Avoid: ${theme.prohibited}. ${noText}`,
+      promptEn: `${fullSubjectFraming} Elevated luxury gift unboxing campaign photograph: the 100% COMPLETE exact product (${identity}) artfully presented beside a refined minimalist rigid gift box and tactile ribbon/paper accents on ${theme.sceneDir} (${theme.lightingSig}). Balanced architectural staging with generous margins on all sides and clean lower 24% for brand assurance copy. Avoid: ${theme.prohibited}. ${noText}`,
     },
   ];
 }
@@ -682,7 +686,23 @@ function compactPhrase(text: string, maxLen: number): string {
     .replace(/（[^）]*）/g, '')
     .replace(/\([^)]*\)/g, '')
     .trim();
-  if (clean.length <= maxLen) return clean;
+  const isLatin = !/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(clean);
+  const limit = isLatin ? Math.max(maxLen * 3, 28) : maxLen;
+  if (clean.length <= limit) return clean;
+  if (isLatin) {
+    // NEVER chop English words mid-word (e.g. "Precision-c...") — break cleanly on whole words!
+    const words = clean.split(/\s+/).filter(Boolean);
+    let out = '';
+    for (const w of words) {
+      const cand = out ? `${out} ${w}` : w;
+      if (cand.length <= limit) {
+        out = cand;
+      } else {
+        break;
+      }
+    }
+    return out || clean.slice(0, limit).trim();
+  }
   // Split cleanly on natural Chinese/punctuation clause separators instead of slicing mid-word
   const parts = clean
     .split(/[·、，,+/；;|]/)
@@ -691,16 +711,16 @@ function compactPhrase(text: string, maxLen: number): string {
   let out = '';
   for (const part of parts) {
     const candidate = out ? `${out} · ${part}` : part;
-    if (candidate.length <= maxLen) {
+    if (candidate.length <= limit) {
       out = candidate;
     } else if (!out) {
-      out = part.length <= maxLen ? part : `${part.slice(0, maxLen - 1)}…`;
+      out = part.length <= limit ? part : part.slice(0, limit);
       break;
     } else {
       break;
     }
   }
-  return out || `${clean.slice(0, maxLen - 1)}…`;
+  return out || clean.slice(0, limit);
 }
 
 function compactRulerLabel(text: string, maxLen = 14): string {
@@ -711,17 +731,168 @@ function compactRulerLabel(text: string, maxLen = 14): string {
   return compactPhrase(clean, maxLen);
 }
 
+/**
+ * Checks whether rendered visible text inside an HTML `<section>` accidentally contains
+ * Simplified/Traditional Chinese characters when targeting a non-Chinese marketplace (en/es/de/fr/ko/th).
+ */
+function hasUnexpectedHanLeak(html: string, targetLangCode: ContentLanguageCode): boolean {
+  if (targetLangCode === 'zh' || targetLangCode === 'zh-TW' || targetLangCode === 'ja') {
+    return false;
+  }
+  const visibleOnly = html
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ');
+  return /[\u4e00-\u9fff]/.test(visibleOnly);
+}
+
+function localizeSpecKeyEn(key: string, fallbackZh: string): string {
+  const map: Record<string, string> = {
+    dimensions: 'Dimensions',
+    chainLength: 'Length / Size',
+    strap: 'Strap / Drop',
+    weight: 'Weight',
+    material: 'Materials',
+    ingredients: 'Key Ingredients',
+    capacity: 'Capacity',
+    price: 'Price',
+    painPoint: 'Signature Highlight',
+    origin: 'Origin',
+  };
+  return map[key] || (/[\u4e00-\u9fff]/.test(fallbackZh) ? 'Specification' : fallbackZh);
+}
+
+function resolveLocalizedBrandTitle(theme: BrandPosterTheme, targetLangCode: ContentLanguageCode): string {
+  if (targetLangCode === 'zh' || targetLangCode === 'zh-TW') return theme.brandName;
+  if (theme.brandEnglishName && !/[\u4e00-\u9fff]/.test(theme.brandEnglishName)) {
+    return theme.brandEnglishName.trim();
+  }
+  if (!/[\u4e00-\u9fff]/.test(theme.brandName)) return theme.brandName.trim();
+  return 'ATELIER FINE EDITION';
+}
+
 function buildFallbackPosterCopy(
   brief: ProductAnalysisBrief,
   intakeFields: DetailIntakeField[],
   channel: DetailChannelStyle,
+  targetLangCode: ContentLanguageCode = 'zh',
 ): StructuredPosterCopy {
   const theme = resolveBrandPosterTheme(brief);
   const byKey = (k: string) => intakeFields.find((f) => f.key === k)?.value?.trim();
-  const dimVal = byKey('dimensions') || `主体约 ${brief.estimatedSizeMm || 18}mm`;
-  const sideVal = byKey('chainLength') || byKey('strap') || byKey('weight') || '黄金舒适比例';
+  const isNonZh = targetLangCode !== 'zh' && targetLangCode !== 'zh-TW';
+
+  if (isNonZh) {
+    const cleanEn = (s?: string, fb = ''): string => {
+      const t = String(s ?? '').trim();
+      if (!t || /[\u4e00-\u9fff]/.test(t)) return fb;
+      return t;
+    };
+    const brandEn = resolveLocalizedBrandTitle(theme, targetLangCode);
+    const prodNameEn = cleanEn(brief.productName, 'Atelier Signature Edition');
+    const matValEn = cleanEn(byKey('material') || byKey('ingredients') || brief.metalLabel, 'Fine Atelier Finish');
+    const dimValEn = cleanEn(byKey('dimensions'), '');
+    const sideValEn = cleanEn(byKey('chainLength') || byKey('strap') || byKey('weight'), '');
+    const painValEn = cleanEn(byKey('painPoint'), 'Refined everyday silhouette crafted for effortless styling');
+    const highlightsEn = (
+      brief.craftHighlights?.filter((h) => !/[\u4e00-\u9fff]/.test(h))?.length
+        ? brief.craftHighlights.filter((h) => !/[\u4e00-\u9fff]/.test(h))
+        : brief.suggestedSellingPoints?.filter((h) => !/[\u4e00-\u9fff]/.test(h))?.length
+          ? brief.suggestedSellingPoints.filter((h) => !/[\u4e00-\u9fff]/.test(h))
+          : ['Architectural Silhouette', 'Hand-Finished Craftsmanship', 'Effortless Everyday Balance']
+    ).slice(0, 3);
+
+    const specRowsEn: Array<{ label: string; value: string }> = [
+      { label: 'Product', value: prodNameEn },
+      ...(matValEn ? [{ label: 'Materials', value: matValEn }] : []),
+      ...intakeFields
+        .filter((f) => f.value.trim() && f.key !== 'material' && f.key !== 'painPoint' && !/[\u4e00-\u9fff]/.test(f.value))
+        .map((f) => ({ label: localizeSpecKeyEn(f.key, f.labelZh), value: f.value.trim() })),
+      ...(brief.suggestedPrice && !/[\u4e00-\u9fff]/.test(brief.suggestedPrice)
+        ? [{ label: 'Official Price', value: brief.suggestedPrice }]
+        : []),
+    ].slice(0, 6);
+
+    return {
+      heroEyebrow: `${brandEn} · SIGNATURE COLLECTION`,
+      heroVerticalPoetry: 'MODERN ATELIER CRAFT',
+      heroHeadline: cleanEn(brief.suggestedHeadline, prodNameEn),
+      heroSubhead: cleanEn(brief.suggestedSubhead, painValEn),
+      heroTags: [
+        compactPhrase(highlightsEn[0] || 'Refined Craft', 12),
+        compactPhrase(highlightsEn[1] || 'Balanced Scale', 12),
+        'Gift-Ready Edition',
+      ],
+      priceDisplay:
+        brief.suggestedPrice && !/[\u4e00-\u9fff]/.test(brief.suggestedPrice)
+          ? brief.suggestedPrice
+          : '',
+      manifestoWatermarkEn: 'ATELIER EDITION',
+      manifestoTitle: 'Designed to Hold the Light',
+      manifestoQuote: painValEn,
+      sellingPoints: [
+        {
+          title: compactPhrase(highlightsEn[0] || 'Architectural Craft', 14),
+          metric: 'CRAFT 01',
+          desc: 'Precision-finished contours and balanced reflection designed to stay timeless up close.',
+        },
+        {
+          title: compactPhrase(highlightsEn[1] || 'True-to-Life Scale', 14),
+          metric: 'SCALE 02',
+          desc: 'Calibrated to real-world anatomical proportion for an understated, effortless presence.',
+        },
+        {
+          title: compactPhrase(highlightsEn[2] || 'Versatile Styling', 14),
+          metric: 'STYLE 03',
+          desc: 'Pairs seamlessly with tailored daytime silhouettes and elevated evening attire.',
+        },
+      ],
+      craftEyebrow: 'MACRO ANATOMY / CRAFTSMANSHIP',
+      craftTitle: 'Craftsmanship Worth Examining Up Close',
+      craftLead: cleanEn(
+        brief.gemstoneSummary,
+        'Every edge, polish transition, and structural join is individually inspected for lasting brilliance.',
+      ),
+      calloutPins: [
+        { label: compactPhrase(highlightsEn[0] || 'Signature Focal Detail', 12), sub: dimValEn || 'Balanced form', xPct: 32, yPct: 34, align: 'left' },
+        { label: compactPhrase(highlightsEn[1] || 'Hand-Polished Finish', 12), sub: 'Soft specular sheen', xPct: 68, yPct: 54, align: 'right' },
+        { label: compactPhrase(highlightsEn[2] || 'Comfort-Fit Profile', 12), sub: 'All-day ease', xPct: 34, yPct: 74, align: 'left' },
+      ],
+      craftMetrics: [
+        { label: 'FINISH', value: matValEn },
+        { label: 'PROPORTION', value: [dimValEn, sideValEn].filter(Boolean).join(' · ') || 'Authentic Studio Scale' },
+      ],
+      lookbookTitle: 'Effortless Real-World Proportion',
+      lookbookVerticalLine: 'QUIET LUXURY · TRUE SCALE',
+      lookbookStory:
+        'Photographed at authentic physical scale—designed to elevate crisp shirting, cashmere knits, and evening tailoring without overwhelming the silhouette.',
+      occasions: [
+        { tag: '01 DAILY WEAR', tip: 'Subtle sculptural accent with crisp daytime tailoring' },
+        { tag: '02 EVENING & DATE', tip: 'Catches warm ambient light with understated poise' },
+        { tag: '03 GIFTING', tip: 'Presented in our signature rigid gift box, ready to give' },
+      ],
+      dimensionTitle: 'Dimensions & Specifications',
+      rulerTopLabel: dimValEn || 'Authentic Scale',
+      rulerSideLabel: sideValEn || 'Ergonomic Fit',
+      rulerNote: 'Hand-measured studio specifications; minor artisanal tolerances are natural to hand-finished pieces.',
+      specRows: specRowsEn,
+      careNote:
+        'Care Guide: Avoid direct contact with fragrance, lotions, or harsh chemicals. Wipe gently with a soft dry cloth and store inside the lined presentation box.',
+      giftHeadline: 'Signature Gift Presentation',
+      giftSubhead: 'Thoughtfully packaged for self-gifting or milestone occasions, arriving in museum-grade protective presentation.',
+      trustStamps: [
+        { title: 'TRUE TO PHOTO', sub: 'Authentic studio capture' },
+        { title: 'SIGNATURE BOX', sub: 'Protective gift packaging' },
+        { title: 'WORRY-FREE CARE', sub: 'Dedicated after-sales support' },
+      ],
+      sealChars: 'ATELIER',
+    };
+  }
+
+  const dimVal = byKey('dimensions') || '';
+  const sideVal = byKey('chainLength') || byKey('strap') || byKey('weight') || '';
   const weightVal = byKey('weight') || byKey('capacity') || '';
-  const matVal = byKey('material') || byKey('ingredients') || brief.metalLabel || '精选材质';
+  const matVal = byKey('material') || byKey('ingredients') || brief.metalLabel || '以实拍材质为准';
   const painVal = byKey('painPoint') || '日常通勤优雅不撞款 · 礼赠体面';
 
   const highlights = (
@@ -738,7 +909,7 @@ function buildFallbackPosterCopy(
     ...intakeFields
       .filter((f) => f.value.trim() && f.key !== 'material' && f.key !== 'painPoint')
       .map((f) => ({ label: f.labelZh, value: f.value.trim() })),
-    { label: '官方参考价', value: brief.suggestedPrice || '¥368' },
+    ...(brief.suggestedPrice ? [{ label: '官方参考价', value: brief.suggestedPrice }] : []),
   ].slice(0, 6);
 
   return {
@@ -1635,17 +1806,30 @@ OUTPUT ONLY VALID JSON (no markdown fences):
   ]
 }`;
 
-  const userText = `产品名称：${brief.productName}
-行业品类：${brief.industryLabel || brief.category}
-外观视觉观察（仅看图初判，若下方无商家核实材质，严禁把金属纯度/具体成分当作事实印刷）：${brief.gemstoneSummary}
-锁定品牌 DNA：「${theme.brandName}」${theme.brandEnglishName ? `(${theme.brandEnglishName})` : ''} · 定位「${theme.tagline}」· 调性「${theme.copyTone}」· 品牌色系参考(浅底 ${theme.paperBg} / 深底 ${theme.darkBlockBg} / 暗底点缀 ${theme.accentOnDark} / 浅底点缀 ${theme.accentOnLight}) · 文化属性：${theme.isOriental ? '东方/新中式美学' : '现代/欧美/通用商业美学'}
-${theme.customDirectiveZh ? `品牌专属要求：${theme.customDirectiveZh}\n` : ''}渠道风格：${channel === 'douyin_xhs' ? '抖音/小红书（节奏更明快、高冲击、痛点前置）' : '淘宝/天猫/旗舰店（深度美学叙事 + 信任背书 + 实测转化）'}
-商家已核实的真实参数（只有这里列出的数字/材质/价格才允许写进详情页！）：
-${verifiedSummary}${unprovidedClause}
-${userInstruction?.trim() ? `商家额外指示：${userInstruction.trim()}\n` : ''}${bannedWordsClause}
+  const localizedBrandName = resolveLocalizedBrandTitle(theme, targetLangCode);
+  const localizedVerifiedSummary =
+    targetLangCode === 'zh' || targetLangCode === 'zh-TW'
+      ? verifiedSummary
+      : intakeFields
+          .filter((f) => typeof f.value === 'string' && f.value.trim().length > 0)
+          .map((f) => `- ${localizeSpecKeyEn(f.key, f.labelZh)}: ${f.value.trim()}`)
+          .join('\n') || 'NONE PROVIDED';
+
+  const userText = `Product Name: ${brief.productName}
+Category: ${brief.industryLabel || brief.category}
+Visual Observation (appearance only; NEVER print unverified purity/specs unless explicitly confirmed below): ${brief.gemstoneSummary}
+Locked Brand DNA: "${localizedBrandName}" · Positioning: "${theme.tagline}" · Tone: "${theme.copyTone}" · Palette (light ${theme.paperBg} / dark ${theme.darkBlockBg} / dark-accent ${theme.accentOnDark} / light-accent ${theme.accentOnLight}) · Aesthetic Heritage: ${theme.isOriental && targetLangCode === 'zh' ? 'Oriental / New-Chinese aesthetic' : 'Modern International Luxury Editorial (Cartier / Tiffany / Aesop / Apple caliber)'}
+${theme.customDirectiveZh ? `Brand Custom Directive: ${theme.customDirectiveZh}\n` : ''}Channel Pace: ${channel === 'douyin_xhs' ? 'High-conversion visual storytelling (editorial impact + crisp proof points)' : 'Flagship luxury storefront (museum gallery narrative + craftsmanship proof + high-trust conversion)'}
+Merchant Verified Real Specs (ONLY factual numbers/materials allowed — if values contain Chinese when targeting ${targetLangSpec.shortLabel}, translate them cleanly into fluent ${targetLangSpec.shortLabel}!):
+${localizedVerifiedSummary}${unprovidedClause}
+${userInstruction?.trim() ? `Extra Merchant Instruction: ${userInstruction.trim()}\n` : ''}${bannedWordsClause}
 ${langClause}
 
-请先仔细看我附上的产品/主图实拍画面，主动构思最适合这款产品与主图气质的 5–7 屏原创详情页蓝图（不要套死板固定模板！且严格遵守零杜撰红线，未核实参数绝不编造！），输出纯 JSON。`;
+IMPORTANT DESIGN STANDARD (4A LUXURY STOREFRONT — ZERO AMATEUR TEMPLATES):
+- NEVER use ellipsis word truncation (e.g. "Precision-c...") or cramped 3-narrow-box text soup.
+- NEVER place dark pills or ruler callouts directly on top of the product centerpiece!
+- Compose 5–6 genuinely varied editorial screens (e.g., full-bleed dramatic hero with lower dark editorial gradient lockup -> asymmetric 2-column gallery manifesto -> macro craftsmanship close-up with clean structured horizontal spec band below -> full-bleed wearing lookbook with spacious bottom 3-occasion row -> clean architectural specification & dimension blueprint with ZERO overlapping product text -> refined luxury unboxing & assurance finale).
+Output ONLY valid JSON.`;
 
   const userContent: string | ChatContentPart[] =
     visualSampleUrls.length > 0
@@ -1658,37 +1842,54 @@ ${langClause}
         ]
       : userText;
 
-  let res;
-  try {
-    res = await kabudaClient.chatCompletion({
-      model: agentModel,
-      maxTokens: 5600,
-      temperature: 0.45,
-      timeoutMs: 48_000,
-      messages: [
-        { role: 'system', content: systemContent },
-        { role: 'user', content: userContent },
-      ],
-    });
-  } catch (err) {
-    if (agentModel !== 'gem-3.8-flash') {
-      res = await kabudaClient.chatCompletion({
-        model: 'gem-3.8-flash',
-        maxTokens: 4800,
-        temperature: 0.45,
-        timeoutMs: 30_000,
+  // Multi-model resilient blueprint planning WITH JSON parsing INSIDE the retry loop so
+  // truncated JSON or transient timeouts NEVER silently crash down to the old fallback template!
+  const blueprintCandidates = [
+    agentModel,
+    ...(agentModel !== 'deepseek-v4.1-flash-1214' ? ['deepseek-v4.1-flash-1214'] : []),
+    ...(agentModel !== 'gem-3.8-flash' ? ['gem-3.8-flash'] : []),
+  ];
+
+  let res: { text: string; costCny: number; latencySec: number } | null = null;
+  let parsed: Partial<BespokeDetailBlueprint> | null = null;
+  let lastBlueprintErr: unknown = null;
+
+  for (let i = 0; i < blueprintCandidates.length; i++) {
+    const modelId = blueprintCandidates[i]!;
+    const timeoutMs = i === 0 ? 55_000 : 42_000;
+    try {
+      const attempt = await kabudaClient.chatCompletion({
+        model: modelId,
+        maxTokens: 7500,
+        temperature: 0.42,
+        timeoutMs,
         messages: [
           { role: 'system', content: systemContent },
           { role: 'user', content: userContent },
         ],
       });
-    } else {
-      throw err;
+      const candidateParsed = JSON.parse(
+        stripJsonFences(attempt.text),
+      ) as Partial<BespokeDetailBlueprint>;
+      if (Array.isArray(candidateParsed.sections) && candidateParsed.sections.length >= 4) {
+        res = attempt;
+        parsed = candidateParsed;
+        break;
+      }
+      lastBlueprintErr = new Error(`Model ${modelId} returned fewer than 4 sections`);
+    } catch (err) {
+      lastBlueprintErr = err;
+      console.warn(
+        `[detailPageEngine] blueprint model ${modelId} failed (${err instanceof Error ? err.message : err}), trying next fallback...`,
+      );
     }
   }
 
-  const parsed = JSON.parse(stripJsonFences(res.text)) as Partial<BespokeDetailBlueprint>;
-  if (!Array.isArray(parsed.sections) || parsed.sections.length < 4) {
+  if (!res || !parsed || !Array.isArray(parsed.sections) || parsed.sections.length < 4) {
+    console.warn(
+      '[detailPageEngine] all bespoke blueprint models failed:',
+      lastBlueprintErr instanceof Error ? lastBlueprintErr.message : lastBlueprintErr,
+    );
     return null;
   }
 
@@ -1789,6 +1990,7 @@ async function authorBespokeSectionHtml(
     intakeFields: DetailIntakeField[];
     targetLangCode: ContentLanguageCode;
     agentModel: string;
+    slotAspectHint?: string;
   },
 ): Promise<{ html: string; costCny: number; latencySec: number } | null> {
   const {
@@ -1803,6 +2005,7 @@ async function authorBespokeSectionHtml(
     intakeFields,
     targetLangCode,
     agentModel,
+    slotAspectHint,
   } = params;
   const targetLangSpec = CONTENT_LANGUAGE_SPECS[targetLangCode] ?? CONTENT_LANGUAGE_SPECS.zh;
   const detailSoul = agentSoulStore.getDetailPageSoulPrompt();
@@ -1845,7 +2048,11 @@ STRICT ENGINEERING CONTRACT:
 3. Width MUST be strictly \`750px; position: relative; overflow: hidden; box-sizing: border-box;\`. Keep height tight and purposeful (typically 520px–1120px — zero giant empty voids!).
 4. ${
     section.slotKey
-      ? `THIS SECTION OWNS STUDIO PHOTO \`{{${section.slotKey}}}\` — you MUST render \`<img src="{{${section.slotKey}}}" alt="${escHtml(brief.productName)}" ... />\` cleanly with \`object-fit: cover; display: block;\` (full-bleed OR gallery-framed with crisp proportions). NEVER invent external URLs, NEVER put text over the center focal product, and NEVER draw random misaligned callout dots on top of the product!`
+      ? `THIS SECTION OWNS STUDIO PHOTO \`{{${section.slotKey}}}\` (${slotAspectHint || '3:4 portrait or 1:1 square'}) — you MUST render \`<img src="{{${section.slotKey}}}" alt="${escHtml(brief.productName)}" ... />\`.
+   **CRITICAL ANTI-CROP COMPOSITION RULE (ZERO AMPUTATED PRODUCTS!)**:
+   - Match the image container's aspect ratio to this photo's natural aspect ratio (${slotAspectHint || '3:4 portrait'})! Best practice: use \`width: 100%; height: auto; display: block;\` OR \`aspect-ratio: ${slotAspectHint?.startsWith('4:3') ? '4 / 3' : slotAspectHint?.startsWith('1:1') ? '1 / 1' : '3 / 4'}; width: 100%; object-fit: cover; object-position: center;\`!
+   - **STRICTLY FORBIDDEN** to cram a vertical \`3:4\` portrait photo into a short wide landscape box (e.g. \`width: 750px; height: 480px; object-fit: cover;\`) — doing so violently slices off bag handles, model heads, and product bottoms!
+   - NEVER invent external URLs, NEVER put text over the center focal product, and NEVER draw random misaligned callout dots on top of the product!`
       : 'THIS IS A PURE TYPOGRAPHIC / DATA / BENTO / INFOGRAPHIC SCREEN (NO photo slot assigned) — make it visually stunning using architectural CSS grids, Bento metric cards, typographic hierarchy, and/or crisp inline SVG visual charts/icons/diagrams!'
   }
 5. ${
@@ -1853,27 +2060,37 @@ STRICT ENGINEERING CONTRACT:
       ? 'OFFICIAL BRAND LOGO AVAILABLE: You may render `<img src="{{BRAND_LOGO}}" alt="Brand Logo" style="max-height:36px;max-width:156px;object-fit:contain;" />` cleanly in the top masthead or bottom colophon (NEVER covering the product).'
       : 'Do NOT render any `{{BRAND_LOGO}}` image tag.'
   }
-6. TYPOGRAPHY & CONTRAST PERFECTION:
-   - Use \`word-break: keep-all; overflow-wrap: anywhere;\` on headlines and compact labels so words never split awkwardly or leave a 1-character orphan line!
+6. 4A CARTIER / TIFFANY / APPLE EDITORIAL TYPOGRAPHY & CONTRAST PERFECTION:
+   - Use generous editorial spacing (\`padding: 56px 48px\` on content blocks), crisp 1px hairlines, large authoritative serif display headlines (\`40px–50px\`, tight tracking \`-0.015em\`, \`line-height: 1.15\`), and airy readable body copy (\`15px–16.5px\`, \`line-height: 1.72\`).
+   - **NEVER truncate words with ellipsis (\`...\` or \`text-overflow: ellipsis\`)!** Write crisp complete phrases that breathe comfortably without wrapping into ugly 1-word orphans.
+   - **NEVER cram 3 narrow text-heavy boxes side by side if text exceeds 2 short lines** — prefer refined 2-column asymmetric gallery splits, stacked editorial rows with hairline dividers, or spacious numbered manifesto bands!
+   - **NEVER slap floating black ruler pills or dimension tags directly over the focal product / gemstone / bag center!** Keep product imagery 100% pure and unobstructed; place dimension callouts and spec matrices cleanly in a dedicated architectural band BELOW or BESIDE the framed photograph!
+   - Use \`word-break: keep-all; overflow-wrap: break-word;\` on headlines and labels.
    - NEVER use dark text on dark surfaces or white text on light surfaces!
-   - If you place an overlay pill/ruler over a photo (e.g., on a dimension blueprint screen), use dual-contrast styling (background: rgba(18,18,20,0.88); color: #FFFFFF; border: 1px solid rgba(255,255,255,0.28); and white ruler strokes with box-shadow: 0 1px 4px rgba(0,0,0,0.65)) so it is 100% legible over BOTH dark and light photos!
+   - For non-Chinese storefronts (${targetLangCode !== 'zh' && targetLangCode !== 'zh-TW' ? `ACTIVE: ${targetLangSpec.shortLabel}` : 'inactive'}), translate EVERY brand title, material term (e.g. "18K金" -> "18K Gold"), measurement (e.g. "主体约 18mm" -> "Approx. 18mm"), and footnote into 100% fluent native ${targetLangSpec.shortLabel} — ZERO Chinese characters anywhere in visible text!
 7. ZERO-FABRICATION COMPLIANCE: NEVER invent unverified millimeter/cm dimensions, gram weights, metal purity (like 925 silver / 18K gold), chemical percentages, or prices that are NOT explicitly provided in Merchant Verified Real Specs or Content Brief!
 8. ${langGuard}`;
 
+  const localizedBrandForSection = resolveLocalizedBrandTitle(theme, targetLangCode);
   const verifiedSpecsText = intakeFields
     .filter((f) => typeof f.value === 'string' && f.value.trim().length > 0)
-    .map((f) => `${f.labelZh}: ${f.value.trim()}`)
+    .map((f) =>
+      targetLangCode === 'zh' || targetLangCode === 'zh-TW'
+        ? `${f.labelZh}: ${f.value.trim()}`
+        : `${localizeSpecKeyEn(f.key, f.labelZh)}: ${f.value.trim()}`,
+    )
     .join(' | ');
 
   const userPrompt = `Design Screen ${order} of ${total}: "${section.titleZh}" (${section.subtitleZh})
+Brand Display Title (use this exact localized title — NEVER raw Chinese on English pages!): ${localizedBrandForSection}
 Neighboring rhythm: Previous screen = ${prevTitle || '(Top of page)'} | Next screen = ${nextTitle || '(Bottom footer)'}
 Color mode for this screen: ${section.colorMode}
-Bespoke Layout Choreography (implement this with genuine 4A editorial artistry — NOT a boring generic box!):
+Bespoke Layout Choreography (implement this with genuine 4A luxury editorial artistry — generous whitespace, crisp hairlines, zero cramped boxes, zero overlapping product pills, zero truncated words!):
 ${section.layoutBlueprintEn}
 
 Product Context: ${brief.productName} (${brief.industryLabel || brief.category})
-Merchant Verified Real Specs (ONLY factual numbers/materials allowed): ${verifiedSpecsText || 'NONE PROVIDED — DO NOT FABRICATE ANY DIMENSIONS, WEIGHTS, MATERIAL PURITY, OR PRICES!'}
-Content Brief for This Screen (render all key messages faithfully in native ${targetLangSpec.shortLabel}):
+Merchant Verified Real Specs (ONLY factual numbers/materials allowed; translate any Chinese units/terms into fluent ${targetLangSpec.shortLabel}!): ${verifiedSpecsText || 'NONE PROVIDED — DO NOT FABRICATE ANY DIMENSIONS, WEIGHTS, MATERIAL PURITY, OR PRICES!'}
+Content Brief for This Screen (render all key messages faithfully in 100% native ${targetLangSpec.shortLabel}):
 ${JSON.stringify(section.targetCopy, null, 2)}
 
 Output ONLY the raw \`<section id="dp-${section.id}" ...>...</section>\` HTML now.`;
@@ -1881,8 +2098,8 @@ Output ONLY the raw \`<section id="dp-${section.id}" ...>...</section>\` HTML no
   const runModel = async (modelId: string, timeoutMs: number) =>
     kabudaClient.chatCompletion({
       model: modelId,
-      maxTokens: 3400,
-      temperature: 0.45,
+      maxTokens: 5200,
+      temperature: 0.42,
       timeoutMs,
       messages: [
         { role: 'system', content: systemPrompt },
@@ -1890,47 +2107,70 @@ Output ONLY the raw \`<section id="dp-${section.id}" ...>...</section>\` HTML no
       ],
     });
 
+  // Hard Zero-Chinese-Leakage Scrubber: if ANY Chinese character slipped into a non-Chinese storefront,
+  // run an instant targeted translation pass preserving 100% of the bespoke HTML/CSS!
+  const scrubLeakedChineseIfNeeded = async (validHtml: string): Promise<string> => {
+    if (!hasUnexpectedHanLeak(validHtml, targetLangCode)) return validHtml;
+    try {
+      const cleanRes = await kabudaClient.chatCompletion({
+        model: 'gem-3.8-flash',
+        maxTokens: 4800,
+        temperature: 0.15,
+        timeoutMs: 28_000,
+        messages: [
+          {
+            role: 'system',
+            content: `You are a native ${targetLangSpec.shortLabel} luxury copyeditor. Rewrite ONLY the visible Chinese text nodes inside this HTML \`<section>\` into fluent, refined native ${targetLangSpec.shortLabel} (e.g., "18K金" -> "18K Gold", "主体约 18mm" -> "Approx. 18mm", Chinese brand names -> "${localizedBrandForSection}"). Keep ALL HTML tags, IDs, CSS styles, \`{{PHOTO_*}}\` placeholders, and structure 100% IDENTICAL. Output ONLY the raw \`<section>...</section>\` HTML with ZERO Chinese characters remaining in visible text.`,
+          },
+          { role: 'user', content: validHtml },
+        ],
+      });
+      costCny += cleanRes.costCny;
+      const scrubbed = sanitizeBespokeSectionHtml(cleanRes.text, {
+        id: section.id,
+        titleZh: section.titleZh,
+        slotKey: section.slotKey,
+        brandLogoDataUrl: showLogoHere ? theme.brandLogoDataUrl : undefined,
+      });
+      if (scrubbed && !hasUnexpectedHanLeak(scrubbed, targetLangCode)) {
+        return scrubbed;
+      }
+    } catch {
+      // keep original if scrub fails
+    }
+    return validHtml;
+  };
+
   let costCny = 0;
   const t0 = performance.now();
-  try {
-    const res1 = await runModel(agentModel, 42_000);
-    costCny += res1.costCny;
-    const valid1 = sanitizeBespokeSectionHtml(res1.text, {
-      id: section.id,
-      titleZh: section.titleZh,
-      slotKey: section.slotKey,
-      brandLogoDataUrl: showLogoHere ? theme.brandLogoDataUrl : undefined,
-    });
-    if (valid1) {
-      return {
-        html: valid1,
-        costCny,
-        latencySec: Number(((performance.now() - t0) / 1000).toFixed(2)),
-      };
-    }
-  } catch {
-    // fall through to fast backup model
-  }
+  const sectionCandidates = [
+    agentModel,
+    ...(agentModel !== 'deepseek-v4.1-flash-1214' ? ['deepseek-v4.1-flash-1214'] : []),
+    ...(agentModel !== 'gem-3.8-flash' ? ['gem-3.8-flash'] : []),
+  ];
 
-  // Automatic 1-shot self-healing retry on gem-3.8-flash
-  try {
-    const res2 = await runModel('gem-3.8-flash', 26_000);
-    costCny += res2.costCny;
-    const valid2 = sanitizeBespokeSectionHtml(res2.text, {
-      id: section.id,
-      titleZh: section.titleZh,
-      slotKey: section.slotKey,
-      brandLogoDataUrl: showLogoHere ? theme.brandLogoDataUrl : undefined,
-    });
-    if (valid2) {
-      return {
-        html: valid2,
-        costCny,
-        latencySec: Number(((performance.now() - t0) / 1000).toFixed(2)),
-      };
+  for (let i = 0; i < sectionCandidates.length; i++) {
+    const modelId = sectionCandidates[i]!;
+    try {
+      const resAttempt = await runModel(modelId, i === 0 ? 48_000 : 35_000);
+      costCny += resAttempt.costCny;
+      const valid = sanitizeBespokeSectionHtml(resAttempt.text, {
+        id: section.id,
+        titleZh: section.titleZh,
+        slotKey: section.slotKey,
+        brandLogoDataUrl: showLogoHere ? theme.brandLogoDataUrl : undefined,
+      });
+      if (valid) {
+        const finalClean = await scrubLeakedChineseIfNeeded(valid);
+        return {
+          html: finalClean,
+          costCny,
+          latencySec: Number(((performance.now() - t0) / 1000).toFixed(2)),
+        };
+      }
+    } catch {
+      // try next resilient model
     }
-  } catch {
-    // caller handles graceful fallback
   }
   return null;
 }
@@ -1949,7 +2189,7 @@ function buildEmergencyBespokeFallbackSection(
   ${sec.targetCopy.kicker ? `<div style="font-size:12px;letter-spacing:3px;color:${acc};font-weight:700;text-transform:uppercase;">${escHtml(sec.targetCopy.kicker)}</div>` : ''}
   <h2 class="serif" style="font-size:36px;font-weight:700;line-height:1.25;margin-top:10px;word-break:keep-all;">${escHtml(sec.targetCopy.headline)}</h2>
   ${sec.targetCopy.subhead ? `<p style="font-size:17px;line-height:1.65;color:${muted};margin-top:12px;">${escHtml(sec.targetCopy.subhead)}</p>` : ''}
-  ${sec.slotKey ? `<div style="margin-top:26px;width:100%;height:560px;overflow:hidden;border-radius:6px;"><img class="dp-img" src="{{${sec.slotKey}}}" alt="${escHtml(brief.productName)}" /></div>` : ''}
+  ${sec.slotKey ? `<div style="margin-top:26px;width:100%;overflow:hidden;border-radius:6px;"><img src="{{${sec.slotKey}}}" alt="${escHtml(brief.productName)}" style="width:100%;height:auto;display:block;" /></div>` : ''}
   ${
     pts.length > 0
       ? `<div style="margin-top:24px;display:grid;grid-template-columns:repeat(${Math.min(pts.length, 3)},1fr);gap:14px;">${pts
@@ -2040,8 +2280,12 @@ export async function generateDetailPageStream(
   const blueprintPromise = (async () => {
     if (!kabudaClient.isConfigured()) return null;
     try {
+      // Compress vision anchor samples to crisp 640px JPEGs so blueprint planning finishes in ~8-14s (never 48s+ timeout!)
+      const lightweightVisionSamples = await Promise.all(
+        dedupedVisionInputs.map((u) => kabudaClient.prepareLightweightVlmRef(u, 640)),
+      );
       const uploadedVisionSamples = await Promise.all(
-        dedupedVisionInputs.map((u, i) =>
+        lightweightVisionSamples.map((u, i) =>
           kabudaClient.uploadMedia(u, `detail_vision_anchor_${i}.jpg`).catch(() => u),
         ),
       );
@@ -2224,7 +2468,12 @@ export async function generateDetailPageStream(
   if (!blueprint) {
     await photosPromise;
     const globalCss = buildDetailPosterGlobalCss(baseTheme, resolvedTargetLang);
-    const fallbackCopy = buildFallbackPosterCopy(brief, intakeFields, channel);
+    const fallbackCopy = buildFallbackPosterCopy(
+      brief,
+      intakeFields,
+      channel,
+      resolvedTargetLang,
+    );
     const builtSections = renderDetailSectionBlocks(
       brief,
       fallbackCopy,
@@ -2315,6 +2564,30 @@ export async function generateDetailPageStream(
   let authoredCount = 0;
   const builtSections: DetailPageSectionBlock[] = new Array(blueprint.sections.length);
 
+  // Compute actual aspect-ratio hint per photo slot (probing real dimensions of reused photos!)
+  // so authorBespokeSectionHtml NEVER stuffs a 3:4 portrait photo into a squashed wide box!
+  const slotAspectHints: Partial<Record<DetailPagePhotoSlot['slotKey'], string>> = {};
+  for (const slot of photos) {
+    const reusedUrl = assetBySlot[slot.slotKey] || params.reusedPhotos?.[slot.slotKey];
+    let ratioStr: string = slot.aspectRatio;
+    if (reusedUrl) {
+      const dims = probeImageDimensionsFromDataUrl(reusedUrl);
+      if (dims && dims.width > 0 && dims.height > 0) {
+        const r = dims.width / dims.height;
+        if (r < 0.85) ratioStr = '3:4 (vertical portrait — MUST use width:100%;height:auto or aspect-ratio:3/4, NEVER a short landscape box!)';
+        else if (r > 1.18) ratioStr = '4:3 (horizontal landscape — use aspect-ratio:4/3 or height:auto)';
+        else ratioStr = '1:1 (square — use aspect-ratio:1/1 or height:auto)';
+      }
+    } else if (slot.aspectRatio === '3:4') {
+      ratioStr = '3:4 (vertical portrait — MUST use width:100%;height:auto or aspect-ratio:3/4, NEVER a short landscape box!)';
+    } else if (slot.aspectRatio === '4:3') {
+      ratioStr = '4:3 (horizontal landscape — use aspect-ratio:4/3 or height:auto)';
+    } else {
+      ratioStr = '1:1 (square — use aspect-ratio:1/1 or height:auto)';
+    }
+    slotAspectHints[slot.slotKey] = ratioStr;
+  }
+
   const authorAllPromise = Promise.all(
     blueprint.sections.map(async (secPlan, idx) => {
       emitter.send('section_building', {
@@ -2336,6 +2609,7 @@ export async function generateDetailPageStream(
         intakeFields,
         targetLangCode: resolvedTargetLang,
         agentModel,
+        slotAspectHint: secPlan.slotKey ? slotAspectHints[secPlan.slotKey] : undefined,
       });
 
       if (authored) {

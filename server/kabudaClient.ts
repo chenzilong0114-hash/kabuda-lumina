@@ -3715,10 +3715,9 @@ Output ONLY valid JSON with these exact keys:
     const uploadedCurrentUrl = await this.uploadMedia(currentPageImageUrl, 'split_source.jpg');
 
     // Resilient per-pass executor:
-    // - Uses fast `1K` resolution for intermediate split layers (3x faster & avoids 2K G18 queue wedges;
-    //   final `reblendResizedJewelry` still outputs full crisp `2K`!).
-    // - Uses an 85s per-attempt timeout + 1 automatic retry ONLY on the failing pass so a single wedged
-    //   upstream task NEVER hangs 3 minutes or throws away the other already-finished pass!
+    // - Uses fast `1K` resolution for intermediate split layers (final `reblendResizedJewelry` still outputs full `2K`!).
+    // - Uses a 115s per-attempt timeout (cleanly covers healthy 70-95s G18 queue times without false retries,
+    //   while still cutting off wedged 6-minute upstream tasks!) + 1 automatic retry ONLY on the failing pass.
     const runSplitPassWithRetry = async (
       label: string,
       prompt: string,
@@ -3733,7 +3732,7 @@ Output ONLY valid JSON with these exact keys:
             aspectRatio,
             refImageDataUrls: [uploadedCurrentUrl],
             count: 1,
-            timeoutMs: attempt === 1 ? 85_000 : 120_000,
+            timeoutMs: attempt === 1 ? 115_000 : 125_000,
           });
           const url = res.images[0]?.imageUrl;
           if (!url) throw new Error(`${label} returned empty image`);

@@ -3913,7 +3913,7 @@ export function useStudioOrchestrator(
 
       store.setProcessing(
         true,
-        '正在用 Nano Banana 极速原位拆层（底图与主件独立防超时重试，约 20~45 秒）...',
+        '正在用 Nano Banana 原位拆层（干净底图 + 主体抠图，通常 60~90 秒，单路卡顿会自动重试）...',
       );
 
       try {

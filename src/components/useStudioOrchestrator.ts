@@ -17,6 +17,7 @@ import {
   type SvgPromoRequest,
 } from '../services/apiClient';
 import { extractJewelryMatteLocally } from '../services/localAiMatting';
+import { persistImageToLocalDiskCache } from '../services/localMediaUrl';
 import { precisionClient } from '../services/precisionClient';
 import {
   archiveMediaAssetsToVault,
@@ -28,6 +29,7 @@ import {
   listMediaAssetsFromVault,
   listProjectsFromVault,
   loadProjectFromVault,
+  migrateLegacyVaultMediaToDiskOnce,
   renameProjectInVault,
   saveProjectToVault,
   setLastActiveProjectId,
@@ -185,8 +187,8 @@ function buildCurrentProjectRecord(
   };
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
+async function readFileAsDataUrl(file: File): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -198,6 +200,12 @@ function readFileAsDataUrl(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error ?? new Error('文件读取失败'));
     reader.readAsDataURL(file);
   });
+  const lower = file.name.toLowerCase();
+  const isHeic =
+    lower.endsWith('.heic') || lower.endsWith('.heif') || file.type.toLowerCase().includes('heic');
+  if (isHeic) return dataUrl;
+  // Persist standard local uploads straight to ~/.kabuda-lumina/media-cache/ so memory & IndexedDB stay lightweight!
+  return persistImageToLocalDiskCache(dataUrl, { minDataUrlChars: 0 });
 }
 
 function probeImageDimensions(
@@ -849,6 +857,13 @@ export function useStudioOrchestrator(
         setSavedProjects(projs);
         setSavedAssets(media);
 
+        // Quietly migrate any older base64 / remote-URL projects & assets to ~/.kabuda-lumina/media-cache/
+        void migrateLegacyVaultMediaToDiskOnce().then((migrated) => {
+          if (migrated) {
+            void refreshVaultLists();
+          }
+        });
+
         const curState = useStudioStore.getState();
         const isCurrentBlank =
           curState.suitePages.length === 0 &&
@@ -1412,12 +1427,19 @@ export function useStudioOrchestrator(
 
   const handleApplyExtractedBrandDna = useCallback(
     (dna: BrandDnaProfile) => {
+      const normalized: BrandDnaProfile = { ...dna, isCustomExtracted: true };
       setCustomBrandDnas((prev) => {
-        const next = [dna, ...prev.filter((item) => item.id !== dna.id)].slice(0, 12);
+        const next = [
+          normalized,
+          ...prev.filter(
+            (item) => item.id !== normalized.id && item.brandName !== normalized.brandName,
+          ),
+        ].slice(0, 24);
         saveCustomBrandDnas(next);
+        void apiClient.updateStoreProfile({ savedBrandDnas: next }).catch(() => {});
         return next;
       });
-      handleSelectBrandDna(dna);
+      handleSelectBrandDna(normalized);
     },
     [handleSelectBrandDna],
   );
@@ -2925,6 +2947,27 @@ export function useStudioOrchestrator(
           useStudioStore.getState().updateChatMessage(uploadMsgId, {
             attachmentThumbs: normalizedRefs.slice(0, 4),
           });
+
+          // Immediately anchor uploaded product photos into productBrief BEFORE async VLM analysis
+          // so if the user sends a chat prompt mid-analysis (aborting analyzeSignal), the 6 photos
+          // are NEVER lost or forgotten by the Free Agent!
+          const curBeforeAnalyze = useStudioStore.getState().productBrief;
+          if (curBeforeAnalyze) {
+            useStudioStore.getState().patchProductBrief({
+              sourceImageUrl: rawSquareUrl,
+              productCutoutUrl: cutoutDataUrl,
+              referenceImageUrls: normalizedRefs,
+            });
+          } else {
+            useStudioStore.getState().setProductBrief({
+              ...createDefaultProductBrief(),
+              productName: '待识别商品',
+              sourceImageUrl: rawSquareUrl,
+              productCutoutUrl: cutoutDataUrl,
+              referenceImageUrls: normalizedRefs,
+              brandDna: activeBrandDnaRef.current ?? undefined,
+            });
+          }
 
           void archiveMediaAssetsToVault(
             normalizedRefs.map((url, idx) => ({
@@ -5421,6 +5464,22 @@ export function useStudioOrchestrator(
             content: m.content,
           }));
 
+        const recentUploadedProductUrls = (() => {
+          const fromBrief = (latestStore.productBrief?.referenceImageUrls ?? []).filter(
+            (u) => Boolean(u && !u.startsWith('data:image/svg+xml')),
+          );
+          if (fromBrief.length > 0) return fromBrief.slice(0, 6);
+          const fromChat = [...latestStore.chatMessages]
+            .reverse()
+            .find(
+              (m) =>
+                m.role === 'user' &&
+                Array.isArray(m.attachmentThumbs) &&
+                m.attachmentThumbs.length > 0,
+            )?.attachmentThumbs;
+          return (fromChat ?? []).slice(0, 6);
+        })();
+
         await apiClient.streamFreeAgentChat(
           {
             message: text,
@@ -5434,6 +5493,7 @@ export function useStudioOrchestrator(
                 stagedUnderlayUrlRef.current ??
                 latestStore.productBrief?.styleReferenceImageUrl ??
                 null,
+              recentUploadedProductUrls,
               suitePages: syncedPages.map((p, idx) => ({
                 pageIndex: idx,
                 role: p.suiteRole ?? 'custom',
@@ -5727,13 +5787,19 @@ export function useStudioOrchestrator(
                 }
 
                 if (data.browserResearch && typeof data.browserResearch === 'object') {
+                  const brPayload =
+                    data.browserResearch as import('../types/document').BrowserResearchPayload;
                   useStudioStore.getState().appendChatMessage({
                     role: 'assistant',
                     kind: 'browser_research',
-                    content: '已完成网页/品牌视觉拆解',
-                    browserResearch:
-                      data.browserResearch as import('../types/document').BrowserResearchPayload,
+                    content: brPayload.needsUserBrowserAction
+                      ? brPayload.userActionHintZh || '网页访问需要登录确认或未提取到真实品牌图'
+                      : '已完成网页/品牌视觉 12 维逆向拆解',
+                    browserResearch: brPayload,
                   });
+                  if (brPayload.extractedBrandDna && brPayload.autoLockedDna && !data.brandDna) {
+                    handleApplyExtractedBrandDna(brPayload.extractedBrandDna);
+                  }
                 }
 
                 if (data.openTool && typeof data.openTool === 'object') {

@@ -32,6 +32,7 @@ import {
 } from '../src/types/document';
 import { agentSoulStore } from './agentSoulStore';
 import { resolveCrossPlatformBrowserExecutable } from './builtinBrowserEngine';
+import { localMediaCache } from './localMediaCache';
 import { studioMemoryStore } from './studioMemoryStore';
 import { workspaceAssetStore } from './workspaceAssetStore';
 import {
@@ -2671,7 +2672,13 @@ export function hydrateDetailHtmlWithPhotos(
   let out = html;
   for (const p of photos) {
     if (p.imageUrl) {
-      out = out.split(`{{${p.slotKey}}}`).join(p.imageUrl);
+      // Inline local disk cache files as data URLs for offline headless Chromium screenshot export
+      const resolvedForChromium =
+        localMediaCache.readLocalMediaAsDataUrl(p.imageUrl) ||
+        (/\/api\/workspace-assets\/ast_/i.test(p.imageUrl)
+          ? workspaceAssetStore.resolveImageInput(p.imageUrl)
+          : p.imageUrl);
+      out = out.split(`{{${p.slotKey}}}`).join(resolvedForChromium);
     }
   }
   return out;

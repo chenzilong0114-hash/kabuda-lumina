@@ -31,6 +31,7 @@ import type {
   SavedMediaAsset,
   SavedStudioProject,
 } from '../services/projectVaultDb';
+import { toFullLocalMediaUrl, toLocalThumbUrl } from '../services/localMediaUrl';
 import { CONTENT_LANGUAGE_SPECS } from '../types/document';
 
 export interface ProjectsAssetsPageProps {
@@ -707,33 +708,41 @@ export const ProjectsAssetsPage: React.FC<ProjectsAssetsPageProps> = ({
                           <div className="grid h-full w-full grid-cols-3 gap-0.5 bg-white">
                             <div className="col-span-2 h-full overflow-hidden bg-[#eef2f6]">
                               <img
-                                src={thumbs[0]}
+                                src={toLocalThumbUrl(thumbs[0], 480)}
                                 alt={proj.title}
+                                loading="lazy"
+                                decoding="async"
                                 className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-104"
                               />
                             </div>
                             <div className="grid h-full grid-rows-2 gap-0.5">
                               <img
-                                src={thumbs[1]}
+                                src={toLocalThumbUrl(thumbs[1], 360)}
                                 alt=""
+                                loading="lazy"
+                                decoding="async"
                                 className="h-full w-full object-cover"
                               />
                               <img
-                                src={thumbs[2]}
+                                src={toLocalThumbUrl(thumbs[2], 360)}
                                 alt=""
+                                loading="lazy"
+                                decoding="async"
                                 className="h-full w-full object-cover"
                               />
                             </div>
                           </div>
                         ) : thumbs.length === 2 ? (
                           <div className="grid h-full w-full grid-cols-2 gap-0.5 bg-white">
-                            <img src={thumbs[0]} alt={proj.title} className="h-full w-full object-cover" />
-                            <img src={thumbs[1]} alt="" className="h-full w-full object-cover" />
+                            <img src={toLocalThumbUrl(thumbs[0], 480)} alt={proj.title} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                            <img src={toLocalThumbUrl(thumbs[1], 480)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                           </div>
                         ) : thumbs.length === 1 ? (
                           <img
-                            src={thumbs[0]}
+                            src={toLocalThumbUrl(thumbs[0], 480)}
                             alt={proj.title}
+                            loading="lazy"
+                            decoding="async"
                             className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-104"
                           />
                         ) : (
@@ -928,9 +937,10 @@ export const ProjectsAssetsPage: React.FC<ProjectsAssetsPageProps> = ({
                   >
                     <div className="relative aspect-[3/4] overflow-hidden bg-[#eef2f6]">
                       <img
-                        src={asset.imageUrl}
+                        src={toLocalThumbUrl(asset.imageUrl, 480)}
                         alt={asset.title}
                         loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-104"
                       />
 
@@ -1054,7 +1064,7 @@ export const ProjectsAssetsPage: React.FC<ProjectsAssetsPageProps> = ({
           >
             <div className="flex min-h-[340px] flex-1 items-center justify-center bg-[#0f1115] p-6">
               <img
-                src={previewAsset.imageUrl}
+                src={toFullLocalMediaUrl(previewAsset.imageUrl)}
                 alt={previewAsset.title}
                 className="max-h-[76vh] max-w-full rounded-xl object-contain shadow-lg"
               />

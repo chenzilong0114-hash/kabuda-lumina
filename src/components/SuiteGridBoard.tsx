@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import type { KabudaAuthSessionView } from '../services/apiClient';
 import type { SavedMediaAsset, SavedStudioProject } from '../services/projectVaultDb';
+import { toLocalThumbUrl } from '../services/localMediaUrl';
 import { useStudioStore } from '../store/studioStore';
 import {
   ALL_PRESET_SUITE_ROLES,
@@ -781,8 +782,10 @@ export const SuiteGridBoard: React.FC<SuiteGridBoardProps> = ({
                       <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-[#eef2f6]">
                         {proj.coverThumbUrl ? (
                           <img
-                            src={proj.coverThumbUrl}
+                            src={toLocalThumbUrl(proj.coverThumbUrl, 240)}
                             alt={proj.title}
+                            loading="lazy"
+                            decoding="async"
                             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                           />
                         ) : (
@@ -841,8 +844,10 @@ export const SuiteGridBoard: React.FC<SuiteGridBoardProps> = ({
                     className="group relative aspect-square overflow-hidden rounded-xl border border-[#e5e7eb] bg-[#eef2f6] hover:border-[#18181b]"
                   >
                     <img
-                      src={asset.imageUrl}
+                      src={toLocalThumbUrl(asset.imageUrl, 240)}
                       alt={asset.title}
+                      loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   </button>

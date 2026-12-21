@@ -35,6 +35,7 @@ import {
   type StudioLightingPreset,
 } from '../types/document';
 import { useStudioStore } from '../store/studioStore';
+import { toAbsoluteLocalMediaUrl } from '../services/localMediaUrl';
 
 export interface DetailStreamProgress {
   active: boolean;
@@ -156,7 +157,7 @@ function hydrateInteractiveSectionHtml(
   let body = sectionHtml;
   for (const p of photos) {
     if (p.imageUrl) {
-      body = body.split(`{{${p.slotKey}}}`).join(p.imageUrl);
+      body = body.split(`{{${p.slotKey}}}`).join(toAbsoluteLocalMediaUrl(p.imageUrl));
     }
   }
   return `<!DOCTYPE html>

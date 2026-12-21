@@ -427,6 +427,18 @@ export interface BrandDnaProfile {
   cameraStyleNoteZh?: string;
   compositionRuleZh?: string;
   bannedCopyWordsZh?: string;
+  /** 11) LunarXuan/image-prompt-reverse 12-dimension visual-evidence reverse extraction */
+  reverseVisualAnchors?: string[];
+  reverseAnalysisZh?: {
+    categoryZh: string;
+    lightingEvidenceZh: string;
+    colorHierarchyZh: string;
+    materialityEvidenceZh: string;
+    compositionEvidenceZh: string;
+    postProcessingEvidenceZh: string;
+    decoupledSubjectNoteZh: string;
+  };
+  reverseStylePromptZh?: string;
   isCustomExtracted?: boolean;
   referenceThumbUrl?: string;
 }

@@ -12,11 +12,12 @@
  *   Feishu / OpenClaw / Codex / DSH pops live into the Kabuda Lumina Flow Waterfall!
  */
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Response } from 'express';
 import { getLuminaDataRoot } from './kabudaAuth';
+import { localMediaCache } from './localMediaCache';
 
 export type WorkspaceAssetSource = 'flow_ui' | 'mcp' | 'suite' | 'detail' | 'upload';
 export type WorkspaceAssetKind = 'flow_single' | 'suite_page' | 'detail_page' | 'product_ref';
@@ -34,6 +35,7 @@ export interface WorkspaceAssetRecord {
   kind: WorkspaceAssetKind;
   fileName: string;
   localFilePath: string;
+  sha256?: string;
   mimeType: string;
   bytes: number;
   width?: number;
@@ -207,33 +209,46 @@ class WorkspaceAssetStore {
     this.ensureLoaded();
     let buffer: Buffer;
     let mimeType = input.mimeType ?? 'image/png';
-    let ext = 'png';
 
     if (input.buffer && input.buffer.length > 0) {
       buffer = input.buffer;
-      if (mimeType.includes('jpeg') || mimeType.includes('jpg')) ext = 'jpg';
-      else if (mimeType.includes('webp')) ext = 'webp';
     } else if (input.imageDataUrl) {
-      const decoded = decodeImageDataUrl(input.imageDataUrl);
-      if (!decoded) {
-        throw new Error('saveImageAsset requires a base64 data URL or image buffer');
+      const localCached = localMediaCache.readLocalMediaAsBuffer(input.imageDataUrl);
+      if (localCached) {
+        buffer = localCached.buffer;
+        mimeType = localCached.mimeType;
+      } else {
+        const decoded = decodeImageDataUrl(input.imageDataUrl);
+        if (!decoded) {
+          throw new Error('saveImageAsset requires a base64 data URL, local media URL, or image buffer');
+        }
+        buffer = decoded.buffer;
+        mimeType = decoded.mimeType;
       }
-      buffer = decoded.buffer;
-      mimeType = decoded.mimeType;
-      ext = decoded.ext;
     } else {
       throw new Error('saveImageAsset requires imageDataUrl or buffer');
     }
 
+    const sha256 = createHash('sha256').update(buffer).digest('hex');
+    const cleanTitle = input.title.trim() || 'AI 生成图片';
+    // Deduplicate identical image already saved in workspace assets (zero duplicate multi-MB files!)
+    const existingSame = this.assets.find(
+      (a) => a.sha256 === sha256 && existsSync(a.localFilePath),
+    );
+    if (existingSame && existingSame.title === cleanTitle) {
+      return this.toPublicRecord(existingSame);
+    }
+
+    // Reuse canonical localMediaCache original file on disk so zero extra MBs are duplicated!
+    const persisted = localMediaCache.persistBuffer(buffer, mimeType, input.publicImageUrl);
     const id = `ast_${Date.now().toString(36)}_${randomUUID().slice(0, 8)}`;
-    const fileName = `${id}.${ext}`;
-    const localFilePath = path.join(getAssetsDir(), fileName);
-    writeFileSync(localFilePath, buffer);
+    const fileName = persisted.fileName;
+    const localFilePath = persisted.localPath;
 
     const dims = detectImageDimensions(buffer);
     const rec: WorkspaceAssetRecord = {
       id,
-      title: input.title.trim() || 'AI 生成图片',
+      title: cleanTitle,
       prompt: input.prompt.trim(),
       model: input.model,
       aspectRatio: input.aspectRatio || '1:1',
@@ -244,7 +259,8 @@ class WorkspaceAssetStore {
       kind: input.kind || 'flow_single',
       fileName,
       localFilePath,
-      mimeType,
+      sha256,
+      mimeType: persisted.mimeType,
       bytes: buffer.byteLength,
       width: dims.width,
       height: dims.height,
@@ -334,7 +350,13 @@ class WorkspaceAssetStore {
     const idx = this.assets.findIndex((item) => item.id === id);
     if (idx < 0) return false;
     const [removed] = this.assets.splice(idx, 1);
-    if (removed && existsSync(removed.localFilePath)) {
+    // Only unlink legacy workspace-assets files (never delete shared content-addressed media-cache files still referenced by projects)
+    if (
+      removed &&
+      existsSync(removed.localFilePath) &&
+      removed.localFilePath.startsWith(getAssetsDir()) &&
+      !this.assets.some((a) => a.localFilePath === removed.localFilePath)
+    ) {
       try {
         unlinkSync(removed.localFilePath);
       } catch {
@@ -362,6 +384,10 @@ class WorkspaceAssetStore {
     if (!trimmed) return '';
     if (trimmed.startsWith('data:image/')) {
       return trimmed;
+    }
+    const localMediaDataUrl = localMediaCache.readLocalMediaAsDataUrl(trimmed);
+    if (localMediaDataUrl) {
+      return localMediaDataUrl;
     }
     const localApiMatch = trimmed.match(/\/api\/workspace-assets\/(ast_[a-z0-9_]+)\/file/i);
     if (localApiMatch?.[1]) {

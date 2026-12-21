@@ -22,6 +22,7 @@ import {
   type KabudaAuthSessionView,
   type WorkspaceAssetItem,
 } from '../services/apiClient';
+import { toFullLocalMediaUrl, toLocalThumbUrl } from '../services/localMediaUrl';
 import {
   STUDIO_LIGHTING_PRESETS,
   type StudioLightingPreset,
@@ -459,9 +460,10 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
                     }`}
                   >
                     <img
-                      src={asset.localUrl}
+                      src={asset.transparent ? asset.localUrl : toLocalThumbUrl(asset.localUrl, 640)}
                       alt={asset.title}
                       loading="lazy"
+                      decoding="async"
                       className="block h-auto w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
                     />
 
@@ -669,8 +671,10 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
                   className="group relative flex items-center gap-2 rounded-xl border border-[#e5e7eb] bg-[#f8f9fb] p-1 pr-2.5"
                 >
                   <img
-                    src={ref.url}
+                    src={toLocalThumbUrl(ref.url, 240)}
                     alt={ref.label}
+                    loading="lazy"
+                    decoding="async"
                     className="h-10 w-10 rounded-lg object-cover"
                   />
                   <span className="max-w-[110px] truncate text-[12.5px] font-medium text-[#27272a]">
@@ -843,7 +847,7 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
               }`}
             >
               <img
-                src={lightboxAsset.localUrl}
+                src={toFullLocalMediaUrl(lightboxAsset.localUrl)}
                 alt={lightboxAsset.title}
                 className="max-h-[78vh] w-auto rounded-2xl object-contain shadow-md"
               />

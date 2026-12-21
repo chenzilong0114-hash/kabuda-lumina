@@ -96,6 +96,7 @@ import {
 import { KabudaClient, KabudaUpstreamError } from './kabudaClient';
 import { createLuminaMcpRouter } from './mcpServer';
 import { agentSoulStore } from './agentSoulStore';
+import { localMediaCache } from './localMediaCache';
 import { otaUpdater } from './otaUpdater';
 import { studioMemoryStore } from './studioMemoryStore';
 import { workspaceAssetStore } from './workspaceAssetStore';
@@ -451,9 +452,10 @@ app.post('/api/utils/normalize-upload', async (req: Request, res: Response) => {
   const outPath = path.join(os.tmpdir(), `lumina_out_${stamp}.jpg`);
 
   try {
-    // Already standard web image format? Pass right through on Windows/macOS/Linux!
+    // Already standard web image format? Persist straight to local disk cache and return compact local URL!
     if (safeExt === '.jpg' || safeExt === '.jpeg' || safeExt === '.png' || safeExt === '.webp') {
-      res.json({ ok: true, imageDataUrl: body.dataUrl });
+      const persisted = localMediaCache.persistDataUrl(body.dataUrl);
+      res.json({ ok: true, imageDataUrl: persisted?.localUrl ?? body.dataUrl });
       return;
     }
     await fs.writeFile(inPath, Buffer.from(b64, 'base64'));
@@ -472,9 +474,10 @@ app.post('/api/utils/normalize-upload', async (req: Request, res: Response) => {
         outPath,
       ]);
       const jpgBuf = await fs.readFile(outPath);
+      const persisted = localMediaCache.persistBuffer(jpgBuf, 'image/jpeg');
       res.json({
         ok: true,
-        imageDataUrl: `data:image/jpeg;base64,${jpgBuf.toString('base64')}`,
+        imageDataUrl: persisted.localUrl,
       });
       return;
     }
@@ -482,9 +485,10 @@ app.post('/api/utils/normalize-upload', async (req: Request, res: Response) => {
     try {
       await execFileAsync('magick', [inPath, '-resize', '1536x1536>', '-quality', '90', outPath]);
       const jpgBuf = await fs.readFile(outPath);
+      const persisted = localMediaCache.persistBuffer(jpgBuf, 'image/jpeg');
       res.json({
         ok: true,
-        imageDataUrl: `data:image/jpeg;base64,${jpgBuf.toString('base64')}`,
+        imageDataUrl: persisted.localUrl,
       });
       return;
     } catch {
@@ -741,6 +745,10 @@ app.post('/api/brand/extract-dna', async (req: Request, res: Response) => {
     brandNameHint: body.brandNameHint,
     model: body.model,
   });
+  if (result.ok && result.brandDna) {
+    const upserted = studioMemoryStore.upsertBrandDnaAsset(result.brandDna, { setAsDefault: true });
+    result.brandDna = upserted.saved;
+  }
   res.json(result);
 });
 
@@ -1397,8 +1405,12 @@ app.post('/api/workspace-assets/upload', (req: Request, res: Response) => {
     title?: string;
     tags?: string[];
   };
-  if (typeof body.imageDataUrl !== 'string' || !body.imageDataUrl.startsWith('data:image/')) {
-    sendBadRequest(res, '缺少有效的 imageDataUrl（必须为 base64 图片）');
+  if (
+    typeof body.imageDataUrl !== 'string' ||
+    (!body.imageDataUrl.startsWith('data:image/') &&
+      !localMediaCache.isLocalMediaUrl(body.imageDataUrl))
+  ) {
+    sendBadRequest(res, '缺少有效的 imageDataUrl（支持 base64 图片或本地缓存路径）');
     return;
   }
   const saved = workspaceAssetStore.saveImageAsset({
@@ -1433,6 +1445,68 @@ app.get('/api/workspace-assets', (req: Request, res: Response) => {
   });
 });
 
+/* ============================================================================
+ * Local-First Zero-Bandwidth Media Cache Routes (/api/media/*)
+ * ============================================================================ */
+
+app.get('/api/media/file/:fileName', async (req: Request, res: Response) => {
+  const fileName = String(req.params.fileName ?? '').trim();
+  const originalPath = localMediaCache.getOriginalPath(fileName);
+  if (!originalPath) {
+    res.status(404).json({ ok: false, error: 'Cached media file not found' });
+    return;
+  }
+  await localMediaCache.streamCachedFileResponse(
+    req,
+    res,
+    originalPath,
+    fileName.replace(/\.[^.]+$/, ''),
+  );
+});
+
+app.post('/api/media/cache', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { input?: string };
+  const input = typeof body.input === 'string' ? body.input.trim() : '';
+  if (!input) {
+    sendBadRequest(res, '缺少有效的图片 input');
+    return;
+  }
+  if (localMediaCache.isLocalMediaUrl(input)) {
+    const fileName = localMediaCache.extractFileNameFromUrl(input)!;
+    res.json({ ok: true, localUrl: `/api/media/file/${fileName}`, deduped: true });
+    return;
+  }
+  if (input.startsWith('data:image/')) {
+    const persisted = localMediaCache.persistDataUrl(input);
+    if (!persisted) {
+      sendBadRequest(res, '无效的 base64 图片格式');
+      return;
+    }
+    res.json({
+      ok: true,
+      localUrl: persisted.localUrl,
+      fileName: persisted.fileName,
+      bytes: persisted.bytes,
+      deduped: persisted.deduped,
+    });
+    return;
+  }
+  if (/^https?:\/\//i.test(input)) {
+    const localUrl = await kabudaClient.cacheRemoteImageToLocalDisk(input);
+    res.json({
+      ok: true,
+      localUrl,
+      cachedLocally: localMediaCache.isLocalMediaUrl(localUrl),
+    });
+    return;
+  }
+  sendBadRequest(res, '不支持的图片输入格式');
+});
+
+app.get('/api/media/stats', (_req: Request, res: Response) => {
+  res.json({ ok: true, stats: localMediaCache.getStats() });
+});
+
 app.get('/api/workspace-assets/:id/file', async (req: Request, res: Response) => {
   const id = String(req.params.id ?? '').trim();
   const asset = workspaceAssetStore.getAsset(id);
@@ -1440,15 +1514,7 @@ app.get('/api/workspace-assets/:id/file', async (req: Request, res: Response) =>
     res.status(404).json({ ok: false, error: 'Asset not found' });
     return;
   }
-  try {
-    const buf = await fs.readFile(asset.localFilePath);
-    res.setHeader('Content-Type', asset.mimeType || 'image/png');
-    res.setHeader('Content-Length', String(buf.byteLength));
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-    res.send(buf);
-  } catch {
-    res.status(404).json({ ok: false, error: 'Asset file missing on disk' });
-  }
+  await localMediaCache.streamCachedFileResponse(req, res, asset.localFilePath, asset.sha256?.slice(0, 24) || asset.id);
 });
 
 app.delete('/api/workspace-assets/:id', (req: Request, res: Response) => {

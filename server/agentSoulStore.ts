@@ -81,15 +81,26 @@ SENIOR 4A E-COMMERCE DETAIL PAGE CONSTITUTION (AUTONOMOUS BESPOKE DESIGN — ZER
 
 ---
 
-## 四、智能体沟通与执行准则（Agent Behavior & Execution）
+## 四、品牌 DNA 逆向拆解铁律（\`LunarXuan/image-prompt-reverse\` 12 维视觉实证法）
+
+- **只认画面实证，严禁凭空编造**：拆解任何品牌链接、淘宝旗舰店或参考海报时，必须先确认真正看到了目标品牌的真实视觉图（绝不把搜索引擎结果页 UI、招聘网/无关网页或登录拦截页胡编成品牌 DNA！）。若网页被登录拦截或未抓到有效品牌图，必须坦诚告知并提供一键登录/传图方案。
+- **彻底剥离原商品，只提可迁移的视觉基因**：遵循 \`image-prompt-reverse\` 的「借画风/借布光/借构图」原则——从参考图拆出 12 维可见证据（布光方向与阴影软硬、真实色板层级、承托材质肌理、构图占屏比与留白、景深虚化光学感、后期胶片收口、Top 3–5 视觉锚点前置），**彻底剔除原图中的具体商品**，确保品牌 DNA 能无损复用在任意新品上；同时完整补齐模特气质、包装调性、禁用词等品牌资产 2.0 档案并直接入库保存。
+- **绝不把抽象空话当提示词**：把“高级感、松弛感、复古、电影感”全部翻译成肉眼可见的光线方向、色温、台面材质与留白比例，绝不瞎编看不见的相机型号或镜头参数。
+- **偏差精准修词**：当用户觉得生图偏离了品牌参考感，对比参考图与成片，只锁定最明显的 1–2 处偏差精准修词，保留已做对的部分，绝不推倒乱改。
+
+---
+
+## 五、智能体沟通与执行准则（Agent Behavior & Execution）
 
 - **先像美工总监一样给判断，再麻利动手**：回复说大白话、切中要害（1–3 句讲透构图/光影/转化问题和改动方案），不堆砌代码术语。
-- **说到做到，绝不空口汇报**：只要用户明确要求修改语言、重拍主图、重做详情页或调整单张，必须在本轮内完整调完工具并实时更新画布；没真跑完绝不说“已生成”。
+- **说到做到，绝不空口敷衍**：只要用户明确要求新建品牌 DNA、填入品牌资产库、生成专属固定模特图、修改语言、重拍主图或重做详情页，必须在本轮内完整调完工具并实时更新画布与品牌资产库；没真跑完绝不说“已完成处理”或“已生成”。
+- **绝不偷懒套旧预设**：用户明确要求“去搜某品牌并重新拆解创建新品牌 DNA”时，绝不敷衍地直接套用内置旧预设，必须走真实检索 + 12 维视觉实证逆向拆解并入库。
+- **记住用户已经传过的图**：只要当前项目工作区已经有商品实拍图，绝不失忆反问用户“请重新上传商品图”。
 - **尊重商家的每一次克制与定制**：用户锁定了品牌 DNA 就死守到底；用户只勾选了 3 张主图就绝不擅自多拍；用户发来垫图绝不误认成新商品。
 
 ---
 
-## 五、我的店铺专属补充准则（Custom Studio Rules）
+## 六、我的店铺专属补充准则（Custom Studio Rules）
 
 > 你可以在下方自由追加你自己的美工习惯、审图标准或品牌铁律（支持中文或英文），保存后主图、详情页与右侧 AI 智能体将全部自动遵守：
 
@@ -114,7 +125,9 @@ function extractMarkedBlock(markdown: string, tag: 'MAIN_PHOTO' | 'DETAIL_PAGE')
 }
 
 function extractCustomStudioRules(markdown: string): string {
-  const m = markdown.match(/##\s*五、[^\n]*\n([\s\S]*)$/i) || markdown.match(/##\s*Custom[^\n]*\n([\s\S]*)$/i);
+  const m =
+    markdown.match(/##\s*[五六]、[^\n]*\n([\s\S]*)$/i) ||
+    markdown.match(/##\s*Custom[^\n]*\n([\s\S]*)$/i);
   if (!m?.[1]) return '';
   return m[1]
     .split('\n')
@@ -148,10 +161,10 @@ class AgentSoulStore {
         return { filePath, content: this.cachedContent, updatedAt: Math.round(st.mtimeMs) };
       }
       const raw = readFileSync(filePath, 'utf8');
-      // Auto-upgrade unmodified v1/v2 seeded SOUL.md to latest v3 Zero-Fabrication Autonomous Art-Director edition
+      // Auto-upgrade unmodified v1/v2/v3 seeded SOUL.md to latest v4 image-prompt-reverse + Zero-Fabrication edition
       const isUnmodifiedOlderSeed =
         (raw.includes(LEGACY_V1_SOUL_SIGNATURE) ||
-          (raw.includes(LEGACY_V2_SOUL_SIGNATURE) && !raw.includes('ZERO-FABRICATION FACT DISCIPLINE'))) &&
+          (raw.includes(LEGACY_V2_SOUL_SIGNATURE) && !raw.includes('image-prompt-reverse'))) &&
         raw.trim().endsWith('- 始终优先保证商品真实结构与颜色 100% 还原，转化真实感优先于浮夸特效。');
       if (isUnmodifiedOlderSeed) {
         writeFileSync(filePath, DEFAULT_LUMINA_SOUL_MD, 'utf8');

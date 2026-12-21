@@ -1304,12 +1304,25 @@ export const BrandDnaModal: React.FC<BrandDnaModalProps> = ({
                         )}
                       </div>
 
-                      {/* Visual Hammer + Palette */}
-                      <div className="mt-2.5 space-y-1 rounded-xl bg-[#f8f9fb]/90 p-2.5 text-[12px] text-[#52525b]">
+                      {/* Visual Hammer + Palette + LunarXuan/image-prompt-reverse Visual Anchors */}
+                      <div className="mt-2.5 space-y-1.5 rounded-xl bg-[#f8f9fb]/90 p-2.5 text-[12px] text-[#52525b]">
                         <div className="line-clamp-2">
                           <strong className="text-[#18181b]">风格视觉锤：</strong>
                           {dna.visualHammer.summaryZh}
                         </div>
+                        {dna.reverseVisualAnchors && dna.reverseVisualAnchors.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {dna.reverseVisualAnchors.slice(0, 3).map((anchor, idx) => (
+                              <span
+                                key={idx}
+                                className="inline-block max-w-full truncate rounded-md bg-white px-1.5 py-0.5 text-[10.5px] text-[#334155] ring-1 ring-[#e2e8f0]"
+                                title={anchor}
+                              >
+                                ⚓ {anchor}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         {dna.modelStyleNoteZh && (
                           <div className="line-clamp-1">
                             <strong className="text-[#18181b]">模特标准：</strong>

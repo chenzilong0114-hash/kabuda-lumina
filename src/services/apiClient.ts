@@ -568,6 +568,7 @@ export interface FreeAgentStreamPayload {
     productBrief?: ProductAnalysisBrief | null;
     activeBrandDna?: BrandDnaProfile | null;
     styleReferenceImageUrl?: string | null;
+    recentUploadedProductUrls?: string[];
     suitePages?: Array<{
       pageIndex: number;
       role: SuiteRole;

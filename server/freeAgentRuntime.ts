@@ -68,6 +68,8 @@ export interface FreeAgentWorkspaceSnapshot {
   productBrief?: ProductAnalysisBrief | null;
   activeBrandDna?: BrandDnaProfile | null;
   styleReferenceImageUrl?: string | null;
+  /** Product photos previously uploaded in this project/chat even if analysis was interrupted. */
+  recentUploadedProductUrls?: string[];
   suitePages?: Array<{
     pageIndex: number;
     role: SuiteRole;
@@ -156,7 +158,9 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   rebuild_detail_page: '重建 6 屏商业详情页',
   director_3d_shoot: '3D 导演台打光/换机位',
   check_product_consistency: 'AI 产品一致性核验',
-  manage_brand_dna: '品牌 DNA 锁定与提取',
+  manage_brand_dna: '品牌 DNA 与品牌资产库管理',
+  generate_brand_asset_visual: '生成并绑定品牌专属视觉资产',
+  revise_prompt_from_comparison: '按参考图偏差精准修词',
   search_web_or_brand: '联网搜索与网页拆解',
   open_workspace_tool: '打开画布精修工具',
   manage_studio_memory: '读写店铺长期记忆',
@@ -496,19 +500,50 @@ const FREE_AGENT_TOOLS: OpenAIToolDefinition[] = [
     function: {
       name: 'manage_brand_dna',
       description:
-        '锁定/切换预设品牌 DNA（如“建筑琥珀”、“山野松弛”、“东方诗意”、“先锋几何”、“默认品牌 DNA”），或从参考海报/当前商品一键提取专属默认品牌 DNA 并永久持久化。注意：若用户已锁定某 DNA 且未要求更换，切勿随意调用！',
+        '管理品牌 DNA 与「品牌资产库（savedBrandDnas）」。支持：1) save_or_update_brand_asset：将当前或新拆解的品牌信息完整写入/更新到品牌资产库（含品牌名、色板、留白、光影、模特规范、包装规范、文案禁忌等）并激活；2) extract_from_attachments / extract_from_current_product：调用 LunarXuan/image-prompt-reverse 12 维视觉实证逆向拆解参考图并自动入库；3) lock_preset：仅在用户明确要求套用某个内置预设时使用（严禁用户要新建/拆解专属品牌 DNA 时偷懒用 lock_preset 敷衍！）；4) unlock：解除锁定。',
       parameters: {
         type: 'object',
         properties: {
           action: {
             type: 'string',
-            enum: ['lock_preset', 'extract_from_attachments', 'extract_from_current_product', 'unlock'],
+            enum: [
+              'save_or_update_brand_asset',
+              'extract_from_attachments',
+              'extract_from_current_product',
+              'lock_preset',
+              'unlock',
+            ],
           },
           presetIdOrName: {
             type: 'string',
-            description: '预设名或 ID（如“建筑琥珀”、“dna_aesop_botanical”、“山野松弛”）',
+            description: '仅 lock_preset 时使用：内置预设名或 ID（如“建筑琥珀”、“山野松弛”）',
           },
-          brandNameHint: { type: 'string', description: '提取专属 DNA 时的品牌命名提示' },
+          brandNameHint: { type: 'string', description: '品牌 DNA 名称（如“Songmont 山下有松 · 东方静奢工艺”）' },
+          brandEnglishName: { type: 'string', description: '品牌英文名或标识（如 SONGMONT）' },
+          brandSloganZh: { type: 'string', description: '品牌中文 Slogan' },
+          positioningTagline: { type: 'string', description: '一句话品牌 KV 定位' },
+          targetAudienceZh: { type: 'string', description: '核心目标客群' },
+          surfaceHex: { type: 'string', description: '主背景色 #RRGGBB' },
+          primaryTextHex: { type: 'string', description: '主标题字色 #RRGGBB' },
+          secondaryTextHex: { type: 'string', description: '副标题字色 #RRGGBB' },
+          accentBgHex: { type: 'string', description: '强调色胶囊底色 #RRGGBB' },
+          accentTextHex: { type: 'string', description: '强调色胶囊字色 #RRGGBB' },
+          negativeSpaceRuleZh: { type: 'string', description: '留白与构图网格法则' },
+          visualHammerSummaryZh: { type: 'string', description: '标志性视觉锤中文总结' },
+          scenePromptDirectiveEn: { type: 'string', description: '前置 Top 3-5 视觉锚点的纯风格英文提示词（不含具体商品）' },
+          lightingSignatureEn: { type: 'string', description: '英文布光规范' },
+          copyToneZh: { type: 'string', description: '品牌文案语调' },
+          prohibitedElementsEn: { type: 'string', description: '英文画面避雷禁忌' },
+          modelStyleNoteZh: { type: 'string', description: '专属固定模特人设、气质、穿搭与妆发规范' },
+          packagingStyleNoteZh: { type: 'string', description: '品牌包装/礼盒质感规范' },
+          cameraStyleNoteZh: { type: 'string', description: '光学景深、胶片颗粒与影调收口说明' },
+          compositionRuleZh: { type: 'string', description: '构图占屏比与焦点规则' },
+          customDirectiveZh: { type: 'string', description: '附加执行硬规则' },
+          bannedCopyWordsZh: { type: 'string', description: '品牌禁用词（顿号分隔）' },
+          logoPlacement: {
+            type: 'string',
+            enum: ['none', 'corner_subtle', 'packaging_only', 'all_main_subtle'],
+          },
           attachmentIndices: {
             type: 'array',
             items: { type: 'number' },
@@ -522,8 +557,72 @@ const FREE_AGENT_TOOLS: OpenAIToolDefinition[] = [
   {
     type: 'function',
     function: {
+      name: 'generate_brand_asset_visual',
+      description:
+        '根据当前锁定（或刚写入）的品牌 DNA 视觉基因，专门生成并自动绑定到「品牌资产库」的专属参考图：1) assetKind="model" 生成品牌专属固定模特参考图（用于全套上身图锁定统一模特颜值/气质/穿搭控制！）；2) assetKind="packaging" 生成品牌专属礼盒/包装参考图；3) assetKind="style_board" 生成品牌 KV 场景风格情绪垫图。生成后会自动持久化到品牌资产库并在对话中展示成图！',
+      parameters: {
+        type: 'object',
+        properties: {
+          assetKind: {
+            type: 'string',
+            enum: ['model', 'packaging', 'style_board'],
+            description: '资产类型：model=品牌固定模特参考图控制，packaging=品牌包装礼盒参考图，style_board=品牌场景风格参考板',
+          },
+          promptEn: {
+            type: 'string',
+            description:
+              '详尽的英文商业摄影提示词（前置品牌 DNA 的核心光影、色调、质感与模特人设/穿搭/背景，不含任何文字水印）',
+          },
+          styleNoteZh: {
+            type: 'string',
+            description: '同步写入品牌资产库的中文模特/包装风格规范说明',
+          },
+          aspectRatio: {
+            type: 'string',
+            enum: ['3:4', '1:1', '4:5', '9:16'],
+            description: '画幅比例（模特图推荐 3:4，包装图推荐 1:1 或 3:4）',
+          },
+          bindToBrandDna: {
+            type: 'boolean',
+            description: '是否自动绑定到当前品牌 DNA 资产库（默认 true）',
+          },
+        },
+        required: ['assetKind', 'promptEn'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'revise_prompt_from_comparison',
+      description:
+        '执行 LunarXuan/image-prompt-reverse 的「根据生成结果修词」：视觉对比目标品牌参考图/垫图与当前画布成片，只锁定最明显的 1-2 处视觉偏差并保留做对的部分，输出精准修正后的提示词。当用户反馈“生成的图跟参考风格/品牌DNA不像、偏暗、太硬、比例偏大”时调用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          pageIndex: {
+            type: 'number',
+            description: '要诊断修词的目标画布页 0-based 索引（默认当前页）',
+          },
+          userFeedbackZh: {
+            type: 'string',
+            description: '用户指出的不满意或偏差点',
+          },
+          autoReshoot: {
+            type: 'boolean',
+            description: '修词完成后是否立即用新提示词重拍该页（用户明确要求马上改图时设 true）',
+          },
+        },
+        required: ['userFeedbackZh'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'search_web_or_brand',
-      description: '调用内置浏览器或联网实时检索拆解淘宝/天猫/品牌官网视觉风格。仅在用户提供链接或明确要求联网查竞品/拆解品牌风格时使用。',
+      description:
+        '调用内置浏览器实时检索或打开淘宝/天猫/小红书/品牌官网，并按 LunarXuan/image-prompt-reverse 12 维视觉实证法拆解真实品牌画面与沉淀品牌 DNA。注意：用户提到“看淘宝链接/淘宝旗舰店/天猫店铺”时，mode 必须用 "taobao_search"（有具体 URL 则用 "inspect_url"），不要用 "web_search"！',
       parameters: {
         type: 'object',
         properties: {
@@ -532,10 +631,13 @@ const FREE_AGENT_TOOLS: OpenAIToolDefinition[] = [
             enum: ['inspect_url', 'web_search', 'taobao_search'],
           },
           url: { type: 'string' },
-          query: { type: 'string' },
+          query: {
+            type: 'string',
+            description: '简洁精准的品牌或旗舰店搜索词（例如 "Songmont 山下有松 官方旗舰店"；切勿塞入“分析排版链接品牌dna”等干扰词！）',
+          },
           extractBrandDna: {
             type: 'boolean',
-            description: '是否顺便把搜到的风格提取为品牌 DNA（仅用户明确要提取新 DNA 时设 true，切勿擅自覆盖已锁定的 DNA）',
+            description: '是否将拆解出的真实视觉基因直接创建为全新品牌 DNA 并入库（用户要求拆解/复刻/新建品牌 DNA 时必须设 true）',
           },
         },
         required: ['mode'],
@@ -678,7 +780,15 @@ function summarizeArgsZh(name: string, args: Record<string, unknown>): string {
     case 'director_3d_shoot':
       return [args.mode, args.lightingPresetId, args.cameraPresetId].filter(Boolean).join(' · ');
     case 'manage_brand_dna':
-      return String(args.presetIdOrName || args.brandNameHint || args.action || '');
+      return String(args.brandNameHint || args.presetIdOrName || args.action || '');
+    case 'generate_brand_asset_visual':
+      return args.assetKind === 'model'
+        ? '生成并绑定品牌固定模特图'
+        : args.assetKind === 'packaging'
+          ? '生成并绑定品牌包装参考图'
+          : '生成品牌风格参考板';
+    case 'revise_prompt_from_comparison':
+      return `第 ${Number(args.pageIndex ?? 0) + 1} 张偏差修词`;
     case 'open_workspace_tool':
       return String(args.action || '');
     default:
@@ -698,12 +808,22 @@ function buildFreeAgentSystemPrompt(params: {
     workspace.styleReferenceImageUrl || brief?.styleReferenceImageUrl,
   );
 
+  const existingProductRefCount = Math.max(
+    brief?.referenceImageUrls?.length ?? 0,
+    workspace.recentUploadedProductUrls?.length ?? 0,
+  );
+  const savedBrandNames = (studioMemoryStore.getSnapshot().storeProfile.savedBrandDnas ?? []).map(
+    (d) => `${d.brandName}(${d.id})`,
+  );
+
   const stateSummary = {
     currentView: workspace.canvaViewMode || 'suite_grid',
-    hasProduct: Boolean(brief),
+    hasProduct: Boolean(brief) || existingProductRefCount > 0,
+    hasAnalyzedProductBrief: Boolean(brief?.productName && brief.productName !== '待识别商品'),
     productName: brief?.productName ?? null,
     industry: brief?.industryLabel ?? null,
-    productRefCount: brief?.referenceImageUrls?.length ?? 0,
+    productRefCount: existingProductRefCount,
+    savedBrandAssetsLibrary: savedBrandNames,
     selectedRoles: (brief?.selectedRoles ?? DEFAULT_SUITE_ROLES).map(
       (r) => `${r}(${getRoleLabelZh(r, brief)})`,
     ),
@@ -765,9 +885,11 @@ function buildFreeAgentSystemPrompt(params: {
 1. **绝对分清「商品原图」与「参考垫图」**：
    - 当工作区已有商品（hasProduct=true）时，用户后续发来单张场景/模特/构图图，或者在话里提到“垫图 / 底图 / 参考图 / 第二张做垫图 / 照着这张背景”，**必须调用 \`set_scene_underlay\`，严禁调用 \`register_or_analyze_product\` 覆盖当前商品**！
    - 若用户一次发来 2 张图并说“第一张产品、第二张垫图”，则先对附件 0 调 \`register_or_analyze_product\`，再对附件 1 调 \`set_scene_underlay\`！
-2. **死守用户已锁定的品牌 DNA（绝不擅自另起新模板）**：
-   - 只要 \`lockedBrandDna\` 不为空（例如「${activeBrandDna?.brandName ?? '默认品牌 DNA'}」），所有生图、套图和重拍必须严格沿用它。
-   - **严禁擅自调用 \`manage_brand_dna\` 或 \`search_web_or_brand(extractBrandDna=true)\` 去覆盖它**，除非用户明确说要切换/提取另一个品牌！
+2. **死守品牌 DNA & 绝不偷懒套旧预设 & 完整写入品牌资产库**：
+   - 只要 \`lockedBrandDna\` 不为空且用户**没有**要求换品牌，所有生图和重拍严格沿用它，绝不擅自覆盖。
+   - **当用户明确要求“去搜某品牌/淘宝链接、拆解风格并创建新的品牌 DNA”时**：**严禁偷懒调 \`manage_brand_dna(action='lock_preset')\` 套用内置旧预设敷衍！** 必须走 \`search_web_or_brand(mode='taobao_search' 或 'inspect_url', extractBrandDna=true)\` 进行真实 12 维视觉实证逆向拆解（\`image-prompt-reverse\`）；若返回 \`evidenceValid=false\` 或需要登录确认，必须坦诚如实汇报，**绝对禁止凭空编造“已深度拆解淘宝旗舰店”！**
+   - **当用户说“填入品牌资产 / 写进品牌资产库 / 补全品牌信息 / 根据风格生成固定模特图控制”时**：必须立即在同一轮里调用 \`manage_brand_dna(action='save_or_update_brand_asset', ...)\` 把完整品牌规范写入品牌资产库，并调用 \`generate_brand_asset_visual(assetKind='model', bindToBrandDna=true, ...)\` 真正生成专属固定模特参考图并绑定！
+   - **记住用户已经上传过的商品实拍图**：只要 \`productRefCount > 0\`，说明当前项目里**已经有商品实拍图**！需要识别商品时直接调 \`register_or_analyze_product\`（工具会自动读取项目里已上传的实拍图），**严禁失忆反问用户“请重新上传商品实拍图”！**
 3. **主图 100% 纯净无文字遮挡**：
    - 生成主图/单图一律不要在画面中生成文字、标题、价格签或杂乱贴纸；若当前已有遮挡文字且用户嫌乱，直接调 \`clear_blocking_text\`。
 4. **套图完全按用户意愿定制，不强行默认全拍 5 张**：
@@ -972,15 +1094,24 @@ export async function runFreeAgentStream(params: {
               .map((a, i) => (a.role !== 'underlay' ? i : -1))
               .filter((i) => i >= 0);
         const chosen = requestedIndices.map((i) => attachments[i]!).filter(Boolean);
-        if (chosen.length === 0) {
+        const fallbackWorkspaceRefs = (
+          currentBrief?.referenceImageUrls?.length
+            ? currentBrief.referenceImageUrls
+            : (req.workspace?.recentUploadedProductUrls ?? [])
+        ).filter((u) => Boolean(u && !u.startsWith('data:image/svg+xml')));
+
+        const refUrls =
+          chosen.length > 0 ? chosen.map((c) => c.dataUrl) : fallbackWorkspaceRefs.slice(0, 6);
+
+        if (refUrls.length === 0) {
           return {
             ok: false,
-            summaryZh: '本轮没有标记为商品原图的附件',
-            payload: { ok: false, error: '没有可用于识别的商品附件，请让用户提供商品实拍图' },
+            summaryZh: '当前工作区与本轮附件均未检测到商品实拍图',
+            payload: { ok: false, error: '当前工作区还没有商品实拍图，请先上传 1~6 张商品照片' },
           };
         }
 
-        if (args.appendOnly === true && currentBrief) {
+        if (args.appendOnly === true && currentBrief && chosen.length > 0) {
           const mergedRefs = [
             ...(currentBrief.referenceImageUrls ?? []),
             ...chosen.map((c) => c.dataUrl),
@@ -994,7 +1125,6 @@ export async function runFreeAgentStream(params: {
           };
         }
 
-        const refUrls = chosen.map((c) => c.dataUrl);
         const res = await kabudaClient.analyzeProduct({
           imageDataUrl: refUrls[0]!,
           referenceImageUrls: refUrls,
@@ -1602,17 +1732,129 @@ export async function runFreeAgentStream(params: {
           emit('workspace_patch', { brandDna: matched, refreshMemory: true });
           return {
             ok: true,
-            summaryZh: `已锁定默认品牌 DNA「${matched.brandName}」`,
+            summaryZh: `已锁定内置品牌 DNA「${matched.brandName}」`,
             payload: { ok: true, brandName: matched.brandName, id: matched.id },
           };
         }
+
+        if (action === 'save_or_update_brand_asset') {
+          const baseDna: BrandDnaProfile = currentBrandDna ??
+            studioMemoryStore.getSnapshot().storeProfile.defaultBrandDna ?? {
+              id: `dna_custom_${Date.now().toString(36)}`,
+              brandName:
+                typeof args.brandNameHint === 'string' && args.brandNameHint.trim()
+                  ? args.brandNameHint.trim()
+                  : '我的专属品牌 DNA',
+              positioningTagline: '专属品牌视觉识别与电商拍摄规范',
+              palette: {
+                surfaceHex: '#F7F6F2',
+                primaryTextHex: '#1A1A1A',
+                secondaryTextHex: '#6B6760',
+                accentBgHex: '#1A1A1A',
+                accentTextHex: '#FFFFFF',
+              },
+              typography: {
+                headingFontFamily: '"PingFang SC", "Inter", sans-serif',
+                headingWeight: 600,
+                letterSpacing: 2,
+                layoutAlign: 'center',
+                negativeSpaceRuleZh: '38% 呼吸留白 · 现代极简网格',
+              },
+              visualHammer: {
+                summaryZh: '自然柔光与高级质感承托台面',
+                scenePromptDirectiveEn:
+                  'minimalist commercial e-commerce photography, natural tactile surfaces, balanced negative space, refined low-saturation grading',
+                lightingSignatureEn: 'soft diffused natural daylight with feathered contact shadows',
+              },
+              copyTone: { toneZh: '克制高级、突出真实工艺与质感' },
+              prohibitedElementsEn: 'cluttered promo badges, harsh flash reflections, neon colors',
+              isCustomExtracted: true,
+            };
+
+          const hexIf = (v: unknown, fb: string) =>
+            typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim().toUpperCase() : fb;
+          const strIf = (v: unknown) =>
+            typeof v === 'string' && v.trim().length > 0 ? v.trim() : undefined;
+
+          const updated: BrandDnaProfile = {
+            ...baseDna,
+            id:
+              baseDna.isCustomExtracted && baseDna.id
+                ? baseDna.id
+                : `dna_custom_${Date.now().toString(36)}`,
+            brandName: strIf(args.brandNameHint) ?? baseDna.brandName,
+            brandEnglishName: strIf(args.brandEnglishName) ?? baseDna.brandEnglishName,
+            brandSloganZh: strIf(args.brandSloganZh) ?? baseDna.brandSloganZh,
+            positioningTagline: strIf(args.positioningTagline) ?? baseDna.positioningTagline,
+            targetAudienceZh: strIf(args.targetAudienceZh) ?? baseDna.targetAudienceZh,
+            palette: {
+              surfaceHex: hexIf(args.surfaceHex, baseDna.palette.surfaceHex),
+              primaryTextHex: hexIf(args.primaryTextHex, baseDna.palette.primaryTextHex),
+              secondaryTextHex: hexIf(args.secondaryTextHex, baseDna.palette.secondaryTextHex),
+              accentBgHex: hexIf(args.accentBgHex, baseDna.palette.accentBgHex),
+              accentTextHex: hexIf(args.accentTextHex, baseDna.palette.accentTextHex),
+            },
+            typography: {
+              ...baseDna.typography,
+              negativeSpaceRuleZh:
+                strIf(args.negativeSpaceRuleZh) ?? baseDna.typography.negativeSpaceRuleZh,
+            },
+            visualHammer: {
+              summaryZh: strIf(args.visualHammerSummaryZh) ?? baseDna.visualHammer.summaryZh,
+              scenePromptDirectiveEn:
+                strIf(args.scenePromptDirectiveEn) ?? baseDna.visualHammer.scenePromptDirectiveEn,
+              lightingSignatureEn:
+                strIf(args.lightingSignatureEn) ?? baseDna.visualHammer.lightingSignatureEn,
+            },
+            copyTone: {
+              toneZh: strIf(args.copyToneZh) ?? baseDna.copyTone.toneZh,
+            },
+            prohibitedElementsEn:
+              strIf(args.prohibitedElementsEn) ?? baseDna.prohibitedElementsEn,
+            modelStyleNoteZh: strIf(args.modelStyleNoteZh) ?? baseDna.modelStyleNoteZh,
+            packagingStyleNoteZh: strIf(args.packagingStyleNoteZh) ?? baseDna.packagingStyleNoteZh,
+            cameraStyleNoteZh: strIf(args.cameraStyleNoteZh) ?? baseDna.cameraStyleNoteZh,
+            compositionRuleZh: strIf(args.compositionRuleZh) ?? baseDna.compositionRuleZh,
+            customDirectiveZh: strIf(args.customDirectiveZh) ?? baseDna.customDirectiveZh,
+            bannedCopyWordsZh: strIf(args.bannedCopyWordsZh) ?? baseDna.bannedCopyWordsZh,
+            ...(args.logoPlacement === 'none' ||
+            args.logoPlacement === 'corner_subtle' ||
+            args.logoPlacement === 'packaging_only' ||
+            args.logoPlacement === 'all_main_subtle'
+              ? { logoPlacement: args.logoPlacement }
+              : {}),
+            isCustomExtracted: true,
+          };
+
+          const upserted = studioMemoryStore.upsertBrandDnaAsset(updated, { setAsDefault: true });
+          currentBrandDna = upserted.saved;
+          if (currentBrief) currentBrief = { ...currentBrief, brandDna: upserted.saved };
+          emit('workspace_patch', { brandDna: upserted.saved, refreshMemory: true });
+          return {
+            ok: true,
+            summaryZh: `已写入品牌资产库并锁定「${upserted.saved.brandName}」（共 ${upserted.savedBrandDnas.length} 套品牌资产）`,
+            payload: {
+              ok: true,
+              id: upserted.saved.id,
+              brandName: upserted.saved.brandName,
+              savedCount: upserted.savedBrandDnas.length,
+              hasModelReference: Boolean(upserted.saved.modelReferenceUrl),
+              modelStyleNoteZh: upserted.saved.modelStyleNoteZh ?? null,
+            },
+          };
+        }
+
         const sourceUrls =
           action === 'extract_from_attachments'
             ? (Array.isArray(args.attachmentIndices)
                 ? args.attachmentIndices.map((i) => attachments[Number(i)]?.dataUrl)
                 : attachments.map((a) => a.dataUrl)
               ).filter((u): u is string => Boolean(u))
-            : (currentBrief?.referenceImageUrls ?? [])
+            : (
+                currentBrief?.referenceImageUrls?.length
+                  ? currentBrief.referenceImageUrls
+                  : (req.workspace?.recentUploadedProductUrls ?? [])
+              )
                 .filter((u) => !u.startsWith('data:image/svg+xml'))
                 .slice(0, 3);
         if (sourceUrls.length === 0) {
@@ -1633,20 +1875,236 @@ export async function runFreeAgentStream(params: {
           model: agentModel,
         });
         totalCostCny += res.costCny;
-        const extracted: BrandDnaProfile = {
-          ...res.brandDna,
-          isCustomExtracted: true,
-          referenceThumbUrl: sourceUrls[0],
-        };
-        currentBrandDna = extracted;
-        studioMemoryStore.updateStoreProfile({ defaultBrandDna: extracted });
-        if (currentBrief) currentBrief = { ...currentBrief, brandDna: extracted };
-        emit('workspace_patch', { brandDna: extracted, refreshMemory: true });
+        const upserted = studioMemoryStore.upsertBrandDnaAsset(
+          {
+            ...res.brandDna,
+            isCustomExtracted: true,
+            referenceThumbUrl: res.brandDna.referenceThumbUrl || sourceUrls[0],
+          },
+          { setAsDefault: true },
+        );
+        currentBrandDna = upserted.saved;
+        if (currentBrief) currentBrief = { ...currentBrief, brandDna: upserted.saved };
+        emit('workspace_patch', { brandDna: upserted.saved, refreshMemory: true });
         return {
           ok: true,
-          summaryZh: `已沉淀并锁定默认品牌 DNA「${extracted.brandName}」`,
+          summaryZh: `已按 image-prompt-reverse 12 维实证提取并存入品牌资产库「${upserted.saved.brandName}」`,
           costCny: res.costCny,
-          payload: { ok: true, brandName: extracted.brandName, tagline: extracted.positioningTagline },
+          payload: {
+            ok: true,
+            brandName: upserted.saved.brandName,
+            tagline: upserted.saved.positioningTagline,
+            reverseVisualAnchors: upserted.saved.reverseVisualAnchors ?? [],
+            modelStyleNoteZh: upserted.saved.modelStyleNoteZh ?? null,
+            savedCount: upserted.savedBrandDnas.length,
+          },
+        };
+      }
+
+      case 'generate_brand_asset_visual': {
+        const assetKind =
+          args.assetKind === 'packaging' || args.assetKind === 'style_board'
+            ? args.assetKind
+            : 'model';
+        const aspectRatio =
+          args.aspectRatio === '1:1' ||
+          args.aspectRatio === '4:5' ||
+          args.aspectRatio === '9:16'
+            ? args.aspectRatio
+            : '3:4';
+        const rawPrompt = String(args.promptEn || '').trim();
+        if (!rawPrompt) {
+          return {
+            ok: false,
+            summaryZh: '缺少品牌资产图的生成提示词',
+            payload: { ok: false, error: 'promptEn is required' },
+          };
+        }
+
+        const dna = currentBrandDna ?? studioMemoryStore.getSnapshot().storeProfile.defaultBrandDna;
+        const dnaPrefix = dna
+          ? `BRAND DNA VISUAL ANCHORS: ${dna.visualHammer.scenePromptDirectiveEn}. LIGHTING: ${dna.visualHammer.lightingSignatureEn}. `
+          : '';
+        const kindGuardrail =
+          assetKind === 'model'
+            ? 'BRAND EXCLUSIVE MODEL REFERENCE PORTRAIT (upper-body to three-quarter fashion lookbook portrait for e-commerce model consistency control): natural relaxed effortless posture, authentic skin micro-texture, understated tonal wardrobe matching the brand palette, clean uncluttered studio/architectural background, NO product logos, NO text overlays, NO watermarks. '
+            : assetKind === 'packaging'
+              ? 'BRAND SIGNATURE PACKAGING & UNBOXING REFERENCE PHOTOGRAPH: tactile matte paperboard box, linen ribbon/dust-bag, grounded soft studio contact shadows, clean neutral surface, NO illegible fake text or messy promotional stickers. '
+              : 'BRAND KV STYLE & LIGHTING MOOD BOARD REFERENCE: pure architectural backdrop, signature tactile plinth material, natural diffused studio lighting, 40% clean negative space, zero text overlays. ';
+
+        const finalPrompt = `${kindGuardrail}${dnaPrefix}${rawPrompt}`;
+        const labelZh =
+          assetKind === 'model'
+            ? `${dna?.brandName || '品牌'} · 专属固定模特参考图`
+            : assetKind === 'packaging'
+              ? `${dna?.brandName || '品牌'} · 专属包装礼盒参考图`
+              : `${dna?.brandName || '品牌'} · 视觉风格参考板`;
+
+        const gen = await kabudaClient.generateFlowImages({
+          prompt: finalPrompt,
+          count: 1,
+          aspectRatio: aspectRatio === '4:5' ? '3:4' : aspectRatio,
+          resolution: '2K',
+          lightingPreset,
+          model: imageModel,
+        });
+        totalCostCny += gen.costCny;
+        const firstImg = gen.images[0];
+        if (!firstImg?.imageUrl) {
+          return {
+            ok: false,
+            summaryZh: '品牌视觉资产图生成失败',
+            payload: { ok: false, error: 'Image model returned no image' },
+          };
+        }
+
+        const savedAsset = workspaceAssetStore.saveImageAsset({
+          title: labelZh,
+          imageDataUrl: firstImg.imageUrl,
+          prompt: finalPrompt,
+          model: gen.model,
+          aspectRatio,
+          source: 'flow_ui',
+          callerLabel: 'Kabuda Lumina 品牌资产',
+          kind: 'flow_single',
+          costCny: gen.costCny,
+          latencySec: gen.latencySec,
+          tags: ['品牌资产', assetKind === 'model' ? '固定模特图' : assetKind],
+        });
+
+        const shouldBind = args.bindToBrandDna !== false;
+        const styleNoteZh =
+          typeof args.styleNoteZh === 'string' && args.styleNoteZh.trim()
+            ? args.styleNoteZh.trim()
+            : undefined;
+        let boundDna: BrandDnaProfile | null = null;
+        if (shouldBind) {
+          const patch: Partial<BrandDnaProfile> =
+            assetKind === 'model'
+              ? {
+                  modelReferenceUrl: firstImg.imageUrl,
+                  ...(styleNoteZh ? { modelStyleNoteZh: styleNoteZh } : {}),
+                }
+              : assetKind === 'packaging'
+                ? {
+                    packagingReferenceUrl: firstImg.imageUrl,
+                    ...(styleNoteZh ? { packagingStyleNoteZh: styleNoteZh } : {}),
+                  }
+                : {
+                    styleReferenceUrl: firstImg.imageUrl,
+                  };
+          const patched = studioMemoryStore.patchBrandDnaAsset(
+            dna?.id,
+            patch,
+            dna ?? undefined,
+          );
+          if (patched) {
+            boundDna = patched.saved;
+            currentBrandDna = patched.saved;
+            if (currentBrief) currentBrief = { ...currentBrief, brandDna: patched.saved };
+          }
+        }
+
+        emit('workspace_patch', {
+          generatedImages: [
+            {
+              imageUrl: firstImg.imageUrl,
+              labelZh,
+              prompt: finalPrompt,
+              aspectRatio,
+              assetId: savedAsset.id,
+            },
+          ],
+          ...(boundDna ? { brandDna: boundDna, refreshMemory: true } : { refreshMemory: true }),
+        });
+
+        return {
+          ok: true,
+          summaryZh: boundDna
+            ? `已生成「${labelZh}」并自动绑定至品牌资产库「${boundDna.brandName}」`
+            : `已生成「${labelZh}」`,
+          costCny: gen.costCny,
+          payload: {
+            ok: true,
+            assetKind,
+            imageUrl: firstImg.imageUrl,
+            assetId: savedAsset.id,
+            boundBrandName: boundDna?.brandName ?? null,
+          },
+        };
+      }
+
+      case 'revise_prompt_from_comparison': {
+        const pageIndex = Math.max(
+          0,
+          Math.min(
+            Math.max(0, currentPagesMeta.length - 1),
+            typeof args.pageIndex === 'number'
+              ? args.pageIndex
+              : (req.workspace?.activePageIndex ?? 0),
+          ),
+        );
+        const targetMeta = currentPagesMeta[pageIndex];
+        const generatedUrl = targetMeta?.imageUrl;
+        const referenceUrl =
+          currentUnderlayUrl ||
+          currentBrandDna?.styleReferenceUrl ||
+          currentBrandDna?.referenceThumbUrl ||
+          currentBrief?.referenceImageUrls?.[0];
+
+        if (!generatedUrl || !referenceUrl) {
+          return {
+            ok: false,
+            summaryZh: '缺少对比所需的参考图或当前成片',
+            payload: {
+              ok: false,
+              error: '需要同时有目标品牌参考图/垫图以及当前已生成的画布成片才能执行对比修词',
+            },
+          };
+        }
+
+        const rev = await kabudaClient.revisePromptFromComparison({
+          referenceImageUrl: referenceUrl,
+          generatedImageUrl: generatedUrl,
+          userFeedbackZh: String(args.userFeedbackZh || req.message),
+          model: agentModel,
+        });
+        totalCostCny += rev.costCny;
+
+        let reshotOk = false;
+        if (args.autoReshoot === true && currentBrief && targetMeta) {
+          const regen = await kabudaClient.regenerateSinglePage({
+            brief: {
+              ...currentBrief,
+              brandDna: currentBrandDna ?? currentBrief.brandDna,
+              styleReferenceImageUrl: currentUnderlayUrl ?? currentBrief.styleReferenceImageUrl,
+              lightingPreset,
+            },
+            pageIndex,
+            role: targetMeta.role,
+            userInstruction: rev.result.patchedPromptEn || rev.result.patchedPromptZh,
+            resolution: '2K',
+            model: imageModel,
+          });
+          totalCostCny += regen.costCny;
+          emit('workspace_patch', {
+            singlePageUpdate: { pageIndex, page: regen.page },
+          });
+          reshotOk = true;
+        }
+
+        return {
+          ok: true,
+          summaryZh: reshotOk
+            ? `已锁定偏差（${rev.result.topDeviationsZh.slice(0, 2).join('、')}）并完成第 ${pageIndex + 1} 张精准重拍`
+            : `已对比锁定偏差：${rev.result.topDeviationsZh.slice(0, 2).join('、')}`,
+          costCny: rev.costCny,
+          payload: {
+            ok: true,
+            pageIndex,
+            reshotOk,
+            ...rev.result,
+          },
         };
       }
 
@@ -1665,16 +2123,35 @@ export async function runFreeAgentStream(params: {
           kabudaClient,
         );
         totalCostCny += res.costCny;
-        emit('workspace_patch', { browserResearch: res.research });
+        const dna = res.research.extractedBrandDna;
+        if (dna && res.research.autoLockedDna) {
+          currentBrandDna = dna;
+          if (currentBrief) currentBrief = { ...currentBrief, brandDna: dna };
+        }
+        emit('workspace_patch', {
+          browserResearch: res.research,
+          ...(dna && res.research.autoLockedDna ? { brandDna: dna, refreshMemory: true } : {}),
+        });
         return {
-          ok: true,
-          summaryZh: res.research.sourceTitle || res.reply.slice(0, 60),
+          ok: !res.research.needsUserBrowserAction,
+          summaryZh: res.research.needsUserBrowserAction
+            ? res.research.userActionHintZh || '网页访问受限或需要登录确认'
+            : dna
+              ? `已按 12 维视觉实证拆解并入库「${dna.brandName}」`
+              : res.research.sourceTitle || res.reply.slice(0, 60),
           costCny: res.costCny,
           payload: {
-            ok: true,
+            ok: !res.research.needsUserBrowserAction,
+            evidenceValid: !res.research.needsUserBrowserAction,
+            needsUserBrowserAction: Boolean(res.research.needsUserBrowserAction),
+            userActionHintZh: res.research.userActionHintZh ?? null,
             title: res.research.sourceTitle,
+            extractedImageCount: res.research.extractedImageUrls?.length ?? 0,
             styleBreakdown: res.research.styleBreakdown,
-            extractedBrandDnaName: res.research.extractedBrandDna?.brandName ?? null,
+            extractedBrandDnaName: dna?.brandName ?? null,
+            reverseVisualAnchors: dna?.reverseVisualAnchors ?? [],
+            modelStyleNoteZh: dna?.modelStyleNoteZh ?? null,
+            savedToBrandAssetsLibrary: Boolean(dna),
           },
         };
       }
@@ -1809,6 +2286,7 @@ export async function runFreeAgentStream(params: {
   // Multi-turn autonomous ReAct tool-calling loop (up to 6 rounds, cleanly abortable!)
   const maxTurns = 6;
   let finalReply = '';
+  const executedToolSummaries: string[] = [];
 
   for (let turn = 0; turn < maxTurns; turn++) {
     if (signal.aborted) {
@@ -1825,7 +2303,7 @@ export async function runFreeAgentStream(params: {
       model: agentModel,
       messages,
       tools: FREE_AGENT_TOOLS,
-      maxTokens: 1600,
+      maxTokens: 1800,
       temperature: 0.35,
     });
     totalCostCny += llmRes.costCny;
@@ -1842,7 +2320,15 @@ export async function runFreeAgentStream(params: {
 
     // No tool calls -> natural direct conversational reply!
     if (llmRes.toolCalls.length === 0) {
-      finalReply = llmRes.text.trim() || '已完成处理。';
+      const trimmedText = llmRes.text.trim();
+      if (trimmedText) {
+        finalReply = trimmedText;
+      } else if (executedToolSummaries.length > 0) {
+        finalReply = `已完成以下操作：\n${executedToolSummaries.map((s) => `- ${s}`).join('\n')}`;
+      } else {
+        finalReply =
+          '当前模型返回了空内容且未执行任何操作（可能是上游线路瞬时波动）。请再发送一次，或点击下方切换模型后重试。';
+      }
       break;
     }
 
@@ -1888,6 +2374,7 @@ export async function runFreeAgentStream(params: {
 
       try {
         const result = await executeToolCall(toolName, parsedArgs);
+        executedToolSummaries.push(`${labelZh}：${result.summaryZh}`);
         emit('tool_done', {
           id: toolId,
           name: toolName,

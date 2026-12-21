@@ -197,6 +197,8 @@ class BuiltinBrowserManager extends EventEmitter {
   private page: Page | null = null;
   private cdp: CDPSession | null = null;
   private screencastRunning = false;
+  private lastScreencastEmitAt = 0;
+  private idleScreencastTimer: ReturnType<typeof setTimeout> | null = null;
   private launchPromise: Promise<Page> | null = null;
   private activeSubscribers = 0;
 
@@ -315,8 +317,26 @@ class BuiltinBrowserManager extends EventEmitter {
     }
   }
 
+  private scheduleIdleScreencastStop(delayMs = 12_000): void {
+    if (this.idleScreencastTimer) {
+      clearTimeout(this.idleScreencastTimer);
+      this.idleScreencastTimer = null;
+    }
+    this.idleScreencastTimer = setTimeout(() => {
+      this.idleScreencastTimer = null;
+      if (!this.state.busy && this.screencastRunning) {
+        void this.stopScreencast();
+      }
+    }, delayMs);
+  }
+
   private async startScreencast(): Promise<void> {
-    if (!this.page || this.page.isClosed() || this.screencastRunning) return;
+    if (!this.page || this.page.isClosed()) return;
+    if (this.idleScreencastTimer) {
+      clearTimeout(this.idleScreencastTimer);
+      this.idleScreencastTimer = null;
+    }
+    if (this.screencastRunning) return;
     try {
       if (!this.cdp) {
         this.cdp = await this.page.context().newCDPSession(this.page);
@@ -324,7 +344,10 @@ class BuiltinBrowserManager extends EventEmitter {
           void this.cdp
             ?.send('Page.screencastFrameAck', { sessionId: event.sessionId })
             .catch(() => undefined);
-          if (event.data) {
+          const now = Date.now();
+          // Throttle live frames to ~4 fps so Electron Renderer + Chrome never burn 100% CPU!
+          if (event.data && now - this.lastScreencastEmitAt >= 240) {
+            this.lastScreencastEmitAt = now;
             this.emitState({
               frameDataUrl: `data:image/jpeg;base64,${event.data}`,
             });
@@ -333,10 +356,10 @@ class BuiltinBrowserManager extends EventEmitter {
       }
       await this.cdp.send('Page.startScreencast', {
         format: 'jpeg',
-        quality: 68,
-        maxWidth: 1024,
-        maxHeight: 640,
-        everyNthFrame: 1,
+        quality: 60,
+        maxWidth: 960,
+        maxHeight: 600,
+        everyNthFrame: 3,
       });
       this.screencastRunning = true;
     } catch {
@@ -345,6 +368,10 @@ class BuiltinBrowserManager extends EventEmitter {
   }
 
   private async stopScreencast(): Promise<void> {
+    if (this.idleScreencastTimer) {
+      clearTimeout(this.idleScreencastTimer);
+      this.idleScreencastTimer = null;
+    }
     if (!this.cdp || !this.screencastRunning) return;
     try {
       await this.cdp.send('Page.stopScreencast');
@@ -412,6 +439,7 @@ class BuiltinBrowserManager extends EventEmitter {
       statusText: '页面加载完成（可直接点击、滚动或一键拆解品牌 DNA）',
       cursor: null,
     });
+    this.scheduleIdleScreencastStop(18_000);
     return this.getState();
   }
 
@@ -464,6 +492,7 @@ class BuiltinBrowserManager extends EventEmitter {
     }
 
     await this.pushManualFrame({ cursor: null });
+    this.scheduleIdleScreencastStop(18_000);
     return this.getState();
   }
 
@@ -550,35 +579,47 @@ class BuiltinBrowserManager extends EventEmitter {
       }
 
       if (params.mode === 'web_search') {
-        const searchUrl = `https://cn.bing.com/search?q=${encodeURIComponent(query)}`;
+        const cleanBrandQuery = query
+          .replace(
+            /去?帮我?(?:搜一下|搜索|查找|查一下|找一下|看看|深度分析|分析|拆解|复刻|生成|形成|做好|创建)/g,
+            ' ',
+          )
+          .replace(/(?:的?主图风格|详情页风格|品牌\s*dna|视觉风格|排版|链接|包括|他的|她的|新的)/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim() || query;
+        const coreTokens = cleanBrandQuery
+          .split(/[\s,，、/|·]+/)
+          .map((t) => t.trim().toLowerCase())
+          .filter((t) => t.length >= 2 && !['旗舰店', '官方', '官网', '淘宝', '天猫', '京东', '小红书'].includes(t));
+
+        const isRelevantCitation = (c: BrowserSearchCitation): boolean => {
+          const hay = `${c.title} ${c.snippet ?? ''} ${c.url}`.toLowerCase();
+          // Hard filter obvious unrelated poisoned pages (e.g., mohrss gov jobs / unrelated Zhihu math)
+          if (/mohrss\.gov\.cn|newjobs\.com\.cn|公共招聘网|人力资源和社会保障部/.test(hay)) {
+            return false;
+          }
+          if (coreTokens.length === 0) return true;
+          return coreTokens.some((tok) => hay.includes(tok));
+        };
+
+        const searchUrl = `https://www.baidu.com/s?wd=${encodeURIComponent(`${cleanBrandQuery} 官网 视觉风格`)}`;
         this.emitState({
           busy: true,
           url: searchUrl,
-          statusText: `🔍 正在实时搜索：${query.slice(0, 32)}...`,
-          cursor: { nx: 0.38, ny: 0.18, label: '实时检索关键词' },
+          statusText: `🔍 正在实时搜索：${cleanBrandQuery.slice(0, 32)}...`,
+          cursor: { nx: 0.38, ny: 0.18, label: '实时检索品牌资料' },
         });
-        await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 }).catch(() => undefined);
-        await page
-          .waitForFunction(
-            () => document.querySelectorAll('#b_results > li.b_algo').length >= 2,
-            undefined,
-            { timeout: 4500 },
-          )
-          .catch(() => undefined);
-        await page.waitForTimeout(350);
-        const detailShot = await this.pushManualFrame({
-          statusText: '📑 已获取全网权威检索结果，正在采集品牌 KV 视觉海报墙...',
-          cursor: { nx: 0.45, ny: 0.42, label: '提取检索摘要' },
-        });
+        await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 14_000 }).catch(() => undefined);
+        await page.waitForTimeout(800);
 
-        const citations = await page
+        let citations: BrowserSearchCitation[] = await page
           .evaluate(() => {
             const clean = (s?: string | null) => (s || '').replace(/\s+/g, ' ').trim();
-            return [...document.querySelectorAll('#b_results > li.b_algo')]
-              .slice(0, 7)
-              .map((li) => {
-                const a = li.querySelector('h2 a') as HTMLAnchorElement | null;
-                const cap = li.querySelector('.b_caption p, .b_lineclamp2, .b_lineclamp3, p');
+            return [...document.querySelectorAll('#content_left .result, #content_left .c-container')]
+              .slice(0, 10)
+              .map((el) => {
+                const a = el.querySelector('h3 a') as HTMLAnchorElement | null;
+                const cap = el.querySelector('.c-abstract, [class*="content-right"], [class*="summary"], p');
                 return {
                   title: clean(a?.textContent),
                   url: a?.href || '',
@@ -589,37 +630,124 @@ class BuiltinBrowserManager extends EventEmitter {
           })
           .catch(() => [] as BrowserSearchCitation[]);
 
-        const imgQuery = /kv|风格|视觉|海报|主图|包装|设计|dna/i.test(query)
-          ? query
-          : `${query} 电商KV 视觉风格 海报设计`;
-        const imgUrl = `https://cn.bing.com/images/search?q=${encodeURIComponent(imgQuery)}`;
+        citations = citations.filter(isRelevantCitation).slice(0, 6);
+
+        // Fallback to Bing Web if Baidu returned fewer than 2 relevant hits
+        if (citations.length < 2) {
+          const bingUrl = `https://www.bing.com/search?q=${encodeURIComponent(`${cleanBrandQuery} official brand`)}`;
+          await page.goto(bingUrl, { waitUntil: 'domcontentloaded', timeout: 14_000 }).catch(() => undefined);
+          await page
+            .waitForFunction(
+              () => document.querySelectorAll('#b_results > li.b_algo').length >= 2,
+              undefined,
+              { timeout: 4500 },
+            )
+            .catch(() => undefined);
+          const bingCitations = await page
+            .evaluate(() => {
+              const clean = (s?: string | null) => (s || '').replace(/\s+/g, ' ').trim();
+              return [...document.querySelectorAll('#b_results > li.b_algo')]
+                .slice(0, 8)
+                .map((li) => {
+                  const a = li.querySelector('h2 a') as HTMLAnchorElement | null;
+                  const cap = li.querySelector('.b_caption p, .b_lineclamp2, .b_lineclamp3, p');
+                  return {
+                    title: clean(a?.textContent),
+                    url: a?.href || '',
+                    snippet: clean(cap?.textContent).slice(0, 180),
+                  };
+                })
+                .filter((item) => item.title && item.url.startsWith('http'));
+            })
+            .catch(() => [] as BrowserSearchCitation[]);
+          citations = [...citations, ...bingCitations.filter(isRelevantCitation)].slice(0, 6);
+        }
+
+        const detailShot = await this.pushManualFrame({
+          statusText: '🖼️ 正在采集品牌真实海报与产品视觉样本...',
+          cursor: { nx: 0.45, ny: 0.42, label: '检索品牌海报墙' },
+        });
+
+        // Visual KV image matrix search using clean concise brand query (NO long Chinese noise that poisons Bing!)
+        const imgQuery = `${cleanBrandQuery} campaign lookbook 海报`;
+        const imgUrl = `https://www.bing.com/images/search?q=${encodeURIComponent(imgQuery)}`;
 
         this.emitState({
           url: imgUrl,
-          statusText: `🖼️ 正在巡航「${query.slice(0, 18)}」KV 视觉海报矩阵...`,
-          cursor: { nx: 0.54, ny: 0.48, label: '巡航 KV 海报墙' },
+          statusText: `🖼️ 正在巡航「${cleanBrandQuery.slice(0, 20)}」真实视觉海报矩阵...`,
+          cursor: { nx: 0.54, ny: 0.48, label: '巡航真实视觉海报墙' },
         });
         await page.goto(imgUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 }).catch(() => undefined);
-        await page.waitForTimeout(950);
+        await page
+          .waitForFunction(
+            () =>
+              [...document.querySelectorAll('img.mimg')].filter(
+                (i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 100,
+              ).length >= 3,
+            undefined,
+            { timeout: 5500 },
+          )
+          .catch(() => undefined);
         await page.mouse.move(640, 420);
-        await page.mouse.wheel(0, 185);
-        await page.waitForTimeout(450);
+        await page.mouse.wheel(0, 210);
+        await page.waitForTimeout(550);
+
+        // Extract REAL brand poster URLs from Bing Images metadata (`a.iusc` murl/turl or `img.mimg` src)
+        const extractedImageUrls = await page
+          .evaluate(() => {
+            const urls: string[] = [];
+            const seen = new Set<string>();
+            const push = (u?: string | null) => {
+              if (!u || !u.startsWith('http')) return;
+              if (/bing\.com\/th\?id=OIP/i.test(u) || !/bing\.com|microsoft\.com|logo|favicon|avatar/i.test(u)) {
+                const key = u.split('?')[0] ?? u;
+                if (!seen.has(key)) {
+                  seen.add(key);
+                  urls.push(u);
+                }
+              }
+            };
+            for (const a of [...document.querySelectorAll('a.iusc')].slice(0, 12)) {
+              const rawM = a.getAttribute('m');
+              if (!rawM) continue;
+              try {
+                const parsed = JSON.parse(rawM) as { murl?: string; turl?: string };
+                push(parsed.murl || parsed.turl);
+              } catch {
+                // ignore malformed metadata
+              }
+            }
+            if (urls.length < 4) {
+              for (const img of [...document.querySelectorAll('img.mimg')].slice(0, 12)) {
+                const el = img as HTMLImageElement;
+                if ((el.naturalWidth || el.width) >= 140 && (el.naturalHeight || el.height) >= 140) {
+                  push(el.currentSrc || el.src);
+                }
+              }
+            }
+            return urls.slice(0, 6);
+          })
+          .catch(() => [] as string[]);
 
         const heroShot = await this.pushManualFrame({
           busy: false,
-          statusText: '🧬 视觉样本采集完成，正在合成品牌 DNA...',
+          statusText:
+            extractedImageUrls.length > 0
+              ? `🧬 已捕获 ${extractedImageUrls.length} 张真实视觉样本，正在按 image-prompt-reverse 12 维拆解...`
+              : '🧬 视觉样本采样结束，正在核验画面实证...',
           cursor: null,
         });
+        this.scheduleIdleScreencastStop(10_000);
 
         return {
           ok: true,
           engineUsed: 'builtin-chromium',
           finalUrl: page.url(),
-          pageTitle: await page.title().catch(() => query),
-          shopName: '',
+          pageTitle: await page.title().catch(() => cleanBrandQuery),
+          shopName: cleanBrandQuery,
           priceText: '',
           textSnippets: citations.map((c) => `${c.title} — ${c.snippet ?? ''}`),
-          extractedImageUrls: [],
+          extractedImageUrls,
           citations,
           heroScreenshotDataUrl: heroShot,
           detailScreenshotDataUrl: detailShot,
@@ -629,20 +757,29 @@ class BuiltinBrowserManager extends EventEmitter {
       // mode === 'inspect_url' | 'taobao_search' | 'operate_browser'
       if (!destUrl) {
         if (/小红书/.test(query)) {
-          const q = query.replace(/小红书|搜一下|搜索|打开/g, '').trim() || query;
+          const q =
+            query
+              .replace(/小红书|搜一下|搜索|打开|视觉风格|详情页|主图|品牌\s*dna/gi, ' ')
+              .replace(/\s+/g, ' ')
+              .trim() || query;
           destUrl = `https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(q)}`;
         } else if (/京东/.test(query)) {
-          const q = query.replace(/京东|搜一下|搜索|打开/g, '').trim() || query;
+          const q =
+            query
+              .replace(/京东|搜一下|搜索|打开|视觉风格|详情页|主图|品牌\s*dna/gi, ' ')
+              .replace(/\s+/g, ' ')
+              .trim() || query;
           destUrl = `https://search.jd.com/Search?keyword=${encodeURIComponent(q)}`;
         } else if (params.mode === 'taobao_search' || /淘宝|天猫/.test(query)) {
           const q =
             query
-              .replace(/去?在?(?:淘宝|天猫)(?:上|里)?(?:帮我)?(?:搜一下|搜索|查找|看看|打开)?/g, '')
-              .replace(/的?风格.*|并?形成.*|生成.*/g, '')
+              .replace(/去?在?(?:淘宝|天猫)(?:上|里)?(?:帮我)?(?:搜一下|搜索|查找|看看|打开)?/g, ' ')
+              .replace(/(?:的?视觉风格|详情页|主图|排版|品牌分析|品牌\s*dna|链接|复刻|并?形成.*|生成.*)/gi, ' ')
+              .replace(/\s+/g, ' ')
               .trim() || query;
           destUrl = `https://s.taobao.com/search?q=${encodeURIComponent(q)}`;
         } else {
-          destUrl = `https://cn.bing.com/search?q=${encodeURIComponent(query)}`;
+          destUrl = `https://www.bing.com/search?q=${encodeURIComponent(query)}`;
         }
       }
 
@@ -724,11 +861,12 @@ class BuiltinBrowserManager extends EventEmitter {
 
       const detailShot = await this.pushManualFrame({
         busy: false,
-        statusText: '🧬 双屏视觉采样完成，正在提炼 5 维品牌 DNA...',
+        statusText: '🧬 双屏视觉采样完成，正在按 image-prompt-reverse 提炼品牌 DNA...',
         cursor: null,
       });
 
       const domInfo = await this.extractDomMetadata(page);
+      this.scheduleIdleScreencastStop(10_000);
 
       return {
         ok: true,
@@ -749,6 +887,7 @@ class BuiltinBrowserManager extends EventEmitter {
         statusText: '内置浏览器采样结束',
         cursor: null,
       });
+      this.scheduleIdleScreencastStop(5_000);
       throw err;
     } finally {
       if (this.activeSubscribers === 0 && !this.state.busy) {
@@ -784,15 +923,25 @@ class BuiltinBrowserManager extends EventEmitter {
           .map((el) => clean(el.textContent))
           .filter((t) => t.length >= 5 && t.length <= 140)
           .slice(0, 16);
-        const imgs = [...document.querySelectorAll('img')]
-          .filter(
-            (img) =>
-              (img.naturalWidth || img.width) >= 240 &&
-              (img.naturalHeight || img.height) >= 240,
-          )
-          .map((img) => img.currentSrc || img.src)
-          .filter((u) => u && u.startsWith('http'))
-          .slice(0, 5);
+        // Deduplicate canonical image URLs & prefer high-res product images (skip tiny UI icons)
+        const seenKeys = new Set<string>();
+        const imgs: string[] = [];
+        for (const img of [...document.querySelectorAll('img')]) {
+          if (
+            (img.naturalWidth || img.width) < 220 ||
+            (img.naturalHeight || img.height) < 220
+          ) {
+            continue;
+          }
+          const rawUrl = img.currentSrc || img.src || '';
+          if (!rawUrl.startsWith('http')) continue;
+          // Normalize Taobao/Tmall CDN resize suffix to deduplicate identical product photos!
+          const canonicalKey = rawUrl.replace(/_\d+x\d+[^/?#]*$/i, '').split('?')[0] ?? rawUrl;
+          if (seenKeys.has(canonicalKey)) continue;
+          seenKeys.add(canonicalKey);
+          imgs.push(rawUrl);
+          if (imgs.length >= 6) break;
+        }
         return { shopName, priceText, snippets, imgs };
       })
       .catch(() => ({ shopName: '', priceText: '', snippets: [], imgs: [] }));

@@ -20,7 +20,9 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { getLuminaDataRoot } from './kabudaAuth';
+import { localMediaCache } from './localMediaCache';
 import type {
+  BrandDnaProfile,
   EcommercePlatform,
   StudioLightingPreset,
   StudioMemoryCategory,
@@ -29,6 +31,31 @@ import type {
   StudioSkuEpisode,
   StudioStoreProfile,
 } from '../src/types/document';
+
+function persistDnaMediaField(url?: string): string | undefined {
+  if (!url || typeof url !== 'string') return url;
+  const trimmed = url.trim();
+  if (!trimmed.startsWith('data:image/')) return trimmed;
+  try {
+    const saved = localMediaCache.persistDataUrl(trimmed);
+    return saved?.localUrl ?? trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
+function sanitizeBrandDnaForDisk(dna: BrandDnaProfile): BrandDnaProfile {
+  return {
+    ...dna,
+    ...(dna.referenceThumbUrl ? { referenceThumbUrl: persistDnaMediaField(dna.referenceThumbUrl) } : {}),
+    ...(dna.modelReferenceUrl ? { modelReferenceUrl: persistDnaMediaField(dna.modelReferenceUrl) } : {}),
+    ...(dna.packagingReferenceUrl
+      ? { packagingReferenceUrl: persistDnaMediaField(dna.packagingReferenceUrl) }
+      : {}),
+    ...(dna.styleReferenceUrl ? { styleReferenceUrl: persistDnaMediaField(dna.styleReferenceUrl) } : {}),
+    ...(dna.brandLogoUrl ? { brandLogoUrl: persistDnaMediaField(dna.brandLogoUrl) } : {}),
+  };
+}
 
 const MAX_MEMORY_ENTRIES = 120;
 const MAX_SKU_EPISODES = 50;
@@ -106,12 +133,39 @@ class StudioMemoryStore {
     }
     try {
       const raw = JSON.parse(readFileSync(filePath, 'utf8')) as Partial<StudioMemorySnapshot>;
+      const rawProfile: Partial<StudioStoreProfile> =
+        raw.storeProfile && typeof raw.storeProfile === 'object' ? raw.storeProfile : {};
+      let migratedBase64 = false;
+      const cleanDefault = rawProfile.defaultBrandDna
+        ? sanitizeBrandDnaForDisk(rawProfile.defaultBrandDna)
+        : rawProfile.defaultBrandDna;
+      if (
+        rawProfile.defaultBrandDna &&
+        JSON.stringify(cleanDefault) !== JSON.stringify(rawProfile.defaultBrandDna)
+      ) {
+        migratedBase64 = true;
+      }
+      const cleanSaved = Array.isArray(rawProfile.savedBrandDnas)
+        ? rawProfile.savedBrandDnas.map((d: BrandDnaProfile) => sanitizeBrandDnaForDisk(d))
+        : rawProfile.savedBrandDnas;
+      if (
+        Array.isArray(rawProfile.savedBrandDnas) &&
+        JSON.stringify(cleanSaved) !== JSON.stringify(rawProfile.savedBrandDnas)
+      ) {
+        migratedBase64 = true;
+      }
+
       this.storeProfile = {
         ...DEFAULT_STORE_PROFILE,
-        ...(raw.storeProfile && typeof raw.storeProfile === 'object' ? raw.storeProfile : {}),
+        ...rawProfile,
+        ...(cleanDefault !== undefined ? { defaultBrandDna: cleanDefault } : {}),
+        ...(cleanSaved !== undefined ? { savedBrandDnas: cleanSaved } : {}),
       };
       this.entries = Array.isArray(raw.entries) ? raw.entries : [];
       this.episodes = Array.isArray(raw.episodes) ? raw.episodes : [];
+      if (migratedBase64) {
+        this.persist();
+      }
     } catch {
       this.entries = [];
       this.episodes = [];
@@ -176,10 +230,14 @@ class StudioMemoryStore {
         ? { visualToneZh: patch.visualToneZh.trim() }
         : {}),
       ...(patch.defaultBrandDna !== undefined
-        ? { defaultBrandDna: patch.defaultBrandDna }
+        ? {
+            defaultBrandDna: patch.defaultBrandDna
+              ? sanitizeBrandDnaForDisk(patch.defaultBrandDna)
+              : null,
+          }
         : {}),
       ...(Array.isArray(patch.savedBrandDnas)
-        ? { savedBrandDnas: patch.savedBrandDnas.slice(0, 24) }
+        ? { savedBrandDnas: patch.savedBrandDnas.slice(0, 24).map((d) => sanitizeBrandDnaForDisk(d)) }
         : {}),
       ...(patch.defaultLanguage !== undefined
         ? { defaultLanguage: patch.defaultLanguage }
@@ -187,6 +245,98 @@ class StudioMemoryStore {
     };
     this.persist();
     return { ...this.storeProfile };
+  }
+
+  /**
+   * Upserts a Brand DNA into `storeProfile.savedBrandDnas` (品牌资产库) and optionally locks it
+   * as `storeProfile.defaultBrandDna`, ensuring all embedded images are stored cleanly on local disk.
+   */
+  public upsertBrandDnaAsset(
+    dna: BrandDnaProfile,
+    opts?: { setAsDefault?: boolean },
+  ): { saved: BrandDnaProfile; savedBrandDnas: BrandDnaProfile[] } {
+    this.ensureLoaded();
+    const cleaned = sanitizeBrandDnaForDisk({ ...dna, isCustomExtracted: true });
+    const existingList = Array.isArray(this.storeProfile.savedBrandDnas)
+      ? this.storeProfile.savedBrandDnas
+      : [];
+    const normName = normalizeTextKey(cleaned.brandName);
+    const filtered = existingList.filter(
+      (item) => item.id !== cleaned.id && normalizeTextKey(item.brandName) !== normName,
+    );
+    const nextList = [cleaned, ...filtered].slice(0, 24);
+    this.storeProfile = {
+      ...this.storeProfile,
+      savedBrandDnas: nextList,
+      ...(opts?.setAsDefault !== false ? { defaultBrandDna: cleaned } : {}),
+    };
+    this.persist();
+    return { saved: cleaned, savedBrandDnas: nextList };
+  }
+
+  /**
+   * Patches an existing Brand DNA asset in `savedBrandDnas` (or active `defaultBrandDna`),
+   * ensuring the updated Brand Asset is always saved in `savedBrandDnas` and persisted to disk.
+   */
+  public patchBrandDnaAsset(
+    targetIdOrName: string | undefined,
+    patch: Partial<BrandDnaProfile>,
+    fallbackBase?: BrandDnaProfile | null,
+  ): { saved: BrandDnaProfile; savedBrandDnas: BrandDnaProfile[] } | null {
+    this.ensureLoaded();
+    const existingList = Array.isArray(this.storeProfile.savedBrandDnas)
+      ? this.storeProfile.savedBrandDnas
+      : [];
+    const q = targetIdOrName ? normalizeTextKey(targetIdOrName) : '';
+    const found =
+      (q
+        ? existingList.find(
+            (d) =>
+              d.id.toLowerCase() === targetIdOrName?.trim().toLowerCase() ||
+              normalizeTextKey(d.brandName).includes(q) ||
+              (d.brandEnglishName && normalizeTextKey(d.brandEnglishName).includes(q)),
+          )
+        : undefined) ??
+      (this.storeProfile.defaultBrandDna &&
+      (!q ||
+        this.storeProfile.defaultBrandDna.id.toLowerCase() ===
+          targetIdOrName?.trim().toLowerCase() ||
+        normalizeTextKey(this.storeProfile.defaultBrandDna.brandName).includes(q))
+        ? this.storeProfile.defaultBrandDna
+        : undefined) ??
+      fallbackBase ??
+      this.storeProfile.defaultBrandDna ??
+      existingList[0] ??
+      null;
+
+    if (!found) return null;
+
+    const merged: BrandDnaProfile = {
+      ...found,
+      ...patch,
+      palette: {
+        ...found.palette,
+        ...(patch.palette ?? {}),
+      },
+      typography: {
+        ...found.typography,
+        ...(patch.typography ?? {}),
+      },
+      visualHammer: {
+        ...found.visualHammer,
+        ...(patch.visualHammer ?? {}),
+      },
+      copyTone: {
+        ...found.copyTone,
+        ...(patch.copyTone ?? {}),
+      },
+      shotStyleNotes: {
+        ...(found.shotStyleNotes ?? {}),
+        ...(patch.shotStyleNotes ?? {}),
+      },
+      isCustomExtracted: true,
+    };
+    return this.upsertBrandDnaAsset(merged, { setAsDefault: true });
   }
 
   public addMemory(input: {

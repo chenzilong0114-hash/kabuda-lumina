@@ -12,6 +12,147 @@ import type {
   ProductAnalysisBrief,
   StudioDocument,
 } from '../types/document';
+import { persistImageToLocalDiskCache } from './localMediaUrl';
+
+/**
+ * Externalizes any large base64 `data:image/...` or legacy remote `https://...` URLs inside
+ * a project object to local disk (`~/.kabuda-lumina/media-cache/`) so IndexedDB stays tiny
+ * (~40 KB instead of 100+ MB) and images load purely from local disk HTTP cache (0 bandwidth!).
+ */
+async function externalizeProjectMediaToLocalDisk(
+  project: SavedStudioProject,
+): Promise<SavedStudioProject> {
+  const cacheMap = new Map<string, Promise<string>>();
+  const localize = (url?: string | null): Promise<string> => {
+    if (!url || typeof url !== 'string') return Promise.resolve('');
+    const trimmed = url.trim();
+    if (!trimmed || trimmed.startsWith('data:image/svg+xml') || trimmed.startsWith('/api/')) {
+      return Promise.resolve(trimmed);
+    }
+    let pending = cacheMap.get(trimmed);
+    if (!pending) {
+      pending = persistImageToLocalDiskCache(trimmed);
+      cacheMap.set(trimmed, pending);
+    }
+    return pending;
+  };
+
+  const coverThumbUrl = project.coverThumbUrl
+    ? await localize(project.coverThumbUrl)
+    : undefined;
+
+  let productBrief = project.productBrief;
+  if (productBrief) {
+    const [sourceImageUrl, productCutoutUrl, styleReferenceImageUrl, refUrls] = await Promise.all([
+      productBrief.sourceImageUrl ? localize(productBrief.sourceImageUrl) : Promise.resolve(undefined),
+      productBrief.productCutoutUrl ? localize(productBrief.productCutoutUrl) : Promise.resolve(undefined),
+      productBrief.styleReferenceImageUrl
+        ? localize(productBrief.styleReferenceImageUrl)
+        : Promise.resolve(undefined),
+      Array.isArray(productBrief.referenceImageUrls)
+        ? Promise.all(productBrief.referenceImageUrls.map((u) => localize(u)))
+        : Promise.resolve(undefined),
+    ]);
+    productBrief = {
+      ...productBrief,
+      ...(sourceImageUrl !== undefined ? { sourceImageUrl } : {}),
+      ...(productCutoutUrl !== undefined ? { productCutoutUrl } : {}),
+      ...(styleReferenceImageUrl !== undefined ? { styleReferenceImageUrl } : {}),
+      ...(refUrls ? { referenceImageUrls: refUrls.filter(Boolean) } : {}),
+    };
+  }
+
+  const suitePages = await Promise.all(
+    (project.suitePages ?? []).map(async (doc) => ({
+      ...doc,
+      layers: await Promise.all(
+        doc.layers.map(async (layer) =>
+          layer.imageDataUrl
+            ? { ...layer, imageDataUrl: await localize(layer.imageDataUrl) }
+            : layer,
+        ),
+      ),
+    })),
+  );
+
+  let detailPage = project.detailPage ?? null;
+  if (detailPage && Array.isArray(detailPage.photos)) {
+    const localizedPhotos = await Promise.all(
+      detailPage.photos.map(async (p) =>
+        p.imageUrl ? { ...p, imageUrl: await localize(p.imageUrl) } : p,
+      ),
+    );
+    detailPage = { ...detailPage, photos: localizedPhotos };
+  }
+
+  const chatMessages = await Promise.all(
+    (project.chatMessages ?? []).map(async (msg) => {
+      let next = msg;
+      if (Array.isArray(msg.attachmentThumbs) && msg.attachmentThumbs.length > 0) {
+        next = {
+          ...next,
+          attachmentThumbs: await Promise.all(msg.attachmentThumbs.map((u) => localize(u))),
+        };
+      }
+      if (Array.isArray(msg.generatedImages) && msg.generatedImages.length > 0) {
+        next = {
+          ...next,
+          generatedImages: await Promise.all(
+            msg.generatedImages.map(async (img) => ({
+              ...img,
+              imageUrl: await localize(img.imageUrl),
+            })),
+          ),
+        };
+      }
+      if (msg.generatedImage?.imageUrl) {
+        next = {
+          ...next,
+          generatedImage: {
+            ...msg.generatedImage,
+            imageUrl: await localize(msg.generatedImage.imageUrl),
+          },
+        };
+      }
+      if (msg.browserResearch) {
+        const br = msg.browserResearch;
+        const localizedHero = br.heroScreenshotUrl
+          ? await localize(br.heroScreenshotUrl)
+          : br.heroScreenshotUrl;
+        const localizedDetail = br.detailScreenshotUrl
+          ? await localize(br.detailScreenshotUrl)
+          : br.detailScreenshotUrl;
+        const localizedDna = br.extractedBrandDna
+          ? {
+              ...br.extractedBrandDna,
+              ...(br.extractedBrandDna.referenceThumbUrl
+                ? { referenceThumbUrl: await localize(br.extractedBrandDna.referenceThumbUrl) }
+                : {}),
+            }
+          : br.extractedBrandDna;
+        next = {
+          ...next,
+          browserResearch: {
+            ...br,
+            heroScreenshotUrl: localizedHero,
+            detailScreenshotUrl: localizedDetail,
+            extractedBrandDna: localizedDna,
+          },
+        };
+      }
+      return next;
+    }),
+  );
+
+  return {
+    ...project,
+    coverThumbUrl,
+    productBrief,
+    suitePages,
+    detailPage,
+    chatMessages,
+  };
+}
 
 export interface SavedStudioProject {
   id: string;
@@ -101,14 +242,15 @@ export function setLastActiveProjectId(projectId: string | null): void {
 
 export async function saveProjectToVault(project: SavedStudioProject): Promise<void> {
   try {
+    const compactProject = await externalizeProjectMediaToLocalDisk(project);
     const db = await openVaultDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_PROJECTS, 'readwrite');
-      tx.objectStore(STORE_PROJECTS).put(project);
+      tx.objectStore(STORE_PROJECTS).put(compactProject);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-    setLastActiveProjectId(project.id);
+    setLastActiveProjectId(compactProject.id);
   } catch (err) {
     console.warn('[projectVaultDb] saveProject failed:', err);
   }
@@ -201,12 +343,18 @@ export async function archiveMediaAssetsToVault(
 ): Promise<void> {
   if (assets.length === 0) return;
   try {
+    const localizedItems = await Promise.all(
+      assets.map(async (item) => ({
+        ...item,
+        imageUrl: item.imageUrl ? await persistImageToLocalDiskCache(item.imageUrl) : item.imageUrl,
+      })),
+    );
     const db = await openVaultDb();
     const now = Date.now();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_ASSETS, 'readwrite');
       const store = tx.objectStore(STORE_ASSETS);
-      assets.forEach((item, idx) => {
+      localizedItems.forEach((item, idx) => {
         if (!item.imageUrl || item.imageUrl.startsWith('data:image/svg+xml')) return;
         const record: SavedMediaAsset = {
           id:
@@ -272,4 +420,73 @@ export async function deleteMediaAssetsBatchFromVault(assetIds: string[]): Promi
   } catch {
     // Ignore
   }
+}
+
+let legacyMigrationStarted = false;
+
+/**
+ * Quietly migrates any legacy IndexedDB projects & media assets that still contain
+ * huge base64 strings or remote https:// URLs onto local disk (`~/.kabuda-lumina/media-cache/`)
+ * so ZERO bandwidth is wasted and subsequent reloads are instantaneous.
+ */
+export async function migrateLegacyVaultMediaToDiskOnce(): Promise<boolean> {
+  if (legacyMigrationStarted) return false;
+  legacyMigrationStarted = true;
+  let changed = false;
+  try {
+    const [projects, assets] = await Promise.all([
+      listProjectsFromVault(),
+      listMediaAssetsFromVault(),
+    ]);
+
+    const needsMigration = (url?: string | null): boolean => {
+      if (!url || typeof url !== 'string') return false;
+      const t = url.trim();
+      if (!t || t.startsWith('/api/') || t.startsWith('data:image/svg+xml')) return false;
+      if (t.startsWith('data:image/') && t.length >= 32_000) return true;
+      return /^https?:\/\//i.test(t) && !/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//i.test(t);
+    };
+
+    for (const proj of projects) {
+      const serializedHit =
+        needsMigration(proj.coverThumbUrl) ||
+        needsMigration(proj.productBrief?.sourceImageUrl) ||
+        needsMigration(proj.productBrief?.styleReferenceImageUrl) ||
+        (proj.productBrief?.referenceImageUrls ?? []).some((u) => needsMigration(u)) ||
+        (proj.suitePages ?? []).some((p) => p.layers.some((l) => needsMigration(l.imageDataUrl))) ||
+        (proj.detailPage?.photos ?? []).some((p) => needsMigration(p.imageUrl));
+      if (!serializedHit) continue;
+      const compact = await externalizeProjectMediaToLocalDisk(proj);
+      const db = await openVaultDb();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_PROJECTS, 'readwrite');
+        tx.objectStore(STORE_PROJECTS).put(compact);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      changed = true;
+    }
+
+    const legacyAssets = assets.filter((a) => needsMigration(a.imageUrl));
+    if (legacyAssets.length > 0) {
+      const updatedAssets = await Promise.all(
+        legacyAssets.map(async (a) => ({
+          ...a,
+          imageUrl: await persistImageToLocalDiskCache(a.imageUrl),
+        })),
+      );
+      const db = await openVaultDb();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_ASSETS, 'readwrite');
+        const store = tx.objectStore(STORE_ASSETS);
+        updatedAssets.forEach((rec) => store.put(rec));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      changed = true;
+    }
+  } catch {
+    // non-fatal
+  }
+  return changed;
 }

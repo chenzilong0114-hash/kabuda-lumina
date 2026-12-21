@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { LayerNode, StudioDocument } from '../types/document';
+import { toLocalThumbUrl } from '../services/localMediaUrl';
 
 interface SuiteDocumentPreviewProps {
   doc: StudioDocument;
@@ -95,8 +96,14 @@ export const SuiteDocumentPreview: React.FC<SuiteDocumentPreviewProps> = ({
             return (
               <img
                 key={layer.id}
-                src={normalizeDataMime(layer.imageDataUrl)}
+                src={
+                  layer.role === 'background'
+                    ? toLocalThumbUrl(normalizeDataMime(layer.imageDataUrl), 640)
+                    : normalizeDataMime(layer.imageDataUrl)
+                }
                 alt={layer.name}
+                loading="lazy"
+                decoding="async"
                 draggable={false}
                 style={{
                   ...baseStyle,

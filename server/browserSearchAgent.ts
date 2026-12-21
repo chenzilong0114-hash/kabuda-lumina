@@ -31,7 +31,13 @@ import type {
   BrowserStyleBreakdown,
 } from '../src/types/document';
 import { builtinBrowserManager } from './builtinBrowserEngine';
+import {
+  buildImagePromptReverseBrandDnaSystemPrompt,
+  normalizeReverseBrandDnaPayload,
+} from './imagePromptReverse';
 import { KabudaClient, type ChatContentPart } from './kabudaClient';
+import { localMediaCache } from './localMediaCache';
+import { studioMemoryStore } from './studioMemoryStore';
 
 const execFileAsync = promisify(execFile);
 
@@ -688,27 +694,52 @@ export async function runBrowserAndSearchTask(
     }
   }
 
-  // Run Multimodal VLM (defaults to `gem-4-neon` on DE-gm-vip-pro, respects user-selected Kabuda model)
+  // Run Multimodal VLM with `LunarXuan/image-prompt-reverse` 12-dimension visual-evidence framework!
   const vlmModel = req.model?.trim() || 'gem-4-neon';
   const shouldBuildDna = req.extractBrandDna !== false;
 
+  // Persist captured screenshots to local disk cache immediately (zero multi-MB base64 in chat IndexedDB!)
+  const localHeroShotUrl = capture.heroScreenshotDataUrl
+    ? (localMediaCache.persistDataUrl(capture.heroScreenshotDataUrl)?.localUrl ??
+      capture.heroScreenshotDataUrl)
+    : undefined;
+  const localDetailShotUrl = capture.detailScreenshotDataUrl
+    ? (localMediaCache.persistDataUrl(capture.detailScreenshotDataUrl)?.localUrl ??
+      capture.detailScreenshotDataUrl)
+    : undefined;
+
+  // Prioritize REAL extracted product/poster images first so VLM analyzes actual brand photography
+  // instead of browser chrome / search-engine white UI!
+  const cachedExtractedUrls: string[] = [];
+  for (const remoteImgUrl of capture.extractedImageUrls.slice(0, 4)) {
+    const cached = await kabudaClient
+      .cacheRemoteImageToLocalDisk(remoteImgUrl)
+      .catch(() => null);
+    if (cached) cachedExtractedUrls.push(cached);
+  }
+
+  const isSearchEnginePage = /bing\.com|baidu\.com|google\.com/i.test(capture.finalUrl ?? '');
   const visualShots = [
-    capture.heroScreenshotDataUrl,
-    capture.detailScreenshotDataUrl,
-    ...capture.extractedImageUrls.slice(0, 2),
-  ].filter((u): u is string => Boolean(u));
+    ...cachedExtractedUrls.slice(0, 3),
+    ...(capture.heroScreenshotDataUrl ? [capture.heroScreenshotDataUrl] : []),
+    // Avoid sending plain text-search engine UI (`detailScreenshotDataUrl` of Baidu/Bing web results)
+    // as a "brand design reference" so the VLM NEVER mistakes search chrome for Brand DNA!
+    ...(!isSearchEnginePage && capture.detailScreenshotDataUrl
+      ? [capture.detailScreenshotDataUrl]
+      : []),
+  ].slice(0, 4);
 
   let styleBreakdown: BrowserStyleBreakdown | undefined;
   let extractedBrandDna: BrandDnaProfile | undefined;
+  let evidenceValid = true;
+  let evidenceWarningZh: string | undefined;
   let replyText = '';
   let costCny = 0;
 
-  if (kabudaClient.isConfigured()) {
+  if (kabudaClient.isConfigured() && visualShots.length > 0) {
     try {
       const uploadedShots = await Promise.all(
-        visualShots
-          .slice(0, 3)
-          .map((shot, idx) => kabudaClient.uploadMedia(shot, `browser_live_${idx}.png`)),
+        visualShots.map((shot, idx) => kabudaClient.uploadMedia(shot, `browser_live_${idx}.png`)),
       );
 
       const contextText = [
@@ -718,6 +749,7 @@ export async function runBrowserAndSearchTask(
         capture.pageTitle ? `网页标题：${capture.pageTitle}` : '',
         capture.shopName ? `识别店铺/品牌名：${capture.shopName}` : '',
         capture.priceText ? `页面价格信息：${capture.priceText}` : '',
+        `本批视觉样本构成：前 ${cachedExtractedUrls.slice(0, 3).length} 张为从页面直接提取的真实商品/海报原图，后附浏览器首屏视觉截图。`,
         capture.textSnippets.length > 0
           ? `页面核心文案摘录：\n- ${capture.textSnippets.slice(0, 10).join('\n- ')}`
           : '',
@@ -738,157 +770,108 @@ export async function runBrowserAndSearchTask(
         })),
         {
           type: 'text',
-          text: `${contextText}\n\n请结合以上浏览器实时截图与网页真实信息，深度拆解该链接/品牌的电商视觉风格，并生成可直接复用的 5 维 BrandDnaProfile JSON。只输出纯 JSON。`,
+          text: `${contextText}\n\n请严格按照 LunarXuan/image-prompt-reverse 12 维视觉实证逆向拆解流程：先核验画面是否确实包含目标品牌的真实产品/海报视觉（严禁把搜索引擎 UI 或无关页面当品牌 DNA）；确认有效后，彻底剥离参考图中的具体商品，输出可直接入库的完整 Brand DNA 2.0 JSON（含 Top 3-5 前置视觉锚点、精准光影色板、模特风格与包装规范）。只输出纯 JSON。`,
         },
       ];
 
-      const completion = await kabudaClient.chatCompletion({
-        model: vlmModel,
-        maxTokens: 3500,
-        temperature: 0.2,
-        timeoutMs: 80_000,
-        messages: [
-          {
-            role: 'system',
-            content: `你是资深电商视觉总监与品牌 KV 基因拆解专家。Agent 刚刚通过用户的真实浏览器实时打开了目标淘宝/天猫/小红书/品牌页面（或完成了实时全网视觉检索）并截回了真实画面。
-请仔细观察截图中的画面配色、留白构图、光影材质、排版字体与卖点文案，输出纯 JSON（不要任何 markdown 代码块包裹）：
-{
-  "reply": "用简洁自然的大白话告诉用户：已通过浏览器实时访问并拆解完该页面/品牌的视觉风格（2-3句话点出最核心的视觉记忆点，并说明已为其生成专属品牌 DNA）",
-  "styleBreakdown": {
-    "brandOrShopName": "识别出的品牌或店铺风格名（如 Songmont 山下有松 / 某极简真皮女包店）",
-    "visualPositioning": "一句话精准概括该链接的 KV 视觉定位（18-30字）",
-    "colorSystemZh": "配色体系拆解（主背景色、明度饱和度、文字与强调色对比关系）",
-    "compositionAndGridZh": "构图、机位、产品占屏比与留白网格法则拆解",
-    "lightingAndPropsZh": "布光质感、台面/场景道具与模特穿搭氛围（视觉锤）拆解",
-    "copywritingToneZh": "电商标题、卖点利益点与品牌文案语调拆解"
-  },
-  "brandDna": {
-    "brandName": "提炼后的品牌 DNA 名称（如『链接同款 · 松弛大地皮具 KV』或具体品牌风格名）",
-    "positioningTagline": "一句话 KV 风格定位标签（20字左右）",
-    "palette": {
-      "surfaceHex": "#RRGGBB (从截图中提取的主背景/环境基调色)",
-      "primaryTextHex": "#RRGGBB (高可读性主标题色)",
-      "secondaryTextHex": "#RRGGBB (副标题色)",
-      "accentBgHex": "#RRGGBB (价格/卖点胶囊底色)",
-      "accentTextHex": "#RRGGBB (价格/卖点胶囊字色)"
-    },
-    "typography": {
-      "style": "serif" | "sans",
-      "headingWeight": 500 | 600 | 700,
-      "letterSpacing": number (1..6),
-      "layoutAlign": "left" | "center",
-      "negativeSpaceRuleZh": "版式留白规则，如『35% 顶部清透留白 · 现代无衬线左对齐』"
-    },
-    "visualHammer": {
-      "summaryZh": "标志性道具材质与布光特征中文总结",
-      "scenePromptDirectiveEn": "Detailed English commercial photography art-direction prompt replicating this exact store/link's surfaces, props, color grading, film texture, and spatial staging",
-      "lightingSignatureEn": "Detailed English lighting setup replicating this link's exact light quality, direction, color temperature, and shadow softness"
-    },
-    "copyTone": {
-      "toneZh": "文案语调准则"
-    },
-    "prohibitedElementsEn": "Strict English negative prompt of elements that would ruin this store's aesthetic"
-  }
-}`,
-          },
-          {
-            role: 'user',
-            content: contentParts,
-          },
-        ],
-      });
+      const browserMessages = [
+        {
+          role: 'system' as const,
+          content: buildImagePromptReverseBrandDnaSystemPrompt({
+            sourceMode: 'browser_research',
+            hasUrlContext: Boolean(capture.finalUrl),
+          }),
+        },
+        {
+          role: 'user' as const,
+          content: contentParts,
+        },
+      ];
+
+      let completion;
+      try {
+        completion = await kabudaClient.chatCompletion({
+          model: vlmModel,
+          maxTokens: 3800,
+          temperature: 0.2,
+          timeoutMs: 95_000,
+          messages: browserMessages,
+        });
+      } catch (primaryErr) {
+        const fbModel = vlmModel === 'gem-3.8-flash' ? 'gpt-5.4' : 'gem-3.8-flash';
+        console.warn(
+          `[browserSearchAgent] ${vlmModel} failed (${primaryErr instanceof Error ? primaryErr.message : primaryErr}), falling back to ${fbModel}`,
+        );
+        completion = await kabudaClient.chatCompletion({
+          model: fbModel,
+          maxTokens: 3800,
+          temperature: 0.2,
+          timeoutMs: 75_000,
+          messages: browserMessages,
+        });
+      }
 
       costCny = completion.costCny;
       const parsed = JSON.parse(stripCodeFences(completion.text)) as Record<string, unknown>;
-      if (typeof parsed.reply === 'string' && parsed.reply.trim()) {
-        replyText = parsed.reply.trim();
-      }
+      const fallbackProfile: BrandDnaProfile = {
+        id: `dna_link_${Date.now().toString(36)}`,
+        brandName: `${capture.shopName || capture.pageTitle || '目标品牌'} · 逆向视觉 DNA`,
+        positioningTagline: '12 维视觉实证逆向拆解的专属品牌 KV 基因',
+        palette: {
+          surfaceHex: '#EFECE6',
+          primaryTextHex: '#18181B',
+          secondaryTextHex: '#52525B',
+          accentBgHex: '#18181B',
+          accentTextHex: '#FFFFFF',
+        },
+        typography: {
+          headingFontFamily: '"PingFang SC", "Inter", sans-serif',
+          headingWeight: 600,
+          letterSpacing: 2,
+          layoutAlign: 'left',
+          negativeSpaceRuleZh: '38% 呼吸感留白 · 杂志网格排版',
+        },
+        visualHammer: {
+          summaryZh: '质感承托台面与柔和商业漫射光',
+          scenePromptDirectiveEn:
+            'matte natural stone plinth, soft diffused 45-degree studio daylight with feathered contact shadows, 38% uncluttered warm neutral negative space, editorial low-saturation color grading',
+          lightingSignatureEn:
+            'soft directional diffused window & studio lighting with gentle natural contact shadows',
+        },
+        copyTone: {
+          toneZh: '克制、高级、直击核心材质质感卖点',
+        },
+        prohibitedElementsEn:
+          'cluttered promotional badges, oversaturated neon glare, cheap glossy plastic reflections',
+        isCustomExtracted: true,
+        referenceThumbUrl: cachedExtractedUrls[0] ?? localHeroShotUrl ?? localDetailShotUrl,
+      };
 
-      if (parsed.styleBreakdown && typeof parsed.styleBreakdown === 'object') {
-        const sb = parsed.styleBreakdown as Record<string, unknown>;
-        styleBreakdown = {
-          brandOrShopName: String(
-            sb.brandOrShopName ?? capture.shopName ?? capture.pageTitle ?? '目标店铺视觉',
-          ),
-          visualPositioning: String(sb.visualPositioning ?? '高辨识度品牌电商 KV 视觉体系'),
-          colorSystemZh: String(sb.colorSystemZh ?? '低饱和自然基底色搭配高对比清晰标题色'),
-          compositionAndGridZh: String(sb.compositionAndGridZh ?? '主体聚焦突出，预留呼吸感标题留白区'),
-          lightingAndPropsZh: String(sb.lightingAndPropsZh ?? '柔和立体商业漫射光搭配质感自然道具'),
-          copywritingToneZh: String(sb.copywritingToneZh ?? '克制提炼核心材质与场景体验卖点'),
-        };
-      }
+      const normalized = normalizeReverseBrandDnaPayload({
+        parsed,
+        fallbackProfile,
+        referenceThumbUrl: cachedExtractedUrls[0] ?? localHeroShotUrl ?? localDetailShotUrl,
+        idPrefix: 'dna_link',
+      });
 
-      if (shouldBuildDna && parsed.brandDna && typeof parsed.brandDna === 'object') {
-        const bd = parsed.brandDna as Record<string, unknown>;
-        const pal = (bd.palette ?? {}) as Record<string, unknown>;
-        const typo = (bd.typography ?? {}) as Record<string, unknown>;
-        const vh = (bd.visualHammer ?? {}) as Record<string, unknown>;
-        const ct = (bd.copyTone ?? {}) as Record<string, unknown>;
-        const isSerif = typo.style === 'serif';
-        const hexOr = (val: unknown, fallback: string) =>
-          typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim())
-            ? val.trim()
-            : fallback;
+      evidenceValid = normalized.evidenceValid;
+      evidenceWarningZh = normalized.evidenceWarningZh;
 
-        extractedBrandDna = {
-          id: `dna_link_${Date.now().toString(36)}`,
-          brandName:
-            typeof bd.brandName === 'string' && bd.brandName.trim()
-              ? bd.brandName.trim()
-              : `${styleBreakdown?.brandOrShopName || '链接同款'} · KV DNA`,
-          positioningTagline:
-            typeof bd.positioningTagline === 'string' && bd.positioningTagline.trim()
-              ? bd.positioningTagline.trim()
-              : (styleBreakdown?.visualPositioning ?? '浏览器实时拆解同款品牌视觉基因'),
-          palette: {
-            surfaceHex: hexOr(pal.surfaceHex, '#EFECE6'),
-            primaryTextHex: hexOr(pal.primaryTextHex, '#18181B'),
-            secondaryTextHex: hexOr(pal.secondaryTextHex, '#52525B'),
-            accentBgHex: hexOr(pal.accentBgHex, '#18181B'),
-            accentTextHex: hexOr(pal.accentTextHex, '#FFFFFF'),
-          },
-          typography: {
-            headingFontFamily: isSerif
-              ? '"Songti SC", "STSong", "Noto Serif SC", Georgia, serif'
-              : '"PingFang SC", "Inter", sans-serif',
-            headingWeight: Number(typo.headingWeight) || 600,
-            letterSpacing: Math.max(0.5, Math.min(8, Number(typo.letterSpacing) || 2)),
-            layoutAlign: typo.layoutAlign === 'center' ? 'center' : 'left',
-            negativeSpaceRuleZh:
-              typeof typo.negativeSpaceRuleZh === 'string' && typo.negativeSpaceRuleZh.trim()
-                ? typo.negativeSpaceRuleZh.trim()
-                : '35% 呼吸感留白 · 杂志网格排版',
-          },
-          visualHammer: {
-            summaryZh:
-              typeof vh.summaryZh === 'string' && vh.summaryZh.trim()
-                ? vh.summaryZh.trim()
-                : (styleBreakdown?.lightingAndPropsZh ?? '质感展台与柔和自然漫射光'),
-            scenePromptDirectiveEn:
-              typeof vh.scenePromptDirectiveEn === 'string' && vh.scenePromptDirectiveEn.trim()
-                ? vh.scenePromptDirectiveEn.trim()
-                : 'editorial minimalist commercial e-commerce KV photography, natural tactile surfaces, balanced negative space, refined low-saturation color harmony',
-            lightingSignatureEn:
-              typeof vh.lightingSignatureEn === 'string' && vh.lightingSignatureEn.trim()
-                ? vh.lightingSignatureEn.trim()
-                : 'soft directional diffused window & studio lighting with gentle natural contact shadows',
-          },
-          copyTone: {
-            toneZh:
-              typeof ct.toneZh === 'string' && ct.toneZh.trim()
-                ? ct.toneZh.trim()
-                : (styleBreakdown?.copywritingToneZh ?? '克制、高级、直击核心质感卖点'),
-          },
-          prohibitedElementsEn:
-            typeof bd.prohibitedElementsEn === 'string' && bd.prohibitedElementsEn.trim()
-              ? bd.prohibitedElementsEn.trim()
-              : 'NO cluttered promotional stickers, NO oversaturated neon colors, NO cheap plastic glare',
-          isCustomExtracted: true,
-          referenceThumbUrl:
-            capture.heroScreenshotDataUrl ??
-            capture.detailScreenshotDataUrl ??
-            capture.extractedImageUrls[0],
-        };
+      if (!evidenceValid) {
+        replyText =
+          evidenceWarningZh ||
+          '本次网页抓取未能获取到该品牌的真实高清视觉样本（可能被平台登录拦截或搜索结果不匹配）。我不会替你凭空编造品牌 DNA——你可以点开「内置浏览器」直接登录淘宝看详情页，或者直接把 1~3 张目标品牌海报截图发给我，我立即用 12 维视觉逆向拆解！';
+        extractedBrandDna = undefined;
+      } else {
+        styleBreakdown = normalized.styleBreakdown;
+        replyText = normalized.replyZh;
+        if (shouldBuildDna) {
+          // ALWAYS save into Brand Assets library (`savedBrandDnas`) AND lock as default when requested!
+          const upserted = studioMemoryStore.upsertBrandDnaAsset(normalized.brandDna, {
+            setAsDefault: Boolean(req.extractBrandDna),
+          });
+          extractedBrandDna = upserted.saved;
+        }
       }
     } catch (err) {
       console.warn(
@@ -900,8 +883,8 @@ export async function runBrowserAndSearchTask(
 
   if (!replyText) {
     replyText = extractedBrandDna
-      ? `已通过您的浏览器实时访问 **${capture.pageTitle || platformLabel}**，完成页面视觉拆解并为您生成了 **「${extractedBrandDna.brandName}」** 品牌 DNA！`
-      : `已通过浏览器完成 **${capture.pageTitle || req.query || platformLabel}** 的实时检索与页面快照采集。`;
+      ? `已实时采集 **${capture.pageTitle || platformLabel}** 真实视觉样本，并按 image-prompt-reverse 12 维逆向拆解生成 **「${extractedBrandDna.brandName}」** 品牌 DNA（已自动写入品牌资产库）！`
+      : `已完成 **${capture.pageTitle || req.query || platformLabel}** 的页面访问，但暂未提取到足够的清晰品牌图。建议发我 1~3 张品牌海报/详情页截图，或展开内置浏览器打开具体商品页后让我读取！`;
   }
 
   const research: BrowserResearchPayload = {
@@ -911,13 +894,20 @@ export async function runBrowserAndSearchTask(
     sourceTitle: capture.pageTitle || req.query,
     platformLabel,
     query: req.query,
-    heroScreenshotUrl: capture.heroScreenshotDataUrl,
-    detailScreenshotUrl: capture.detailScreenshotDataUrl,
-    extractedImageUrls: capture.extractedImageUrls,
+    heroScreenshotUrl: localHeroShotUrl,
+    detailScreenshotUrl: localDetailShotUrl,
+    extractedImageUrls:
+      cachedExtractedUrls.length > 0 ? cachedExtractedUrls : capture.extractedImageUrls,
     citations: capture.citations,
     styleBreakdown,
     extractedBrandDna,
     autoLockedDna: Boolean(req.extractBrandDna && extractedBrandDna),
+    ...(evidenceValid === false
+      ? {
+          needsUserBrowserAction: true,
+          userActionHintZh: evidenceWarningZh || replyText,
+        }
+      : {}),
   };
 
   const latencySec = Number(((performance.now() - t0) / 1000).toFixed(2));

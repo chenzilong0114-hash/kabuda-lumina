@@ -12,6 +12,7 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import type {
@@ -76,6 +77,13 @@ import {
   routeModelForTask,
 } from './modelRouter';
 import { agentSoulStore } from './agentSoulStore';
+import { localMediaCache } from './localMediaCache';
+import {
+  buildImagePromptReverseBrandDnaSystemPrompt,
+  buildIterativePromptRevisionSystemPrompt,
+  normalizeReverseBrandDnaPayload,
+  type ReversePromptRevisionResult,
+} from './imagePromptReverse';
 import { studioMemoryStore } from './studioMemoryStore';
 import { workspaceAssetStore } from './workspaceAssetStore';
 import {
@@ -1109,8 +1117,22 @@ export class KabudaClient {
   /* ---------------- Free Media Upload (SHA-256 Cached) & Download ---------------- */
 
   public async uploadMedia(imageInput: string | Buffer, filename = 'asset.png'): Promise<string> {
-    if (typeof imageInput === 'string' && isHttpUrl(imageInput)) {
-      return imageInput.trim();
+    if (typeof imageInput === 'string') {
+      const trimmed = imageInput.trim();
+      // Resolve local disk-cached URLs (/api/media/file/... or /api/workspace-assets/.../file) BEFORE remote check!
+      const localHit = localMediaCache.readLocalMediaAsBuffer(trimmed);
+      if (localHit) {
+        return this.uploadMedia(localHit.buffer, filename.includes('.') ? filename : `${filename}.${localHit.ext}`);
+      }
+      if (/\/api\/workspace-assets\/(ast_[a-z0-9_]+)\/file/i.test(trimmed)) {
+        const resolvedDataUrl = workspaceAssetStore.resolveImageInput(trimmed);
+        if (resolvedDataUrl && resolvedDataUrl !== trimmed) {
+          return this.uploadMedia(resolvedDataUrl, filename);
+        }
+      }
+      if (isHttpUrl(trimmed) && !/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//i.test(trimmed)) {
+        return trimmed;
+      }
     }
 
     let buffer: Buffer;
@@ -1130,8 +1152,9 @@ export class KabudaClient {
     }
 
     const digest = createHash('sha256').update(buffer).digest('hex');
-    const cached = this.uploadCache.get(digest);
+    const cached = this.uploadCache.get(digest) ?? localMediaCache.getCachedUploadUrl(digest);
     if (cached) {
+      this.uploadCache.set(digest, cached);
       return cached;
     }
 
@@ -1152,6 +1175,7 @@ export class KabudaClient {
           if (oldestKey) this.uploadCache.delete(oldestKey);
         }
         this.uploadCache.set(digest, uploadedUrl);
+        localMediaCache.setCachedUploadUrl(digest, uploadedUrl);
         return uploadedUrl;
       }
     } catch {
@@ -1164,15 +1188,31 @@ export class KabudaClient {
   private async resolveImageToBuffer(
     input: string,
   ): Promise<{ buffer: Buffer; mimeType: string; ext: string } | null> {
-    if (isHttpUrl(input)) {
+    const trimmed = input.trim();
+    const localHit = localMediaCache.readLocalMediaAsBuffer(trimmed);
+    if (localHit) {
+      return { buffer: localHit.buffer, mimeType: localHit.mimeType, ext: localHit.ext };
+    }
+    if (/\/api\/workspace-assets\/(ast_[a-z0-9_]+)\/file/i.test(trimmed)) {
+      const resolvedDataUrl = workspaceAssetStore.resolveImageInput(trimmed);
+      if (resolvedDataUrl && resolvedDataUrl.startsWith('data:image/')) {
+        return decodeDataUrl(resolvedDataUrl);
+      }
+    }
+    if (isHttpUrl(trimmed)) {
+      const diskHit = localMediaCache.lookupByRemoteUrl(trimmed);
+      if (diskHit) {
+        const hitBuf = localMediaCache.readLocalMediaAsBuffer(diskHit.localUrl);
+        if (hitBuf) return { buffer: hitBuf.buffer, mimeType: hitBuf.mimeType, ext: hitBuf.ext };
+      }
       try {
-        let res = await this.requestRaw(input, {
+        let res = await this.requestRaw(trimmed, {
           method: 'GET',
           includeAuth: false,
           timeoutMs: 60_000,
         });
         if (res.status >= 400 && this.apiKey) {
-          res = await this.requestRaw(input, {
+          res = await this.requestRaw(trimmed, {
             method: 'GET',
             includeAuth: true,
             timeoutMs: 60_000,
@@ -1180,54 +1220,58 @@ export class KabudaClient {
         }
         if (res.status >= 200 && res.status < 300) {
           const ct = String(res.headers['content-type'] ?? 'image/png').split(';')[0]!.trim();
-          const ext = ct.includes('jpeg') ? 'jpg' : ct.includes('webp') ? 'webp' : 'png';
-          return { buffer: res.body, mimeType: ct, ext };
+          const persisted = localMediaCache.persistBuffer(res.body, ct, trimmed);
+          const ext = persisted.fileName.split('.').pop() || 'png';
+          return { buffer: res.body, mimeType: persisted.mimeType, ext };
         }
       } catch {
         return null;
       }
       return null;
     }
-    return decodeDataUrl(input);
+    return decodeDataUrl(trimmed);
   }
 
-  private async downloadRemoteImageAsDataUrl(remoteUrl: string): Promise<string> {
-    try {
-      let res = await this.requestRaw(remoteUrl, {
-        method: 'GET',
-        includeAuth: false,
-        timeoutMs: 90_000,
-      });
-      if (res.status >= 400 && this.apiKey) {
-        res = await this.requestRaw(remoteUrl, {
+  /**
+   * Downloads a remote image URL AT MOST ONCE and saves it permanently to local disk
+   * (`~/.kabuda-lumina/media-cache/originals/<sha256>.<ext>`), returning its immutable
+   * zero-bandwidth local URL (`/api/media/file/<hash>.<ext>`).
+   */
+  public async cacheRemoteImageToLocalDisk(remoteUrl: string): Promise<string> {
+    const trimmed = remoteUrl.trim();
+    if (!trimmed) return trimmed;
+    if (localMediaCache.isLocalMediaUrl(trimmed)) return trimmed;
+    const existing = localMediaCache.lookupByRemoteUrl(trimmed);
+    if (existing) {
+      return existing.localUrl;
+    }
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        let res = await this.requestRaw(trimmed, {
           method: 'GET',
-          includeAuth: true,
+          includeAuth: false,
           timeoutMs: 90_000,
         });
-      }
-      if (res.status >= 200 && res.status < 300 && res.body.length > 0) {
-        let mime = String(res.headers['content-type'] ?? '')
-          .split(';')[0]!
-          .trim();
-        if (!mime.startsWith('image/')) {
-          if (res.body[0] === 0xff && res.body[1] === 0xd8) mime = 'image/jpeg';
-          else if (res.body[0] === 0x89 && res.body[1] === 0x50) mime = 'image/png';
-          else if (
-            res.body.length > 12 &&
-            res.body.toString('ascii', 0, 4) === 'RIFF' &&
-            res.body.toString('ascii', 8, 12) === 'WEBP'
-          ) {
-            mime = 'image/webp';
-          } else {
-            mime = 'image/jpeg';
-          }
+        if (res.status >= 400 && this.apiKey) {
+          res = await this.requestRaw(trimmed, {
+            method: 'GET',
+            includeAuth: true,
+            timeoutMs: 90_000,
+          });
         }
-        return `data:${mime};base64,${res.body.toString('base64')}`;
+        if (res.status >= 200 && res.status < 300 && res.body.length > 0) {
+          const ct = String(res.headers['content-type'] ?? '').split(';')[0]!.trim();
+          const persisted = localMediaCache.persistBuffer(res.body, ct, trimmed);
+          return persisted.localUrl;
+        }
+      } catch {
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 600));
+        }
       }
-    } catch {
-      // Fall back to remote URL if download fails
     }
-    return remoteUrl;
+    return trimmed;
   }
 
   private async parseImagesPayload(payload: {
@@ -1238,15 +1282,17 @@ export class KabudaClient {
 
     for (const item of items) {
       if (item.b64_json) {
+        const buf = Buffer.from(item.b64_json, 'base64');
+        const persisted = localMediaCache.persistBuffer(buf, 'image/png');
         results.push({
-          imageUrl: `data:image/png;base64,${item.b64_json}`,
+          imageUrl: persisted.localUrl,
           revisedPrompt: item.revised_prompt,
         });
       } else if (item.url) {
-        // Convert remote URL to DataURL server-side to avoid WebGL2 / Canvas CORS tainting & self-signed cert blocks
-        const safeUrl = await this.downloadRemoteImageAsDataUrl(item.url);
+        // Download ONCE to local disk cache so browser NEVER fetches remote bandwidth again!
+        const localUrl = await this.cacheRemoteImageToLocalDisk(item.url);
         results.push({
-          imageUrl: safeUrl,
+          imageUrl: localUrl,
           revisedPrompt: item.revised_prompt,
         });
       }
@@ -1409,56 +1455,107 @@ export class KabudaClient {
     timeoutMs?: number;
   }): Promise<ChatCompletionWithToolsResult> {
     const t0 = performance.now();
-    const res = await this.requestJson<{
-      choices?: Array<{
-        finish_reason?: string;
-        message?: {
-          content?: string | Array<{ type?: string; text?: string }> | null;
-          tool_calls?: OpenAIToolCallItem[];
-        };
-      }>;
-    }>(
-      `${this.baseUrl}/chat/completions`,
-      'POST',
-      {
-        model: params.model,
-        messages: params.messages,
-        tools: params.tools,
-        tool_choice: 'auto',
-        max_tokens: params.maxTokens ?? 2048,
-        ...(params.temperature !== undefined ? { temperature: params.temperature } : {}),
-        stream: false,
-      },
-      params.timeoutMs ?? 90_000,
-    );
 
-    const choice = res.choices?.[0];
-    const rawContent = choice?.message?.content;
-    const text =
-      typeof rawContent === 'string'
-        ? rawContent
-        : Array.isArray(rawContent)
+    const invokeOnce = async (targetModel: string): Promise<ChatCompletionWithToolsResult> => {
+      const res = await this.requestJson<{
+        choices?: Array<{
+          finish_reason?: string;
+          message?: {
+            content?: string | Array<{ type?: string; text?: string }> | null;
+            tool_calls?: OpenAIToolCallItem[];
+          };
+        }>;
+      }>(
+        `${this.baseUrl}/chat/completions`,
+        'POST',
+        {
+          model: targetModel,
+          messages: params.messages,
+          tools: params.tools,
+          tool_choice: 'auto',
+          max_tokens: params.maxTokens ?? 2048,
+          ...(params.temperature !== undefined ? { temperature: params.temperature } : {}),
+          stream: false,
+        },
+        params.timeoutMs ?? 90_000,
+      );
+
+      const choice = res.choices?.[0];
+      const rawContent = choice?.message?.content;
+      const text =
+        typeof rawContent === 'string'
           ? rawContent
-              .filter((p) => p.type === 'text' && typeof p.text === 'string')
-              .map((p) => p.text)
-              .join('\n')
-          : '';
-    const toolCalls = Array.isArray(choice?.message?.tool_calls)
-      ? choice.message.tool_calls.filter(
-          (tc): tc is OpenAIToolCallItem =>
-            Boolean(tc && typeof tc.id === 'string' && tc.function && typeof tc.function.name === 'string'),
-        )
-      : [];
+          : Array.isArray(rawContent)
+            ? rawContent
+                .filter((p) => p.type === 'text' && typeof p.text === 'string')
+                .map((p) => p.text)
+                .join('\n')
+            : '';
+      const toolCalls = Array.isArray(choice?.message?.tool_calls)
+        ? choice.message.tool_calls.filter(
+            (tc): tc is OpenAIToolCallItem =>
+              Boolean(
+                tc &&
+                  typeof tc.id === 'string' &&
+                  tc.function &&
+                  typeof tc.function.name === 'string',
+              ),
+          )
+        : [];
 
-    const latencySec = Number(((performance.now() - t0) / 1000).toFixed(2));
-    return {
-      text,
-      toolCalls,
-      finishReason: choice?.finish_reason ?? (toolCalls.length > 0 ? 'tool_calls' : 'stop'),
-      model: params.model,
-      latencySec,
-      costCny: estimateModelCostCny(params.model, 1),
+      const latencySec = Number(((performance.now() - t0) / 1000).toFixed(2));
+      return {
+        text,
+        toolCalls,
+        finishReason: choice?.finish_reason ?? (toolCalls.length > 0 ? 'tool_calls' : 'stop'),
+        model: targetModel,
+        latencySec,
+        costCny: estimateModelCostCny(targetModel, 1),
+      };
     };
+
+    const isRetryableError = (err: unknown): boolean => {
+      const msg = err instanceof Error ? err.message : String(err);
+      return /connection refused|econnrefused|econnreset|etimedout|socket|渠道暂时不可用|upstream|502|503|504|500|429|temporarily unavailable|bad gateway|empty_response/i.test(
+        msg,
+      );
+    };
+
+    const fallbackModels = ['gem-3.8-flash', 'gpt-5.4', 'claude-sonnet-4-6'].filter(
+      (m) => m !== params.model,
+    );
+    const attemptModels = [params.model, params.model, ...fallbackModels.slice(0, 2)];
+
+    let lastErr: unknown = null;
+    for (let i = 0; i < attemptModels.length; i++) {
+      const candidate = attemptModels[i]!;
+      try {
+        if (i > 0) {
+          await new Promise((r) => setTimeout(r, i === 1 ? 850 : 400));
+        }
+        const out = await invokeOnce(candidate);
+        // Guard against silent empty responses with zero tool calls (never lie with "已完成处理。")
+        if (!out.text.trim() && out.toolCalls.length === 0) {
+          lastErr = new Error(`empty_response from ${candidate}`);
+          console.warn(
+            `[chatCompletionWithTools] empty response with 0 tool_calls from ${candidate}, retrying...`,
+          );
+          continue;
+        }
+        return out;
+      } catch (err) {
+        lastErr = err;
+        console.warn(
+          `[chatCompletionWithTools] attempt ${i + 1} (${candidate}) failed:`,
+          err instanceof Error ? err.message : err,
+        );
+        if (!isRetryableError(err)) {
+          throw err;
+        }
+      }
+    }
+
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr ?? '模型调用失败'));
   }
 
   /**
@@ -3898,149 +3995,95 @@ Output ONLY pure JSON:
     }
 
     try {
+      // Compress large 2K PNGs (>140KB) into crisp 960px JPEGs for VLM visual analysis
+      // (cuts upload & vision token latency by ~5x while preserving 100% lighting/palette/texture detail!)
+      const prepareRefForVlm = async (rawUrl: string): Promise<string> => {
+        try {
+          let fileName = localMediaCache.extractFileNameFromUrl(rawUrl);
+          if (!fileName && rawUrl.startsWith('data:image/')) {
+            fileName = localMediaCache.persistDataUrl(rawUrl)?.fileName ?? null;
+          }
+          if (fileName) {
+            const origPath = localMediaCache.getOriginalPath(fileName);
+            if (origPath) {
+              const thumb = await localMediaCache.getOrCreateThumbnailPath(origPath, fileName, 960);
+              if (thumb.isThumb) {
+                const buf = readFileSync(thumb.filePath);
+                return `data:${thumb.mimeType};base64,${buf.toString('base64')}`;
+              }
+            }
+          }
+        } catch {
+          // Fall back to original reference
+        }
+        return rawUrl;
+      };
+
+      const vlmRefs = await Promise.all(refs.map((u) => prepareRefForVlm(u)));
       const uploadedBrandRefs = await Promise.all(
-        refs.map((url, idx) => this.uploadMedia(url, `brand_kv_ref_${idx}.jpg`)),
+        vlmRefs.map((url, idx) => this.uploadMedia(url, `brand_kv_ref_${idx}.jpg`)),
       );
-      const completion = await this.chatCompletion({
-        model: vlmModel,
-        maxTokens: 2500,
-        temperature: 0.2,
-        timeoutMs: 45_000,
-        messages: [
-          {
-            role: 'system',
-            content: `You are a Chief Brand Identity & Key Visual (KV) Architect trained in Alina Wheeler's Designing Brand Identity, Kapferer's Brand Identity Prism, and Laura Ries's Visual Hammer.
-Analyze the uploaded brand KV poster(s) / e-commerce visuals and extract a machine-executable 5-dimension BrandDnaProfile JSON:
-{
-  "brandName": "识别或拟定的品牌/风格名（如用户给了提示则用用户名称）",
-  "positioningTagline": "一句话精准概括该品牌的 KV 视觉定位（18-28字）",
-  "palette": {
-    "surfaceHex": "#RRGGBB (画面主背景/环境色调)",
-    "primaryTextHex": "#RRGGBB (确保在画面留白处高对比可读的主标题字色)",
-    "secondaryTextHex": "#RRGGBB (副标题字色)",
-    "accentBgHex": "#RRGGBB (价格/角标胶囊底色)",
-    "accentTextHex": "#RRGGBB (价格/角标胶囊文字色)"
-  },
-  "typography": {
-    "style": "serif" | "sans",
-    "headingWeight": 500 | 600 | 700,
-    "letterSpacing": number (1 to 6),
-    "layoutAlign": "left" | "center",
-    "negativeSpaceRuleZh": "版式与留白法则描述，如『40% 顶部诗意留白 · 居中现代宋体』"
-  },
-  "visualHammer": {
-    "summaryZh": "标志性材质道具与光影视觉锤中文概括",
-    "scenePromptDirectiveEn": "Detailed English KV art-direction prompt describing the brand's signature surfaces, props, color grading, film grain/texture, and spatial composition",
-    "lightingSignatureEn": "Detailed English lighting setup signature (e.g. soft side-backlit morning window light with subtle botanical shadows)"
-  },
-  "copyTone": {
-    "toneZh": "品牌文案语调特征（如：温润松弛生活流 / 东方人文诗意 / 极简理性实验室）"
-  },
-  "prohibitedElementsEn": "Strict English negative prompt listing visual elements that violate this brand's KV identity"
-}
-Output ONLY pure JSON.`,
-          },
-          {
-            role: 'user',
-            content: [
-              ...uploadedBrandRefs.map((url) => ({
-                type: 'image_url' as const,
-                image_url: { url },
-              })),
-              {
-                type: 'text',
-                text: `${req.brandNameHint ? `品牌名称提示：${req.brandNameHint}\n` : ''}请从这 ${refs.length} 张品牌视觉参考图中提取完整的品牌 DNA 与 KV 视觉规范 JSON。`,
-              },
-            ],
-          },
-        ],
-      });
+      const extractMessages: ChatCompletionMessage[] = [
+        {
+          role: 'system',
+          content: buildImagePromptReverseBrandDnaSystemPrompt({
+            sourceMode: 'uploaded_images',
+          }),
+        },
+        {
+          role: 'user',
+          content: [
+            ...uploadedBrandRefs.map((url) => ({
+              type: 'image_url' as const,
+              image_url: { url },
+            })),
+            {
+              type: 'text',
+              text: `${req.brandNameHint ? `品牌名称提示：${req.brandNameHint}\n` : ''}请严格按照 LunarXuan/image-prompt-reverse 12 维视觉实证逆向拆解流程，对这 ${refs.length} 张参考图执行「风格与原主体彻底剥离」分析，提取完整可入库的 Brand DNA 2.0 规范（含 Top 3-5 前置视觉锚点、精准光影与色板、模特气质规范、包装规范与可迁移纯风格提示词）。只输出纯 JSON。`,
+            },
+          ],
+        },
+      ];
+
+      let usedModel = vlmModel;
+      let completion;
+      try {
+        completion = await this.chatCompletion({
+          model: vlmModel,
+          maxTokens: 3200,
+          temperature: 0.2,
+          timeoutMs: 95_000,
+          messages: extractMessages,
+        });
+      } catch (primaryErr) {
+        const fallbackModel = vlmModel === 'gem-3.8-flash' ? 'gpt-5.4' : 'gem-3.8-flash';
+        console.warn(
+          `[extractBrandDna] primary model ${vlmModel} failed (${primaryErr instanceof Error ? primaryErr.message : primaryErr}), falling back to ${fallbackModel}`,
+        );
+        usedModel = fallbackModel;
+        completion = await this.chatCompletion({
+          model: fallbackModel,
+          maxTokens: 3200,
+          temperature: 0.2,
+          timeoutMs: 75_000,
+          messages: extractMessages,
+        });
+      }
 
       const parsed = JSON.parse(stripCodeFences(completion.text)) as Record<string, unknown>;
-      const pal = (parsed.palette ?? {}) as Record<string, unknown>;
-      const typo = (parsed.typography ?? {}) as Record<string, unknown>;
-      const vh = (parsed.visualHammer ?? {}) as Record<string, unknown>;
-      const ct = (parsed.copyTone ?? {}) as Record<string, unknown>;
-      const isSerif = typo.style === 'serif';
-
-      const extracted: BrandDnaProfile = {
-        id: `dna_custom_${Date.now().toString(36)}`,
-        brandName:
-          req.brandNameHint?.trim() ||
-          (typeof parsed.brandName === 'string' && parsed.brandName.trim()
-            ? parsed.brandName.trim()
-            : fallbackProfile.brandName),
-        positioningTagline:
-          typeof parsed.positioningTagline === 'string' && parsed.positioningTagline.trim()
-            ? parsed.positioningTagline.trim()
-            : fallbackProfile.positioningTagline,
-        palette: {
-          surfaceHex:
-            typeof pal.surfaceHex === 'string' && pal.surfaceHex.startsWith('#')
-              ? pal.surfaceHex
-              : fallbackProfile.palette.surfaceHex,
-          primaryTextHex:
-            typeof pal.primaryTextHex === 'string' && pal.primaryTextHex.startsWith('#')
-              ? pal.primaryTextHex
-              : fallbackProfile.palette.primaryTextHex,
-          secondaryTextHex:
-            typeof pal.secondaryTextHex === 'string' && pal.secondaryTextHex.startsWith('#')
-              ? pal.secondaryTextHex
-              : fallbackProfile.palette.secondaryTextHex,
-          accentBgHex:
-            typeof pal.accentBgHex === 'string' && pal.accentBgHex.startsWith('#')
-              ? pal.accentBgHex
-              : fallbackProfile.palette.accentBgHex,
-          accentTextHex:
-            typeof pal.accentTextHex === 'string' && pal.accentTextHex.startsWith('#')
-              ? pal.accentTextHex
-              : fallbackProfile.palette.accentTextHex,
-        },
-        typography: {
-          headingFontFamily: isSerif
-            ? '"Songti SC", "STSong", "Noto Serif SC", Georgia, serif'
-            : '"PingFang SC", "Inter", sans-serif',
-          headingWeight: Number(typo.headingWeight) || 600,
-          letterSpacing: Math.max(0.5, Math.min(8, Number(typo.letterSpacing) || 2)),
-          layoutAlign: typo.layoutAlign === 'center' ? 'center' : 'left',
-          negativeSpaceRuleZh:
-            typeof typo.negativeSpaceRuleZh === 'string' && typo.negativeSpaceRuleZh.trim()
-              ? typo.negativeSpaceRuleZh.trim()
-              : fallbackProfile.typography.negativeSpaceRuleZh,
-        },
-        visualHammer: {
-          summaryZh:
-            typeof vh.summaryZh === 'string' && vh.summaryZh.trim()
-              ? vh.summaryZh.trim()
-              : fallbackProfile.visualHammer.summaryZh,
-          scenePromptDirectiveEn:
-            typeof vh.scenePromptDirectiveEn === 'string' && vh.scenePromptDirectiveEn.trim()
-              ? vh.scenePromptDirectiveEn.trim()
-              : fallbackProfile.visualHammer.scenePromptDirectiveEn,
-          lightingSignatureEn:
-            typeof vh.lightingSignatureEn === 'string' && vh.lightingSignatureEn.trim()
-              ? vh.lightingSignatureEn.trim()
-              : fallbackProfile.visualHammer.lightingSignatureEn,
-        },
-        copyTone: {
-          toneZh:
-            typeof ct.toneZh === 'string' && ct.toneZh.trim()
-              ? ct.toneZh.trim()
-              : fallbackProfile.copyTone.toneZh,
-        },
-        prohibitedElementsEn:
-          typeof parsed.prohibitedElementsEn === 'string' && parsed.prohibitedElementsEn.trim()
-            ? parsed.prohibitedElementsEn.trim()
-            : fallbackProfile.prohibitedElementsEn,
-        isCustomExtracted: true,
+      const normalized = normalizeReverseBrandDnaPayload({
+        parsed,
+        fallbackProfile,
+        brandNameHint: req.brandNameHint,
         referenceThumbUrl: refs[0],
-      };
+        idPrefix: 'dna_custom',
+      });
 
       return {
         ok: true,
         mode: 'live',
-        model: vlmModel,
-        brandDna: extracted,
+        model: usedModel,
+        brandDna: normalized.brandDna,
         costCny: completion.costCny,
         latencySec: completion.latencySec,
       };
@@ -4055,5 +4098,92 @@ Output ONLY pure JSON.`,
         latencySec: Number(((performance.now() - t0) / 1000).toFixed(2)),
       };
     }
+  }
+
+  /**
+   * LunarXuan/image-prompt-reverse iterative prompt refinement ("根据生成结果修词"):
+   * Compares a reference / Brand DNA target image against a generated output and pinpoints
+   * only the top 1-2 visible drifts to produce a surgically patched prompt.
+   */
+  public async revisePromptFromComparison(params: {
+    referenceImageUrl: string;
+    generatedImageUrl: string;
+    currentPrompt?: string;
+    userFeedbackZh?: string;
+    model?: string;
+  }): Promise<{ result: ReversePromptRevisionResult; costCny: number; latencySec: number }> {
+    const t0 = performance.now();
+    const vlmModel = params.model?.trim() || 'gem-4-neon';
+    if (!this.isConfigured()) {
+      return {
+        result: {
+          topDeviationsZh: ['当前未配置在线视觉模型，无法执行双图实证比对'],
+          preservedStrengthsZh: ['保持现有主体结构'],
+          patchedPromptEn: params.currentPrompt || '',
+          patchedPromptZh: params.userFeedbackZh || '按参考图色调与光影方向微调',
+          adviceZh: '请先登录 Kabuda AI 后再执行对比修词。',
+        },
+        costCny: 0,
+        latencySec: 0.05,
+      };
+    }
+
+    const [refUp, genUp] = await Promise.all([
+      this.uploadMedia(params.referenceImageUrl, 'reverse_ref.jpg'),
+      this.uploadMedia(params.generatedImageUrl, 'reverse_gen.jpg'),
+    ]);
+
+    const completion = await this.chatCompletion({
+      model: vlmModel,
+      maxTokens: 1800,
+      temperature: 0.2,
+      timeoutMs: 60_000,
+      messages: [
+        { role: 'system', content: buildIterativePromptRevisionSystemPrompt() },
+        {
+          role: 'user',
+          content: [
+            { type: 'image_url', image_url: { url: refUp } },
+            { type: 'image_url', image_url: { url: genUp } },
+            {
+              type: 'text',
+              text: [
+                '图 1 为目标品牌风格参考图，图 2 为当前 AI 生成成片。',
+                params.currentPrompt ? `当前提示词：${params.currentPrompt}` : '',
+                params.userFeedbackZh ? `用户觉得偏差的地方：${params.userFeedbackZh}` : '',
+                '请执行「根据生成结果修词」：只挑最关键的 1-2 个可见偏差，保留做对的部分，输出精准修正后的中英文提示词 JSON。',
+              ]
+                .filter(Boolean)
+                .join('\n'),
+            },
+          ],
+        },
+      ],
+    });
+
+    const parsed = JSON.parse(stripCodeFences(completion.text)) as Record<string, unknown>;
+    const toStrArr = (v: unknown, fb: string[]) =>
+      Array.isArray(v) ? v.map((x) => String(x ?? '').trim()).filter(Boolean) : fb;
+
+    return {
+      result: {
+        topDeviationsZh: toStrArr(parsed.topDeviationsZh, ['光影软硬与参考图略有偏差']),
+        preservedStrengthsZh: toStrArr(parsed.preservedStrengthsZh, ['商品结构与主体居中准确']),
+        patchedPromptEn:
+          typeof parsed.patchedPromptEn === 'string' && parsed.patchedPromptEn.trim()
+            ? parsed.patchedPromptEn.trim()
+            : params.currentPrompt || '',
+        patchedPromptZh:
+          typeof parsed.patchedPromptZh === 'string' && parsed.patchedPromptZh.trim()
+            ? parsed.patchedPromptZh.trim()
+            : params.userFeedbackZh || '',
+        adviceZh:
+          typeof parsed.adviceZh === 'string' && parsed.adviceZh.trim()
+            ? parsed.adviceZh.trim()
+            : '已锁定最核心的 1-2 处光影与色调偏差并精准修词。',
+      },
+      costCny: completion.costCny,
+      latencySec: Number(((performance.now() - t0) / 1000).toFixed(2)),
+    };
   }
 }

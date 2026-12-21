@@ -11,6 +11,7 @@
  *    contrast-safe editable `suggestedTexts`).
  */
 
+import { localMediaCache } from './localMediaCache';
 import type {
   AnalyzeProductRequest,
   GeneratedSuiteBackdropItem,
@@ -80,13 +81,27 @@ export function probeImageDimensionsFromDataUrl(urlOrDataUrl?: string): {
   height: number;
 } {
   const fallback = { width: 512, height: 512 };
-  if (!urlOrDataUrl || !urlOrDataUrl.startsWith('data:image/')) {
+  if (!urlOrDataUrl) {
     return fallback;
   }
 
-  const decoded = decodeDataUrlPayload(urlOrDataUrl);
-  if (!decoded) return fallback;
-  const { buffer, mimeType, rawText } = decoded;
+  let buffer: Buffer;
+  let mimeType: string;
+  let rawText: string | undefined;
+
+  const localBuf = localMediaCache.readLocalMediaAsBuffer(urlOrDataUrl);
+  if (localBuf) {
+    buffer = localBuf.buffer;
+    mimeType = localBuf.mimeType;
+  } else if (urlOrDataUrl.startsWith('data:image/')) {
+    const decoded = decodeDataUrlPayload(urlOrDataUrl);
+    if (!decoded) return fallback;
+    buffer = decoded.buffer;
+    mimeType = decoded.mimeType;
+    rawText = decoded.rawText;
+  } else {
+    return fallback;
+  }
 
   // 1. SVG width/height or viewBox
   if (mimeType.includes('svg') && rawText) {

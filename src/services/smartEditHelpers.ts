@@ -18,7 +18,7 @@ export interface NormalizedBox {
   height: number;
 }
 
-export function loadHtmlImage(url: string): Promise<HTMLImageElement> {
+export async function loadHtmlImage(url: string): Promise<HTMLImageElement> {
   let safeUrl = url;
   if (safeUrl.startsWith('data:application/octet-stream;base64,')) {
     const body = safeUrl.slice('data:application/octet-stream;base64,'.length);
@@ -29,15 +29,40 @@ export function loadHtmlImage(url: string): Promise<HTMLImageElement> {
         : 'image/jpeg';
     safeUrl = `data:${mime};base64,${body}`;
   }
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    if (!safeUrl.startsWith('data:') && !safeUrl.startsWith('blob:')) {
-      img.crossOrigin = 'anonymous';
+  const loadOnce = (src: string, withCors: boolean) =>
+    new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      if (withCors && !src.startsWith('data:') && !src.startsWith('blob:')) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('图片加载失败'));
+      img.src = src;
+    });
+
+  try {
+    return await loadOnce(safeUrl, true);
+  } catch (firstErr) {
+    // If a remote URL lacks CORS headers, cache it once via local BFF so canvas pixel reading NEVER fails!
+    if (/^https?:\/\//i.test(safeUrl) && !/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//i.test(safeUrl)) {
+      try {
+        const resp = await fetch('/api/media/cache', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ input: safeUrl }),
+        });
+        if (resp.ok) {
+          const json = (await resp.json()) as { ok?: boolean; localUrl?: string };
+          if (json.ok && json.localUrl) {
+            return await loadOnce(json.localUrl, true);
+          }
+        }
+      } catch {
+        // fall through
+      }
     }
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('图片加载失败'));
-    img.src = safeUrl;
-  });
+    throw firstErr;
+  }
 }
 
 /**

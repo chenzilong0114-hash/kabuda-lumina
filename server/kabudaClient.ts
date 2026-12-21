@@ -1333,6 +1333,7 @@ export class KabudaClient {
     refImageDataUrls?: string[];
     count: number;
     transparent?: boolean;
+    timeoutMs?: number;
   }): Promise<{ images: GeneratedImageItem[]; costCny: number; latencySec: number }> {
     const t0 = performance.now();
     const refs = (params.refImageDataUrls ?? []).filter(Boolean);
@@ -1371,7 +1372,11 @@ export class KabudaClient {
         }
       }
 
-      payload = await this.postMultipartJson(`${this.baseUrl}/images/edits`, formData, 180_000);
+      payload = await this.postMultipartJson(
+        `${this.baseUrl}/images/edits`,
+        formData,
+        params.timeoutMs ?? 180_000,
+      );
     } else {
       // JSON POST /v1/images/generations
       const body: Record<string, unknown> = {
@@ -1403,7 +1408,12 @@ export class KabudaClient {
         body.image = uploadedUrls;
       }
 
-      payload = await this.requestJson(`${this.baseUrl}/images/generations`, 'POST', body, 180_000);
+      payload = await this.requestJson(
+        `${this.baseUrl}/images/generations`,
+        'POST',
+        body,
+        params.timeoutMs ?? 180_000,
+      );
     }
 
     const images = await this.parseImagesPayload(payload);
@@ -3688,11 +3698,11 @@ Output ONLY valid JSON with these exact keys:
       };
     }
 
-    // Choose pure chroma-key backdrop that never collides with the product's own color
-    const greenTextProbe = `${brief.productName} ${brief.metalLabel} ${brief.gemstoneSummary} ${brief.visualIdentityAnchor ?? ''}`;
+    // Choose pure chroma-key backdrop that never collides with the product's own color or lining
+    const greenTextProbe = `${brief.productName} ${brief.metalLabel} ${brief.gemstoneSummary} ${brief.visualIdentityAnchor ?? ''} ${(brief.craftHighlights ?? []).join(' ')}`;
     const isGreenProduct =
       brief.hasGreenDominantColor === true ||
-      /(翡翠|祖母绿|绿松石|碧玉|翠绿|孔雀绿|墨绿|薄荷绿|emerald|jade|green\s+(?:jade|gem|stone|bottle|bag|dress))/i.test(
+      /(翡翠|祖母绿|绿松石|碧玉|翠绿|孔雀绿|墨绿|薄荷|青绿|青色|果绿|豆绿|emerald|jade|mint|sage|teal|cyan|green\s+(?:jade|gem|stone|bottle|bag|dress|lining|interior))/i.test(
         greenTextProbe,
       );
     const chromaKeyColor: 'green' | 'magenta' = isGreenProduct ? 'magenta' : 'green';
@@ -3704,41 +3714,90 @@ Output ONLY valid JSON with these exact keys:
     // Upload currentPageImageUrl ONCE so both parallel native banana-3 decomposition passes share the exact URL
     const uploadedCurrentUrl = await this.uploadMedia(currentPageImageUrl, 'split_source.jpg');
 
+    // Resilient per-pass executor:
+    // - Uses fast `1K` resolution for intermediate split layers (3x faster & avoids 2K G18 queue wedges;
+    //   final `reblendResizedJewelry` still outputs full crisp `2K`!).
+    // - Uses an 85s per-attempt timeout + 1 automatic retry ONLY on the failing pass so a single wedged
+    //   upstream task NEVER hangs 3 minutes or throws away the other already-finished pass!
+    const runSplitPassWithRetry = async (
+      label: string,
+      prompt: string,
+    ): Promise<{ imageUrl: string; costCny: number }> => {
+      let lastErr: unknown = null;
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        try {
+          const res = await this.runImageModelLive({
+            model: 'banana-3',
+            prompt,
+            resolution: '1K',
+            aspectRatio,
+            refImageDataUrls: [uploadedCurrentUrl],
+            count: 1,
+            timeoutMs: attempt === 1 ? 85_000 : 120_000,
+          });
+          const url = res.images[0]?.imageUrl;
+          if (!url) throw new Error(`${label} returned empty image`);
+          return { imageUrl: url, costCny: res.costCny };
+        } catch (err) {
+          lastErr = err;
+          console.warn(
+            `[splitJewelryLayer] ${label} attempt ${attempt}/2 failed: ${err instanceof Error ? err.message : err}`,
+          );
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 900));
+          }
+        }
+      }
+      throw lastErr instanceof Error ? lastErr : new Error(String(lastErr ?? `${label} failed`));
+    };
+
     // Pass 1: Clean background plate — erase ONLY the product & its cast shadow from THIS exact photo
-    const cleanBgTask = this.runImageModelLive({
-      model: 'banana-3',
-      prompt: `Clean plate extraction edit on Image 1: completely remove ONLY the target product (${brief.productName} — including any cord/chain/strap, beads, pendant, tassels, handles, or accessories belonging to the product) and its cast shadow from Image 1, seamlessly reconstructing natural continuous clothing fabric, neck skin, or surface underneath. Keep the exact same person, pose, outfit, framing, background, and lighting 100% pixel-identical to Image 1. Output zero product and zero text.`,
-      resolution: '2K',
-      aspectRatio,
-      refImageDataUrls: [uploadedCurrentUrl],
-      count: 1,
-    });
+    const cleanBgPrompt = `Clean plate extraction edit on Image 1: completely remove ONLY the target product (${brief.productName} — including any cord/chain/strap, beads, pendant, tassels, handles, or accessories belonging to the product) and its cast shadow from Image 1, seamlessly reconstructing natural continuous clothing fabric, neck skin, or surface underneath. Keep the exact same person, pose, outfit, framing, background, and lighting 100% pixel-identical to Image 1. Output zero product and zero text.`;
 
     // Pass 2: Native in-place pixel-aligned foreground extraction directly from THIS exact photo!
     // Preserves exact worn drape, open V-neck cord, lighting & pixel coordinates — ZERO fake flat-lay loop & ZERO gray shadow!
-    const isolatedFgTask = this.runImageModelLive({
-      model: 'banana-3',
-      prompt: `Exact pixel-aligned foreground extraction from Image 1: isolate ONLY the complete target product (${brief.productName} — including all visible cords/chains/straps, beads, pendant, tassels, or product parts) in its EXACT same pixel coordinates, EXACT same physical size, EXACT same worn drape/3D perspective, and EXACT same lighting as Image 1. Completely replace the ENTIRE background — including any human model, neck, skin, hands, clothing, room, props, and ALL cast shadows — with a 100% flat, uniform, solid ${chromaSpec} background. CRITICAL: Do NOT move, resize, straighten, rotate, or draw any closed top loop that is not visible in Image 1; preserve its exact pixel position from Image 1 with ZERO cast shadows or gradients on the chroma background.`,
-      resolution: '2K',
-      aspectRatio,
-      refImageDataUrls: [uploadedCurrentUrl],
-      count: 1,
-    });
+    const isolatedFgPrompt = `Exact pixel-aligned foreground extraction from Image 1: isolate ONLY the complete target product (${brief.productName} — including all visible cords/chains/straps, beads, pendant, tassels, or product parts) in its EXACT same pixel coordinates, EXACT same physical size, EXACT same worn drape/3D perspective, and EXACT same lighting as Image 1. Completely replace the ENTIRE background — including any human model, neck, skin, hands, clothing, room, props, and ALL cast shadows — with a 100% flat, uniform, solid ${chromaSpec} background. CRITICAL: Do NOT move, resize, straighten, rotate, or draw any closed top loop that is not visible in Image 1; preserve its exact pixel position from Image 1 with ZERO cast shadows or gradients on the chroma background.`;
 
-    const [cleanBgRes, isolatedRes] = await Promise.all([cleanBgTask, isolatedFgTask]);
+    const [cleanBgSettled, isolatedSettled] = await Promise.allSettled([
+      runSplitPassWithRetry('clean_bg', cleanBgPrompt),
+      runSplitPassWithRetry('isolated_fg', isolatedFgPrompt),
+    ]);
+
+    if (cleanBgSettled.status === 'rejected') {
+      throw cleanBgSettled.reason;
+    }
+
+    const cleanBgRes = cleanBgSettled.value;
+    let isolatedForegroundUrl: string | undefined;
+    let effectiveChroma: 'green' | 'magenta' | 'white' = chromaKeyColor;
+    let isolatedCost = 0;
+
+    if (isolatedSettled.status === 'fulfilled') {
+      isolatedForegroundUrl = isolatedSettled.value.imageUrl;
+      isolatedCost = isolatedSettled.value.costCny;
+    } else if (brief.productCutoutUrl && !brief.productCutoutUrl.startsWith('data:image/svg+xml')) {
+      console.warn(
+        '[splitJewelryLayer] isolated_fg failed after retry; gracefully falling back to productCutoutUrl',
+      );
+      isolatedForegroundUrl = brief.productCutoutUrl;
+      effectiveChroma = 'white';
+    } else {
+      throw isolatedSettled.reason;
+    }
+
     const latencySec = Number(((performance.now() - t0) / 1000).toFixed(2));
-    const costCny = Number((cleanBgRes.costCny + isolatedRes.costCny).toFixed(4));
+    const costCny = Number((cleanBgRes.costCny + isolatedCost).toFixed(4));
     console.log(
-      `[splitJewelryLayer] done in ${latencySec}s | chroma=${chromaKeyColor} | cost=¥${costCny}`,
+      `[splitJewelryLayer] done in ${latencySec}s | res=1K | chroma=${effectiveChroma} | cost=¥${costCny}`,
     );
 
     return {
       ok: true,
       mode: 'live',
       model: 'banana-3',
-      cleanBackgroundUrl: cleanBgRes.images[0]!.imageUrl,
-      isolatedForegroundUrl: isolatedRes.images[0]!.imageUrl,
-      chromaKeyColor,
+      cleanBackgroundUrl: cleanBgRes.imageUrl,
+      isolatedForegroundUrl,
+      chromaKeyColor: effectiveChroma,
       costCny,
       latencySec,
     };

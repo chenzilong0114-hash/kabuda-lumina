@@ -79,11 +79,11 @@ const notesRaw = process.env.LUMINA_OTA_NOTES || '';
 const notesZh = notesRaw
   ? notesRaw.split('|').map((s) => s.trim()).filter(Boolean)
   : [
+      '彻底修复「拆图（拆出调大小）」长时间卡顿与 3 分钟超时失败：中间拆层改用极速 1K 并发 + 单路 85 秒自动防卡死重试与兜底（最终重融仍输出 2K 高清），同时自动识别薄荷绿/青绿内衬改用洋红幕布防止误抠',
       '详情页全面升级 4A 奢品离线字体体系（Cormorant Garamond / Playfair Display / Plus Jakarta Sans / 东方宋韵）：全页 6 屏 100% 字体统一，新增工具栏 4 套字体风格一键 0ms 瞬切并同步高清 1500px PNG 导出',
       '右侧助理模型面板新增「思考等级（Thinking Level）」4 档调控（关闭极速 / 轻量 / 均衡 / 深度），全链路透传 reasoning_effort 至对话、识图、品牌 DNA 拆解与详情页策展，兼容 DeepSeek 1214 与 Gemini 4 Neon',
       '全新接入 DeepSeek V4.1 Flash (1214新版 · 官方5折 · 1M上下文多模态并发调工具) 与 DeepSeek V4 Pro，支持下拉一键切换与三模型容灾接力',
       '强化详情页构图与多语言防裁剪：生图锁完整主体与呼吸留白，容器自动匹配真实长宽比，非中文零汉字硬校验',
-      '生图参考图直通本地 100% 无损原始底片 + 全链路本地磁盘图片缓存（SHA-256 去重与 304 秒开）',
     ];
 
 const latestManifest = {

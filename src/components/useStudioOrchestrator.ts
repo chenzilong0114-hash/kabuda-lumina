@@ -1330,7 +1330,11 @@ export function useStudioOrchestrator(
         const extracted: BrandDnaProfile = {
           ...res.brandDna,
           isCustomExtracted: true,
-          referenceThumbUrl: sourceImages[0],
+          referenceThumbUrl: res.brandDna.referenceThumbUrl || sourceImages[0],
+          referenceImageUrls:
+            res.brandDna.referenceImageUrls && res.brandDna.referenceImageUrls.length > 0
+              ? res.brandDna.referenceImageUrls
+              : sourceImages,
         };
         setCustomBrandDnas((prev) => {
           const next = [extracted, ...prev.filter((item) => item.id !== extracted.id)].slice(0, 12);
@@ -1387,7 +1391,11 @@ export function useStudioOrchestrator(
         });
         const extracted: BrandDnaProfile = {
           ...res.brandDna,
-          referenceThumbUrl: normalizedUrls[0],
+          referenceThumbUrl: res.brandDna.referenceThumbUrl || normalizedUrls[0],
+          referenceImageUrls:
+            res.brandDna.referenceImageUrls && res.brandDna.referenceImageUrls.length > 0
+              ? res.brandDna.referenceImageUrls
+              : normalizedUrls,
         };
 
         setCustomBrandDnas((prev) => {
@@ -1579,7 +1587,7 @@ export function useStudioOrchestrator(
             prompt: command.prompt,
             model: modelId,
             aspectRatio,
-            resolution: command.resolution ?? '2K',
+            resolution: command.resolution ?? state.selectedImageResolution,
             refImageDataUrls: refUrls.length > 0 ? refUrls : undefined,
             metalPreset: doc.triZone.metalPreset,
           });
@@ -3292,7 +3300,7 @@ export function useStudioOrchestrator(
               brief,
               roles,
               model: store.selectedImageModel,
-              resolution: '2K',
+              resolution: store.selectedImageResolution,
             },
             { signal },
           );
@@ -3548,7 +3556,7 @@ export function useStudioOrchestrator(
           role,
           pageIndex: store.getSyncedSuitePages().length,
           model: store.selectedImageModel,
-          resolution: '2K',
+          resolution: store.selectedImageResolution,
         });
         const curPages = useStudioStore.getState().getSyncedSuitePages();
         const newDoc = assembleSuiteDocumentFromBackdropItem(
@@ -3709,7 +3717,7 @@ export function useStudioOrchestrator(
           role,
           pageIndex,
           userInstruction: instruction,
-          resolution: '2K',
+          resolution: useStudioStore.getState().selectedImageResolution,
           model: useStudioStore.getState().selectedImageModel,
         });
 
@@ -4392,6 +4400,7 @@ export function useStudioOrchestrator(
             intakeFields: options?.intakeFields ?? detailPageRef.current?.intakeFields ?? [],
             extraAssets: options?.extraAssets,
             imageModel: store.selectedImageModel,
+            imageResolution: store.selectedImageResolution,
             agentModel: store.selectedAgentModel,
             thinkingLevel: store.selectedThinkingLevel,
             fontPreset: detailPageRef.current?.fontPreset ?? store.selectedDetailFontPreset,
@@ -4800,6 +4809,7 @@ export function useStudioOrchestrator(
           lightingPreset,
           agentModel: store.selectedAgentModel,
           imageModel: store.selectedImageModel,
+          imageResolution: store.selectedImageResolution,
           thinkingLevel: store.selectedThinkingLevel,
         });
         const nextSections = (cur.sections ?? []).map((s) =>
@@ -4968,6 +4978,7 @@ export function useStudioOrchestrator(
           lightingPreset,
           userInstruction: instruction,
           model: useStudioStore.getState().selectedImageModel,
+          resolution: useStudioStore.getState().selectedImageResolution,
         });
         const nextPhotos = cur.photos.map((p) =>
           p.slotKey === slotKey
@@ -5576,6 +5587,7 @@ export function useStudioOrchestrator(
               activePageIndex: latestStore.activePageIndex,
               lightingPreset,
               selectedImageModel: latestStore.selectedImageModel,
+              selectedImageResolution: latestStore.selectedImageResolution,
               selectedAgentModel: latestStore.selectedAgentModel,
               canvaViewMode: latestStore.canvaViewMode,
               hasDetailPage: Boolean(

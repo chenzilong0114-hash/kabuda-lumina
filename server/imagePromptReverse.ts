@@ -186,10 +186,17 @@ export function normalizeReverseBrandDnaPayload(params: {
   fallbackProfile: BrandDnaProfile;
   brandNameHint?: string;
   referenceThumbUrl?: string;
+  referenceImageUrls?: string[];
   idPrefix?: 'dna_custom' | 'dna_link';
 }): ReverseBrandDnaResult {
-  const { parsed, fallbackProfile, brandNameHint, referenceThumbUrl, idPrefix = 'dna_custom' } =
-    params;
+  const {
+    parsed,
+    fallbackProfile,
+    brandNameHint,
+    referenceThumbUrl,
+    referenceImageUrls,
+    idPrefix = 'dna_custom',
+  } = params;
 
   const evidenceValid = parsed.evidenceValid !== false;
   const evidenceWarningZh =
@@ -214,12 +221,26 @@ export function normalizeReverseBrandDnaPayload(params: {
 
   const isSerif = typo.style === 'serif';
 
-  // Persist reference thumb to local disk cache so we NEVER store huge base64 inside Brand DNA!
-  let cleanThumbUrl = referenceThumbUrl;
-  if (cleanThumbUrl && cleanThumbUrl.startsWith('data:image/')) {
-    const persisted = localMediaCache.persistDataUrl(cleanThumbUrl);
-    if (persisted) cleanThumbUrl = persisted.localUrl;
-  }
+  // Persist ALL Brand DNA reference photos (1–3) to local disk cache so they stay lightweight
+  // in JSON AND can be passed straight into banana-3 as STRICT STYLE-ONLY visual references!
+  const persistCleanRef = (raw?: string): string | undefined => {
+    if (!raw || typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('data:image/svg+xml')) return undefined;
+    if (trimmed.startsWith('data:image/')) {
+      const persisted = localMediaCache.persistDataUrl(trimmed);
+      return persisted?.localUrl ?? trimmed;
+    }
+    return trimmed;
+  };
+  const cleanRefList = Array.from(
+    new Set(
+      [...(referenceImageUrls ?? []), referenceThumbUrl]
+        .map((u) => persistCleanRef(u))
+        .filter((u): u is string => Boolean(u)),
+    ),
+  ).slice(0, 3);
+  const cleanThumbUrl = cleanRefList[0] ?? persistCleanRef(referenceThumbUrl);
 
   const validPlatforms: EcommercePlatform[] = [
     'xiaohongshu_3_4',
@@ -349,6 +370,7 @@ export function normalizeReverseBrandDnaPayload(params: {
     ...(strOr(bd.reverseStylePromptZh) ? { reverseStylePromptZh: strOr(bd.reverseStylePromptZh) } : {}),
     isCustomExtracted: true,
     referenceThumbUrl: cleanThumbUrl,
+    ...(cleanRefList.length > 0 ? { referenceImageUrls: cleanRefList } : {}),
   };
 
   const styleBreakdown = {

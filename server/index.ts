@@ -994,6 +994,7 @@ app.post('/api/detail/generate-stream', async (req: Request, res: Response) => {
     intakeFields?: DetailIntakeField[];
     extraAssets?: DetailIntakeExtraAssetSlot[];
     imageModel?: string;
+    imageResolution?: '1K' | '2K' | '4K' | '8K';
     agentModel?: string;
     thinkingLevel?: 'none' | 'low' | 'medium' | 'high';
     fontPreset?: 'luxury_serif' | 'editorial_playfair' | 'modern_minimal' | 'oriental_editorial';
@@ -1043,6 +1044,7 @@ app.post('/api/detail/generate-stream', async (req: Request, res: Response) => {
         intakeFields: Array.isArray(body.intakeFields) ? body.intakeFields : undefined,
         extraAssets: Array.isArray(body.extraAssets) ? body.extraAssets : undefined,
         imageModel: body.imageModel,
+        imageResolution: body.imageResolution,
         agentModel: body.agentModel,
         thinkingLevel: body.thinkingLevel,
         fontPreset: body.fontPreset,
@@ -1130,6 +1132,7 @@ app.post('/api/detail/edit-section', async (req: Request, res: Response) => {
     lightingPreset?: StudioLightingPreset;
     agentModel?: string;
     imageModel?: string;
+    imageResolution?: '1K' | '2K' | '4K' | '8K';
     thinkingLevel?: 'none' | 'low' | 'medium' | 'high';
   };
   if (!body.section || typeof body.instruction !== 'string' || !body.instruction.trim()) {
@@ -1146,6 +1149,7 @@ app.post('/api/detail/edit-section', async (req: Request, res: Response) => {
     lightingPreset: body.lightingPreset ?? body.brief?.lightingPreset ?? 'natural_raking',
     agentModel: body.agentModel,
     imageModel: body.imageModel,
+    imageResolution: body.imageResolution,
     thinkingLevel: body.thinkingLevel,
   });
   res.json({ ok: true, ...result });
@@ -1185,6 +1189,7 @@ app.post('/api/detail/reshoot-photo', async (req: Request, res: Response) => {
     lightingPreset?: StudioLightingPreset;
     userInstruction?: string;
     model?: string;
+    resolution?: '1K' | '2K' | '4K' | '8K';
   };
   if (!body.brief || !body.slot) {
     sendBadRequest(res, '缺少必填参数 brief 或 slot');
@@ -1196,6 +1201,7 @@ app.post('/api/detail/reshoot-photo', async (req: Request, res: Response) => {
     lightingPreset: body.lightingPreset ?? body.brief.lightingPreset ?? 'natural_raking',
     userInstruction: body.userInstruction,
     model: body.model,
+    resolution: body.resolution,
   });
   res.json({ ok: true, ...result });
 });
@@ -1271,7 +1277,7 @@ app.post('/api/flow/generate', async (req: Request, res: Response) => {
     prompt?: string;
     model?: string;
     aspectRatio?: string;
-    resolution?: '1K' | '2K' | '4K';
+    resolution?: '1K' | '2K' | '4K' | '8K';
     count?: number;
     transparent?: boolean;
     lightingPreset?: StudioLightingPreset | 'none';
@@ -1350,7 +1356,9 @@ app.post('/api/kabuda/director-3d', async (req: Request, res: Response) => {
   const promptUsed = buildDirector3DPrompt(body.settings, body.productContextZh);
   const model = body.settings.model?.trim() || 'banana-3';
   const resolution =
-    body.settings.resolution === '1K' || body.settings.resolution === '4K'
+    body.settings.resolution === '1K' ||
+    body.settings.resolution === '4K' ||
+    body.settings.resolution === '8K'
       ? body.settings.resolution
       : '2K';
   const aspectRatio = body.aspectRatio || '3:4';

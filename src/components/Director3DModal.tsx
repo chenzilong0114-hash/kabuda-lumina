@@ -43,6 +43,13 @@ import {
   type Director3DSettings,
 } from '../services/director3dPrompt';
 import { apiClient, type WorkspaceAssetItem } from '../services/apiClient';
+import {
+  clampImageResolutionForModel,
+  estimateImageUnitPriceCny,
+  formatCnyUnitPrice,
+  getSupportedImageResolutions,
+  type ImageResolutionTier,
+} from '../types/document';
 import { Director3DStage } from './Director3DStage';
 import { KabudaBrandMark } from './KabudaBrandMark';
 
@@ -1021,33 +1028,59 @@ export const Director3DModal: React.FC<Director3DModalProps> = ({
             <select
               value={settings.model}
               disabled={generating}
-              onChange={(e) => setSettings((prev) => ({ ...prev, model: e.target.value }))}
+              onChange={(e) => {
+                const nextModel = e.target.value;
+                setSettings((prev) => ({
+                  ...prev,
+                  model: nextModel,
+                  resolution: clampImageResolutionForModel(nextModel, prev.resolution),
+                }));
+              }}
               aria-label="3D 导演台生图模型"
               className="h-9.5 rounded-full border border-[#e5e7eb] bg-white px-3.5 text-[13px] font-semibold text-[#18181b] outline-none hover:border-[#2563eb]"
             >
-              {DIRECTOR_MODELS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label} ({m.price})
-                </option>
-              ))}
+              {DIRECTOR_MODELS.map((m) => {
+                const resForModel = clampImageResolutionForModel(m.id, settings.resolution);
+                const priceLabel = formatCnyUnitPrice(estimateImageUnitPriceCny(m.id, resForModel));
+                return (
+                  <option key={m.id} value={m.id}>
+                    {m.label} ({priceLabel}/张)
+                  </option>
+                );
+              })}
             </select>
 
             <div className="flex items-center rounded-full border border-[#e5e7eb] bg-white p-0.5">
-              {(['1K', '2K', '4K'] as const).map((res) => (
-                <button
-                  key={res}
-                  type="button"
-                  disabled={generating}
-                  onClick={() => setSettings((prev) => ({ ...prev, resolution: res }))}
-                  className={`rounded-full px-3 py-1 text-[12px] font-semibold transition-colors ${
-                    settings.resolution === res
-                      ? 'bg-[#18181b] text-white'
-                      : 'text-[#64748b] hover:text-[#18181b]'
-                  }`}
-                >
-                  {res}
-                </button>
-              ))}
+              {getSupportedImageResolutions(settings.model).map((res: ImageResolutionTier) => {
+                const tierPrice = formatCnyUnitPrice(
+                  estimateImageUnitPriceCny(settings.model, res),
+                );
+                const isActive =
+                  clampImageResolutionForModel(settings.model, settings.resolution) === res;
+                return (
+                  <button
+                    key={res}
+                    type="button"
+                    disabled={generating}
+                    onClick={() => setSettings((prev) => ({ ...prev, resolution: res }))}
+                    title={`${res} · 预估 ${tierPrice}/张`}
+                    className={`flex items-center gap-1 rounded-full px-3 py-1 text-[12px] font-semibold transition-colors ${
+                      isActive
+                        ? 'bg-[#18181b] text-white'
+                        : 'text-[#64748b] hover:text-[#18181b]'
+                    }`}
+                  >
+                    <span>{res}</span>
+                    <span
+                      className={`font-mono text-[10.5px] font-medium ${
+                        isActive ? 'text-[#93c5fd]' : 'text-[#94a3b8]'
+                      }`}
+                    >
+                      {tierPrice}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

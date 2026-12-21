@@ -27,6 +27,7 @@ import type {
   CanvaViewMode,
   ColorGuardMetrics,
   DetailFontPreset,
+  ImageResolutionTier,
   LayerNode,
   LayerTransform,
   ProductAnalysisBrief,
@@ -42,6 +43,7 @@ import type {
   WorkspaceMode,
 } from '../types/document';
 import {
+  clampImageResolutionForModel,
   DEFAULT_ADJUSTMENT_DATA,
   DEFAULT_RELIGHT_CONFIG,
   DEFAULT_SUITE_ROLES,
@@ -478,6 +480,7 @@ export interface StudioState {
   kabudaBalance: KabudaBalanceState;
   availableModels: KabudaModelInfo[];
   selectedImageModel: string;
+  selectedImageResolution: ImageResolutionTier;
   selectedAgentModel: string;
   selectedThinkingLevel: AgentThinkingLevel;
   selectedDetailFontPreset: DetailFontPreset;
@@ -607,6 +610,7 @@ export interface StudioState {
   setKabudaBalance: (patch: Partial<KabudaBalanceState>) => void;
   setAvailableModels: (models: KabudaModelInfo[]) => void;
   setSelectedImageModel: (modelId: string) => void;
+  setSelectedImageResolution: (res: ImageResolutionTier) => void;
   setSelectedAgentModel: (modelId: string) => void;
   setSelectedThinkingLevel: (level: AgentThinkingLevel) => void;
   setSelectedDetailFontPreset: (preset: DetailFontPreset) => void;
@@ -660,7 +664,13 @@ function writeStoredModel(key: string, modelId: string): void {
 }
 
 const IMAGE_MODEL_KEY = 'lumina_selected_image_model_v1';
+const IMAGE_RESOLUTION_KEY = 'lumina_selected_image_resolution_v1';
 const AGENT_MODEL_KEY = 'lumina_selected_agent_model_v1';
+
+function readStoredImageResolution(modelId: string): ImageResolutionTier {
+  const raw = readStoredModel(IMAGE_RESOLUTION_KEY, '2K');
+  return clampImageResolutionForModel(modelId, raw);
+}
 const THINKING_LEVEL_KEY = 'lumina_selected_thinking_level_v1';
 const DETAIL_FONT_PRESET_KEY = 'lumina_detail_font_preset_v1';
 
@@ -723,6 +733,9 @@ export const useStudioStore = create<StudioState>()(
       },
       availableModels: [],
       selectedImageModel: readStoredModel(IMAGE_MODEL_KEY, 'banana-3'),
+      selectedImageResolution: readStoredImageResolution(
+        readStoredModel(IMAGE_MODEL_KEY, 'banana-3'),
+      ),
       selectedAgentModel: readStoredModel(AGENT_MODEL_KEY, 'gem-4-neon'),
       selectedThinkingLevel: readStoredThinkingLevel(),
       selectedDetailFontPreset: readStoredDetailFontPreset(),
@@ -1533,6 +1546,19 @@ export const useStudioStore = create<StudioState>()(
         writeStoredModel(IMAGE_MODEL_KEY, modelId);
         set((state) => {
           state.selectedImageModel = modelId;
+          const clamped = clampImageResolutionForModel(modelId, state.selectedImageResolution);
+          if (clamped !== state.selectedImageResolution) {
+            state.selectedImageResolution = clamped;
+            writeStoredModel(IMAGE_RESOLUTION_KEY, clamped);
+          }
+        });
+      },
+
+      setSelectedImageResolution(res) {
+        set((state) => {
+          const clamped = clampImageResolutionForModel(state.selectedImageModel, res);
+          state.selectedImageResolution = clamped;
+          writeStoredModel(IMAGE_RESOLUTION_KEY, clamped);
         });
       },
 

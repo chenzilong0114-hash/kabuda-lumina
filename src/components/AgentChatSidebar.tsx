@@ -37,8 +37,13 @@ import {
   AGENT_THINKING_LEVEL_ORDER,
   AGENT_THINKING_LEVELS,
   ALL_PRESET_SUITE_ROLES,
+  clampImageResolutionForModel,
   DEFAULT_SUITE_ROLES,
+  estimateImageUnitPriceCny,
+  formatCnyUnitPrice,
   getSuiteRoleSpec,
+  getSupportedImageResolutions,
+  IMAGE_MODEL_RESOLUTION_SPECS,
   type AgentChatMessage,
   type AgentThinkingLevel,
   type AgentToolCallTrace,
@@ -47,6 +52,7 @@ import {
   type DetailIntakePayload,
   type DetailPinpointTarget,
   type EcommercePlatform,
+  type ImageResolutionTier,
   type SuiteRole,
   type VisualStyleId,
 } from '../types/document';
@@ -321,9 +327,11 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
   const availableModels = useStudioStore((s) => s.availableModels);
   const selectedAgentModel = useStudioStore((s) => s.selectedAgentModel);
   const selectedImageModel = useStudioStore((s) => s.selectedImageModel);
+  const selectedImageResolution = useStudioStore((s) => s.selectedImageResolution);
   const selectedThinkingLevel = useStudioStore((s) => s.selectedThinkingLevel);
   const setSelectedAgentModel = useStudioStore((s) => s.setSelectedAgentModel);
   const setSelectedImageModel = useStudioStore((s) => s.setSelectedImageModel);
+  const setSelectedImageResolution = useStudioStore((s) => s.setSelectedImageResolution);
   const setSelectedThinkingLevel = useStudioStore((s) => s.setSelectedThinkingLevel);
 
   const [inputText, setInputText] = useState('');
@@ -1677,7 +1685,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                         : 'text-[#64748b] hover:text-[#18181b]'
                     }`}
                   >
-                    出图引擎 · {shortModelName(selectedImageModel)}
+                    出图引擎 · {shortModelName(selectedImageModel)} · {selectedImageResolution}
                   </button>
                 </div>
               </div>
@@ -1689,6 +1697,15 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                     modelPickerTab === 'agent'
                       ? selectedAgentModel === m.id
                       : selectedImageModel === m.id;
+                  const imagePriceLabel =
+                    modelPickerTab === 'image'
+                      ? `${formatCnyUnitPrice(
+                          estimateImageUnitPriceCny(
+                            m.id,
+                            clampImageResolutionForModel(m.id, selectedImageResolution),
+                          ),
+                        )}/张`
+                      : null;
                   return (
                     <button
                       key={m.id}
@@ -1716,13 +1733,13 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                             {m.label}
                           </span>
                           <span
-                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-medium ${
+                            className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10.5px] font-medium ${
                               active
                                 ? 'bg-[#2563eb] text-white'
-                                : 'bg-white text-[#64748b] ring-1 ring-black/6'
+                                : 'bg-white text-[#475569] ring-1 ring-black/6'
                             }`}
                           >
-                            {m.tag}
+                            {imagePriceLabel ?? m.tag}
                           </span>
                         </div>
                         <div className="mt-0.5 truncate text-[11.5px] text-[#64748b]">
@@ -1770,6 +1787,74 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Image Resolution & Per-Tier Pricing Selector (1K / 2K / 4K / 8K) */}
+              {modelPickerTab === 'image' && (() => {
+                const supportedRes = getSupportedImageResolutions(selectedImageModel);
+                const activeRes = clampImageResolutionForModel(
+                  selectedImageModel,
+                  selectedImageResolution,
+                );
+                const spec = IMAGE_MODEL_RESOLUTION_SPECS[selectedImageModel];
+                const gridColsClass =
+                  supportedRes.length >= 4
+                    ? 'grid-cols-4'
+                    : supportedRes.length === 3
+                      ? 'grid-cols-3'
+                      : supportedRes.length === 2
+                        ? 'grid-cols-2'
+                        : 'grid-cols-1';
+                return (
+                  <div className="border-t border-[#eef2f6] bg-white px-3 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#18181b]">
+                        <Sparkles className="h-3.5 w-3.5 text-[#2563eb]" />
+                        <span>出图分辨率</span>
+                      </span>
+                      <span className="truncate font-mono text-[11px] font-medium text-[#2563eb]">
+                        约 {formatCnyUnitPrice(estimateImageUnitPriceCny(selectedImageModel, activeRes))}/张
+                      </span>
+                    </div>
+                    <div className={`mt-1.5 grid gap-1 rounded-xl bg-[#f1f5f9] p-0.5 ${gridColsClass}`}>
+                      {supportedRes.map((resTier: ImageResolutionTier) => {
+                        const active = activeRes === resTier;
+                        const tierPrice = formatCnyUnitPrice(
+                          estimateImageUnitPriceCny(selectedImageModel, resTier),
+                        );
+                        return (
+                          <button
+                            key={resTier}
+                            type="button"
+                            onClick={() => setSelectedImageResolution(resTier)}
+                            title={`${resTier} 分辨率 · 预估 ${tierPrice}/张`}
+                            className={`flex flex-col items-center justify-center rounded-lg py-1 transition-all ${
+                              active
+                                ? 'bg-[#18181b] text-white shadow-2xs'
+                                : 'text-[#52525b] hover:bg-white/80 hover:text-[#18181b]'
+                            }`}
+                          >
+                            <span className="font-mono text-[12px] font-bold leading-tight">
+                              {resTier}
+                            </span>
+                            <span
+                              className={`mt-0.5 font-mono text-[10px] leading-tight ${
+                                active ? 'text-[#93c5fd]' : 'text-[#64748b]'
+                              }`}
+                            >
+                              {tierPrice}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {spec?.priceNoteZh && (
+                      <div className="mt-1.5 truncate text-[10.5px] text-[#64748b]">
+                        {spec.priceNoteZh}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Clean Custom Model ID Bar */}
               <div className="border-t border-[#eef2f6] bg-[#f8fafc] px-2.5 py-2">
@@ -1969,7 +2054,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                 type="button"
                 onClick={() => setModelPickerOpen((v) => !v)}
                 aria-label="选择模型与思考等级"
-                title={`对话：${selectedAgentModel} · 思考等级：${AGENT_THINKING_LEVELS[selectedThinkingLevel].labelZh} · 出图：${selectedImageModel}`}
+                title={`对话：${selectedAgentModel} · 思考等级：${AGENT_THINKING_LEVELS[selectedThinkingLevel].labelZh} · 出图：${selectedImageModel} (${selectedImageResolution})`}
                 className={`flex h-8 max-w-[172px] items-center gap-1 rounded-full border px-2.5 text-[12px] font-medium transition-colors ${
                   modelPickerOpen
                     ? 'border-[#2563eb] bg-[#eff6ff] text-[#1d4ed8]'

@@ -28,6 +28,7 @@ import type {
   DetailPinpointTarget,
   EcommercePlatform,
   HarnessRunView,
+  ImageResolutionTier,
   LayerRole,
   LayerTransform,
   LayerType,
@@ -126,7 +127,7 @@ export interface GenerateSceneRequest {
   prompt: string;
   model?: string;
   aspectRatio?: '1:1' | '3:4' | '4:3' | '4:5' | '9:16' | '16:9';
-  resolution?: '1K' | '2K' | '4K';
+  resolution?: ImageResolutionTier;
   refImageDataUrls?: string[];
   negativePrompt?: string;
   metalPreset?: PreciousMetalPreset;
@@ -416,8 +417,8 @@ export interface GenerateSuiteRequest {
   roles?: SuiteRole[];
   /** Optional image generation model override (e.g. 'banana-3'). */
   model?: string;
-  /** Output resolution tier (default '1K'). */
-  resolution?: '1K' | '2K' | '4K';
+  /** Output resolution tier (default '2K'). */
+  resolution?: ImageResolutionTier;
 }
 
 export interface GenerateSuiteResponse {
@@ -463,7 +464,7 @@ export interface RegenerateSinglePageRequest {
   role: SuiteRole;
   pageIndex: number;
   userInstruction?: string;
-  resolution?: '1K' | '2K' | '4K';
+  resolution?: ImageResolutionTier;
   model?: string;
 }
 
@@ -585,6 +586,7 @@ export interface FreeAgentStreamPayload {
     activePageIndex?: number;
     lightingPreset?: StudioLightingPreset;
     selectedImageModel?: string;
+    selectedImageResolution?: ImageResolutionTier;
     selectedAgentModel?: string;
     canvaViewMode?: string;
     hasDetailPage?: boolean;
@@ -822,6 +824,7 @@ export interface LuminaApiClient {
       intakeFields?: DetailIntakeField[];
       extraAssets?: DetailIntakeExtraAssetSlot[];
       imageModel?: string;
+      imageResolution?: ImageResolutionTier;
       agentModel?: string;
       thinkingLevel?: AgentThinkingLevel;
       fontPreset?: DetailFontPreset;
@@ -844,6 +847,7 @@ export interface LuminaApiClient {
       lightingPreset?: StudioLightingPreset;
       agentModel?: string;
       imageModel?: string;
+      imageResolution?: ImageResolutionTier;
       thinkingLevel?: AgentThinkingLevel;
     },
     options?: RequestOptions,
@@ -877,6 +881,7 @@ export interface LuminaApiClient {
       lightingPreset?: StudioLightingPreset;
       userInstruction?: string;
       model?: string;
+      resolution?: ImageResolutionTier;
     },
     options?: RequestOptions,
   ): Promise<{ ok: boolean; imageUrl: string; costCny: number; latencySec: number; model: string }>;
@@ -1048,7 +1053,7 @@ export interface FlowGenerateRequest {
   prompt: string;
   model?: string;
   aspectRatio?: '1:1' | '3:4' | '4:3' | '4:5' | '9:16' | '16:9';
-  resolution?: '1K' | '2K' | '4K';
+  resolution?: ImageResolutionTier;
   count?: number;
   transparent?: boolean;
   lightingPreset?: StudioLightingPreset | 'none';

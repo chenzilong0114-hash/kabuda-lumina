@@ -56,7 +56,7 @@ export interface Director3DSettings {
   gear: Director3DGearState;
   smartDesc: string;
   model: string;
-  resolution: '1K' | '2K' | '4K';
+  resolution: '1K' | '2K' | '4K' | '8K';
 }
 
 export interface Director3DLightingPreset {

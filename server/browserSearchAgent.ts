@@ -854,6 +854,11 @@ export async function runBrowserAndSearchTask(
         parsed,
         fallbackProfile,
         referenceThumbUrl: cachedExtractedUrls[0] ?? localHeroShotUrl ?? localDetailShotUrl,
+        referenceImageUrls: [
+          ...cachedExtractedUrls.slice(0, 2),
+          ...(localHeroShotUrl ? [localHeroShotUrl] : []),
+          ...(localDetailShotUrl ? [localDetailShotUrl] : []),
+        ].slice(0, 3),
         idPrefix: 'dna_link',
       });
 

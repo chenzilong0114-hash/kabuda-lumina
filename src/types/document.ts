@@ -441,6 +441,102 @@ export interface BrandDnaProfile {
   reverseStylePromptZh?: string;
   isCustomExtracted?: boolean;
   referenceThumbUrl?: string;
+  /** Up to 3 original Brand DNA KV reference photos (persisted locally & injected strictly as STYLE-ONLY references). */
+  referenceImageUrls?: string[];
+}
+
+export type ImageResolutionTier = '1K' | '2K' | '4K' | '8K';
+
+export interface ImageModelResolutionPricing {
+  resolutions: ReadonlyArray<ImageResolutionTier>;
+  defaultResolution: ImageResolutionTier;
+  /** Estimated unit price in CNY per resolution tier (for transparent user cost preview). */
+  priceByRes: Partial<Record<ImageResolutionTier, number>>;
+  priceNoteZh?: string;
+}
+
+export const IMAGE_MODEL_RESOLUTION_SPECS: Record<string, ImageModelResolutionPricing> = {
+  'banana-3': {
+    resolutions: ['1K', '2K', '4K', '8K'],
+    defaultResolution: '2K',
+    priceByRes: { '1K': 0.27, '2K': 0.27, '4K': 0.45, '8K': 0.9 },
+    priceNoteZh: '1K/2K 高性价比 · 4K/8K 超清细节（按上游实际阶梯结算）',
+  },
+  'banana-pro': {
+    resolutions: ['1K', '2K', '4K'],
+    defaultResolution: '2K',
+    priceByRes: { '1K': 0.23, '2K': 0.23, '4K': 0.38 },
+    priceNoteZh: '支持 1K–4K 商业摄影级画质',
+  },
+  'banana-2.1': {
+    resolutions: ['1K', '2K', '4K'],
+    defaultResolution: '2K',
+    priceByRes: { '1K': 0.22, '2K': 0.22, '4K': 0.36 },
+    priceNoteZh: '支持 1K–4K 固定模特连拍',
+  },
+  'gpt-image-2.6-sunburst-特价': {
+    resolutions: ['1K', '2K', '4K'],
+    defaultResolution: '2K',
+    priceByRes: { '1K': 0.09, '2K': 0.09, '4K': 0.09 },
+    priceNoteZh: '1K / 2K / 4K 全档位特价同价 ¥0.09/张',
+  },
+  'gpt-image-2.6-flare-特价': {
+    resolutions: ['1K', '2K', '4K'],
+    defaultResolution: '1K',
+    priceByRes: { '1K': 0.09, '2K': 0.09, '4K': 0.09 },
+    priceNoteZh: '1K / 2K / 4K 极速草图同价 ¥0.09/张',
+  },
+  'tt-image-2.6': {
+    resolutions: ['1K', '2K', '4K'],
+    defaultResolution: '1K',
+    priceByRes: { '1K': 0.065, '2K': 0.09, '4K': 0.13 },
+    priceNoteZh: '1K 低至 ¥0.065/张，支持原生透明底 PNG',
+  },
+  'muse-image': {
+    resolutions: ['1K', '2K'],
+    defaultResolution: '1K',
+    priceByRes: { '1K': 0.1, '2K': 0.14 },
+    priceNoteZh: '支持 1K / 2K 超宽横幅与长图',
+  },
+  'doubao-seedream-5-5-261028': {
+    resolutions: ['2K'],
+    defaultResolution: '2K',
+    priceByRes: { '2K': 0.33 },
+    priceNoteZh: '固定 2K 超清直出 · ¥0.33/张',
+  },
+};
+
+export function getSupportedImageResolutions(modelId: string): ReadonlyArray<ImageResolutionTier> {
+  return IMAGE_MODEL_RESOLUTION_SPECS[modelId]?.resolutions ?? ['1K', '2K', '4K'];
+}
+
+export function clampImageResolutionForModel(
+  modelId: string,
+  requested: string | undefined,
+): ImageResolutionTier {
+  const spec = IMAGE_MODEL_RESOLUTION_SPECS[modelId];
+  const supported = spec?.resolutions ?? (['1K', '2K', '4K'] as const);
+  const candidate = (requested ?? spec?.defaultResolution ?? '2K').toUpperCase() as ImageResolutionTier;
+  if ((supported as readonly string[]).includes(candidate)) {
+    return candidate;
+  }
+  if ((supported as readonly string[]).includes('2K')) return '2K';
+  return supported[supported.length - 1] ?? '2K';
+}
+
+export function estimateImageUnitPriceCny(
+  modelId: string,
+  resolution?: ImageResolutionTier,
+): number {
+  const spec = IMAGE_MODEL_RESOLUTION_SPECS[modelId];
+  if (!spec) return 0.27;
+  const clamped = clampImageResolutionForModel(modelId, resolution);
+  return spec.priceByRes[clamped] ?? spec.priceByRes['2K'] ?? spec.priceByRes['1K'] ?? 0.27;
+}
+
+export function formatCnyUnitPrice(price: number): string {
+  if (price < 0.1) return `¥${price.toFixed(3).replace(/0$/, '')}`;
+  return `¥${price.toFixed(2)}`;
 }
 
 /** Studio commercial lighting mood preset for main photos & detail pages. */

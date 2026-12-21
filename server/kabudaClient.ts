@@ -55,11 +55,13 @@ import {
   DEFAULT_SUITE_ROLES,
   STUDIO_LIGHTING_PRESETS,
   VISUAL_STYLE_SPECS,
+  clampImageResolutionForModel,
   type AgentThinkingLevel,
   type BodyPartKind,
   type BrandDnaProfile,
   type ContentLanguageCode,
   type EcommercePlatform,
+  type ImageResolutionTier,
   type JewelryCategory,
   type PreciousMetalPreset,
   type ProductAnalysisBrief,
@@ -196,6 +198,96 @@ interface RawHttpResponse {
   status: number;
   headers: http.IncomingHttpHeaders;
   body: Buffer;
+}
+
+export function resolveBrandDnaStyleRefUrls(dna?: BrandDnaProfile, maxCount = 2): string[] {
+  if (!dna) return [];
+  const candidates = [
+    dna.styleReferenceUrl,
+    ...(Array.isArray(dna.referenceImageUrls) ? dna.referenceImageUrls : []),
+    dna.referenceThumbUrl,
+  ];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of candidates) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (
+      !trimmed ||
+      trimmed.startsWith('data:image/svg+xml') ||
+      trimmed.startsWith('/guides/')
+    ) {
+      continue;
+    }
+    if (seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= maxCount) break;
+  }
+  return out;
+}
+
+export function formatImageIndexRange(startIdx1: number, count: number): string {
+  if (count <= 1) return `Image ${startIdx1}`;
+  return `Images ${startIdx1}–${startIdx1 + count - 1}`;
+}
+
+export function buildStrictImageRoleSeparationClause(params: {
+  productCount: number;
+  underlayIndex1?: number;
+  dnaStyleStart1?: number;
+  dnaStyleCount?: number;
+  dnaName?: string;
+  isHumanOrOutdoor?: boolean;
+  modelIndex1?: number;
+  packagingIndex1?: number;
+  logoIndex1?: number;
+  logoPlacement?: BrandDnaProfile['logoPlacement'];
+}): string {
+  const lines: string[] = [];
+  if (params.productCount > 0) {
+    const prodLabel = formatImageIndexRange(1, params.productCount);
+    lines.push(
+      `PRODUCT SOURCE ONLY (${prodLabel}): Render ONLY the exact physical product shown in ${prodLabel} — preserve 100% of its authentic silhouette, structure, material, color, hardware, and proportions.`,
+    );
+  }
+  if (params.underlayIndex1) {
+    lines.push(
+      `SCENE UNDERLAY REFERENCE (Image ${params.underlayIndex1} — STYLE/STAGING ONLY, DO NOT COPY ITS PRODUCT): Match the surface texture, lighting direction, color grade, and spatial framing of Image ${params.underlayIndex1}, while COMPLETELY IGNORING AND DISCARDING any foreign product/object inside Image ${params.underlayIndex1}.`,
+    );
+  }
+  if (params.dnaStyleStart1 && (params.dnaStyleCount ?? 0) > 0) {
+    const styleLabel = formatImageIndexRange(params.dnaStyleStart1, params.dnaStyleCount!);
+    const dnaTag = params.dnaName ? ` for Brand DNA "${params.dnaName}"` : '';
+    const scopeHint = params.isHumanOrOutdoor
+      ? 'lighting mood, color grading palette, editorial film tone, wardrobe color harmony, and atmospheric background hue (DO NOT copy any tabletop stone plinth onto a human wearing shot)'
+      : 'visual style, lighting direction, shadow softness, color grading palette, backdrop/surface materiality, camera optics, and compositional mood';
+    lines.push(
+      `BRAND DNA STYLE-ONLY REFERENCE (${styleLabel} — STRICTLY STYLE ONLY, NEVER MIX PRODUCT): ${styleLabel} is provided EXCLUSIVELY as a visual reference${dnaTag} for ${scopeHint}. COMPLETELY IGNORE AND DISCARD whatever product, jewelry, bag, bottle, or object appears inside ${styleLabel}! NEVER copy, morph, blend, or borrow ANY product shape, ornament, pattern, text, or accessory from ${styleLabel} into our product!`,
+    );
+  }
+  if (params.modelIndex1) {
+    lines.push(
+      `BRAND EXCLUSIVE MODEL REFERENCE (Image ${params.modelIndex1}): Match the model look, skin tone, graceful styling, and wardrobe aesthetic of Image ${params.modelIndex1} while keeping 100% of our product’s authentic structure and real physical scale.`,
+    );
+  }
+  if (params.packagingIndex1) {
+    lines.push(
+      `BRAND OFFICIAL PACKAGING REFERENCE (Image ${params.packagingIndex1}): Stage/nestle ONLY our exact product from ${formatImageIndexRange(1, Math.max(1, params.productCount))} inside or beside the real brand packaging box shown in Image ${params.packagingIndex1}.`,
+    );
+  }
+  if (params.logoIndex1) {
+    const lp = params.logoPlacement ?? 'corner_subtle';
+    lines.push(
+      lp === 'packaging_only'
+        ? `BRAND OFFICIAL LOGO (Image ${params.logoIndex1}): Reproduce the logo in Image ${params.logoIndex1} subtly as foil-stamping/debossing ONLY on the packaging surface (never floating over the product).`
+        : lp === 'all_main_subtle'
+          ? `BRAND OFFICIAL LOGO (Image ${params.logoIndex1}): Place a refined understated small reproduction of the logo in Image ${params.logoIndex1} cleanly in the upper negative-space margin (never overlapping the product).`
+          : `BRAND OFFICIAL LOGO (Image ${params.logoIndex1}): Place a clean understated small reproduction of the logo in Image ${params.logoIndex1} in the upper corner/margin with generous breathing space (never overlapping the product).`,
+    );
+  }
+  if (lines.length === 0) return '';
+  return ` [STRICT IMAGE ROLE SEPARATION — ZERO SUBJECT CONTAMINATION]: ${lines.join(' | ')}`;
 }
 
 /* ============================================================================
@@ -1328,7 +1420,7 @@ export class KabudaClient {
   private async runImageModelLive(params: {
     model: string;
     prompt: string;
-    resolution: '1K' | '2K' | '4K';
+    resolution: ImageResolutionTier;
     aspectRatio: string;
     refImageDataUrls?: string[];
     count: number;
@@ -1336,6 +1428,7 @@ export class KabudaClient {
     timeoutMs?: number;
   }): Promise<{ images: GeneratedImageItem[]; costCny: number; latencySec: number }> {
     const t0 = performance.now();
+    const clampedResolution = clampImageResolutionForModel(params.model, params.resolution);
     const refs = (params.refImageDataUrls ?? []).filter(Boolean);
     const maxRefs = getMaxRefImages(params.model);
     const limitedRefs = refs.slice(0, maxRefs);
@@ -1345,7 +1438,7 @@ export class KabudaClient {
     if (isGptImage26Model(params.model) && limitedRefs.length > 0) {
       // Multipart POST /v1/images/edits per Kabuda GPT Image 2.6 docs
       const { pixelSize, outputResolution } = resolveGpt26PixelSize(
-        params.resolution,
+        clampedResolution,
         params.aspectRatio,
       );
       const formData = new FormData();
@@ -1382,7 +1475,7 @@ export class KabudaClient {
       const body: Record<string, unknown> = {
         model: params.model,
         prompt: params.prompt,
-        size: params.resolution,
+        size: clampedResolution,
         aspect_ratio: params.aspectRatio,
         response_format: 'url',
         n: params.count,
@@ -1394,7 +1487,7 @@ export class KabudaClient {
 
       if (isGptImage26Model(params.model)) {
         const { pixelSize, outputResolution } = resolveGpt26PixelSize(
-          params.resolution,
+          clampedResolution,
           params.aspectRatio,
         );
         body.output_resolution = outputResolution;
@@ -1427,7 +1520,7 @@ export class KabudaClient {
     }
 
     const latencySec = Number(((performance.now() - t0) / 1000).toFixed(2));
-    const costCny = estimateModelCostCny(params.model, images.length);
+    const costCny = estimateModelCostCny(params.model, images.length, clampedResolution);
     return { images, costCny, latencySec };
   }
 
@@ -1820,7 +1913,7 @@ export class KabudaClient {
   public async generateCommercialPhoto(params: {
     model?: string;
     prompt: string;
-    resolution?: '1K' | '2K' | '4K';
+    resolution?: ImageResolutionTier;
     aspectRatio?: string;
     refImageDataUrls?: string[];
     lightingPreset?: StudioLightingPreset;
@@ -1865,7 +1958,7 @@ export class KabudaClient {
     prompt: string;
     model?: string;
     aspectRatio?: string;
-    resolution?: '1K' | '2K' | '4K';
+    resolution?: ImageResolutionTier;
     count?: number;
     transparent?: boolean;
     lightingPreset?: StudioLightingPreset | 'none';
@@ -3032,8 +3125,10 @@ Output ONLY valid JSON with these exact keys:
 
     const normalizedOverride = normalizeModelId(req.model).modelId ?? undefined;
     const primaryModelId = normalizedOverride ?? 'banana-3';
-    const resolution: '1K' | '2K' | '4K' =
-      req.resolution === '2K' || req.resolution === '4K' ? req.resolution : '1K';
+    const resolution: ImageResolutionTier = clampImageResolutionForModel(
+      primaryModelId,
+      req.resolution ?? '2K',
+    );
     const srcDims = probeImageDimensionsFromDataUrl(
       brief.productCutoutUrl || brief.sourceImageUrl,
     );
@@ -3094,24 +3189,24 @@ Output ONLY valid JSON with these exact keys:
       }
     };
 
+    const dnaStyleRawUrls = resolveBrandDnaStyleRefUrls(dna, 2);
     const [
       uploadedUnderlayRefUrl,
       uploadedBrandModelUrl,
       uploadedBrandPackagingUrl,
-      uploadedBrandStyleUrl,
       uploadedBrandLogoUrl,
+      uploadedBrandDnaStyleUrls,
     ] = await Promise.all([
       uploadBrandAssetIfPresent(brief.styleReferenceImageUrl, 'suite_style_underlay.png'),
       uploadBrandAssetIfPresent(dna?.modelReferenceUrl, 'brand_dna_model.jpg'),
       uploadBrandAssetIfPresent(dna?.packagingReferenceUrl, 'brand_dna_packaging.jpg'),
-      uploadBrandAssetIfPresent(dna?.styleReferenceUrl, 'brand_dna_style.jpg'),
       uploadBrandAssetIfPresent(dna?.brandLogoUrl, 'brand_dna_logo.png'),
+      Promise.all(
+        dnaStyleRawUrls.map((u, idx) =>
+          uploadBrandAssetIfPresent(u, `brand_dna_style_${idx}.jpg`),
+        ),
+      ).then((arr) => arr.filter((x): x is string => Boolean(x))),
     ]);
-
-    const effectiveStyleRefUrl = uploadedUnderlayRefUrl ?? uploadedBrandStyleUrl;
-    const preUploadedRefUrls = effectiveStyleRefUrl
-      ? [...preUploadedProductRefUrls.slice(0, 5), effectiveStyleRefUrl]
-      : preUploadedProductRefUrls;
 
     const lightingSpec =
       STUDIO_LIGHTING_PRESETS[
@@ -3142,43 +3237,120 @@ Output ONLY valid JSON with these exact keys:
       return false;
     };
 
-    const getRefsForRole = (role: SuiteRole): string[] => {
-      if (!useMultiRefIntegrated) return [];
+    const assembleRoleRefs = (role: SuiteRole): {
+      urls: string[];
+      separationClause: string;
+      hasBrandModelRef: boolean;
+      hasBrandPackagingRef: boolean;
+      hasBrandLogoRef: boolean;
+      dnaStyleCount: number;
+    } => {
+      if (!useMultiRefIntegrated) {
+        return {
+          urls: [],
+          separationClause: '',
+          hasBrandModelRef: false,
+          hasBrandPackagingRef: false,
+          hasBrandLogoRef: false,
+          dnaStyleCount: 0,
+        };
+      }
       const attachLogo = shouldAttachBrandLogo(role) ? uploadedBrandLogoUrl : null;
-      // 1) Pure white background: ONLY product refs (ZERO scene/stone/model/logo contamination!)
+
+      // 1) Pure white background: ONLY product refs (ZERO scene/style/model/logo contamination!)
       if (role === 'white_bg_clean') {
-        return preUploadedProductRefUrls.slice(0, 5);
+        const productUrls = preUploadedProductRefUrls.slice(0, 5);
+        return {
+          urls: productUrls,
+          separationClause: buildStrictImageRoleSeparationClause({
+            productCount: productUrls.length,
+          }),
+          hasBrandModelRef: false,
+          hasBrandPackagingRef: false,
+          hasBrandLogoRef: false,
+          dnaStyleCount: 0,
+        };
       }
-      // 2) Gift / Packaging shot: inject brand's own real packaging photo (+ optional logo)
-      if (role === 'gift_scene' && (uploadedBrandPackagingUrl || attachLogo)) {
-        const list = [...preUploadedProductRefUrls.slice(0, 3)];
-        if (uploadedBrandPackagingUrl) list.push(uploadedBrandPackagingUrl);
-        if (attachLogo) list.push(attachLogo);
-        return list;
+
+      const humanOrOutdoor = isHumanOrOutdoorRole(role);
+      const baseProductUrls =
+        role === 'model_wearing' && wearingIdx !== null
+          ? [
+              preUploadedProductRefUrls[wearingIdx]!,
+              ...preUploadedProductRefUrls.filter((_, idx) => idx !== wearingIdx).slice(0, 3),
+            ]
+          : preUploadedProductRefUrls.slice(0, 4);
+
+      const urls: string[] = [...baseProductUrls];
+      const productCount = baseProductUrls.length;
+
+      let underlayIndex1: number | undefined;
+      if (uploadedUnderlayRefUrl && !humanOrOutdoor && !(role === 'gift_scene' && uploadedBrandPackagingUrl)) {
+        urls.push(uploadedUnderlayRefUrl);
+        underlayIndex1 = urls.length;
       }
-      // 3) Wearing / Size Scale / Outdoor shots: ONLY product refs (+ bound brand model photo + optional logo)
-      if (isHumanOrOutdoorRole(role)) {
-        const baseProductRefs =
-          role === 'model_wearing' && wearingIdx !== null
-            ? [
-                preUploadedProductRefUrls[wearingIdx]!,
-                ...preUploadedProductRefUrls.filter((_, idx) => idx !== wearingIdx).slice(0, 2),
-              ]
-            : preUploadedProductRefUrls.slice(0, 3);
-        const list = uploadedBrandModelUrl
-          ? [...baseProductRefs, uploadedBrandModelUrl]
-          : [...baseProductRefs];
-        if (attachLogo) list.push(attachLogo);
-        return list;
+
+      // ALWAYS attach Brand DNA KV reference image(s) strictly as STYLE-ONLY visual reference
+      // (up to 2 on still-life when no manual underlay, or 1 alongside manual underlay / model / packaging)!
+      let dnaStyleStart1: number | undefined;
+      let dnaStyleCount = 0;
+      const dedupedDnaStyles = uploadedBrandDnaStyleUrls.filter(
+        (u) => !urls.includes(u),
+      );
+      const maxDnaStylesForRole =
+        underlayIndex1 || humanOrOutdoor || role === 'gift_scene' ? 1 : 2;
+      const chosenDnaStyles = dedupedDnaStyles.slice(0, maxDnaStylesForRole);
+      if (chosenDnaStyles.length > 0) {
+        dnaStyleStart1 = urls.length + 1;
+        urls.push(...chosenDnaStyles);
+        dnaStyleCount = chosenDnaStyles.length;
       }
-      // 4) Still-life shots (hero_cover / macro_detail / flat_lay / promo / multi_angle / ingredient):
-      const baseStill = attachLogo
-        ? [...preUploadedRefUrls.slice(0, 4), attachLogo]
-        : preUploadedRefUrls;
-      return baseStill;
+
+      let modelIndex1: number | undefined;
+      if (humanOrOutdoor && uploadedBrandModelUrl) {
+        urls.push(uploadedBrandModelUrl);
+        modelIndex1 = urls.length;
+      }
+
+      let packagingIndex1: number | undefined;
+      if (role === 'gift_scene' && uploadedBrandPackagingUrl) {
+        urls.push(uploadedBrandPackagingUrl);
+        packagingIndex1 = urls.length;
+      }
+
+      let logoIndex1: number | undefined;
+      if (attachLogo) {
+        urls.push(attachLogo);
+        logoIndex1 = urls.length;
+      }
+
+      const separationClause = buildStrictImageRoleSeparationClause({
+        productCount,
+        underlayIndex1,
+        dnaStyleStart1,
+        dnaStyleCount,
+        dnaName: dna?.brandName,
+        isHumanOrOutdoor: humanOrOutdoor,
+        modelIndex1,
+        packagingIndex1,
+        logoIndex1,
+        logoPlacement,
+      });
+
+      return {
+        urls,
+        separationClause,
+        hasBrandModelRef: Boolean(modelIndex1),
+        hasBrandPackagingRef: Boolean(packagingIndex1),
+        hasBrandLogoRef: Boolean(logoIndex1),
+        dnaStyleCount,
+      };
     };
 
-    const buildIntegratedRolePrompt = (bp: (typeof blueprints)[number]): string =>
+    const buildIntegratedRolePrompt = (
+      bp: (typeof blueprints)[number],
+      assembled: ReturnType<typeof assembleRoleRefs>,
+    ): string =>
       this.composeBrandDnaRolePrompt({
         brief,
         role: bp.role,
@@ -3187,15 +3359,11 @@ Output ONLY valid JSON with these exact keys:
         lightingSpec,
         identityDesc,
         wearingIdx,
-        hasUnderlayRef: Boolean(
-          effectiveStyleRefUrl &&
-            bp.role !== 'white_bg_clean' &&
-            !isHumanOrOutdoorRole(bp.role) &&
-            !(bp.role === 'gift_scene' && uploadedBrandPackagingUrl),
-        ),
-        hasBrandModelRef: Boolean(uploadedBrandModelUrl),
-        hasBrandPackagingRef: Boolean(uploadedBrandPackagingUrl),
-        hasBrandLogoRef: shouldAttachBrandLogo(bp.role),
+        hasUnderlayRef: false,
+        hasBrandModelRef: assembled.hasBrandModelRef,
+        hasBrandPackagingRef: assembled.hasBrandPackagingRef,
+        hasBrandLogoRef: assembled.hasBrandLogoRef,
+        strictRoleSeparationClause: assembled.separationClause,
       });
 
     // Bounded concurrency (5 simultaneous upstream image generation calls so 5-shot suite finishes in ~30-40s!)
@@ -3212,20 +3380,22 @@ Output ONLY valid JSON with these exact keys:
         const bp = blueprints[idx]!;
         const pageStart = performance.now();
         try {
-          const effectiveModel = useMultiRefIntegrated ? 'banana-3' : bp.liveModelId;
-          const effectiveRes: '1K' | '2K' | '4K' =
-            useMultiRefIntegrated && resolution === '1K' ? '2K' : resolution;
+          const effectiveModel = normalizedOverride ?? (useMultiRefIntegrated ? 'banana-3' : bp.liveModelId);
+          const effectiveRes = clampImageResolutionForModel(effectiveModel, resolution);
+          const assembled = assembleRoleRefs(bp.role);
           const effectivePrompt = useMultiRefIntegrated
-            ? buildIntegratedRolePrompt(bp)
+            ? buildIntegratedRolePrompt(bp, assembled)
             : bp.livePrompt;
 
-          const roleRefUrls = getRefsForRole(bp.role);
+          console.log(
+            `[generateSuite] role=${bp.role} model=${effectiveModel} res=${effectiveRes} refs=${assembled.urls.length} (dnaStyleRefs=${assembled.dnaStyleCount})`,
+          );
           const live = await this.runImageModelLive({
             model: effectiveModel,
             prompt: effectivePrompt,
             resolution: effectiveRes,
             aspectRatio: bp.aspectRatio,
-            refImageDataUrls: useMultiRefIntegrated ? roleRefUrls : undefined,
+            refImageDataUrls: useMultiRefIntegrated ? assembled.urls : undefined,
             count: 1,
           });
           liveSuccessCount += 1;
@@ -3316,6 +3486,7 @@ Output ONLY valid JSON with these exact keys:
     hasBrandModelRef: boolean;
     hasBrandPackagingRef: boolean;
     hasBrandLogoRef?: boolean;
+    strictRoleSeparationClause?: string;
   }): string {
     const {
       brief,
@@ -3329,6 +3500,7 @@ Output ONLY valid JSON with these exact keys:
       hasBrandModelRef,
       hasBrandPackagingRef,
       hasBrandLogoRef = false,
+      strictRoleSeparationClause = '',
     } = params;
 
     const customSpec = brief.recommendedRoleSpecs?.[role];
@@ -3336,13 +3508,14 @@ Output ONLY valid JSON with these exact keys:
       role === 'model_wearing' || role === 'size_scale' || role === 'lifestyle_outdoor';
 
     const logoPlacement = dna?.logoPlacement ?? 'none';
-    const brandLogoLock = hasBrandLogoRef
-      ? logoPlacement === 'packaging_only'
-        ? ' BRAND LOGO ON PACKAGING: The LAST reference image is this brand’s official Logo — reproduce it cleanly as subtle metallic foil-stamping or blind debossing on the gift box lid/surface (NEVER floating over the product or background).'
-        : logoPlacement === 'all_main_subtle'
-          ? ' BRAND OFFICIAL LOGO HEADER: The LAST reference image is this brand’s official Logo — place a refined, crisp, understated small reproduction of this exact Logo centered cleanly in the upper negative-space margin (high-luxury official campaign catalog style, NEVER overlapping the product).'
-          : ' BRAND SUBTLE LOGO CREST: The LAST reference image is this brand’s official Logo — place a clean, understated small reproduction of this exact Logo in the upper-center or top corner negative space with generous breathing room (NEVER overlapping the product).'
-      : '';
+    const brandLogoLock =
+      hasBrandLogoRef && !strictRoleSeparationClause
+        ? logoPlacement === 'packaging_only'
+          ? ' BRAND LOGO ON PACKAGING: The LAST reference image is this brand’s official Logo — reproduce it cleanly as subtle metallic foil-stamping or blind debossing on the gift box lid/surface (NEVER floating over the product or background).'
+          : logoPlacement === 'all_main_subtle'
+            ? ' BRAND OFFICIAL LOGO HEADER: The LAST reference image is this brand’s official Logo — place a refined, crisp, understated small reproduction of this exact Logo centered cleanly in the upper negative-space margin (high-luxury official campaign catalog style, NEVER overlapping the product).'
+            : ' BRAND SUBTLE LOGO CREST: The LAST reference image is this brand’s official Logo — place a clean, understated small reproduction of this exact Logo in the upper-center or top corner negative space with generous breathing room (NEVER overlapping the product).'
+        : '';
 
     const noWatermarkPart = hasBrandLogoRef
       ? 'ZERO random Chinese/English promotional text, ZERO price tags, ZERO extra unrelated logos (ONLY place the provided official brand logo cleanly as instructed above).'
@@ -3386,21 +3559,25 @@ Output ONLY valid JSON with these exact keys:
       ? `BRAND DNA "${dna.brandName}" COLOR & LIGHTING HARMONY (harmonize wardrobe palette, soft out-of-focus background hue around ${dna.palette.surfaceHex}, and lighting mood — DO NOT place the product on a stone plinth or empty tabletop): lighting ${dna.visualHammer.lightingSignatureEn}; optical craft: ${lightingSpec.opticsDirectiveEn}.${cameraClause}${brandCustomSuffix} STRICTLY AVOID: ${dna.prohibitedElementsEn}.`
       : `EDITORIAL LIGHTING & MOOD: soft natural daylight with clean uncluttered background; optical craft: ${lightingSpec.opticsDirectiveEn}.`;
 
-    const underlaySentence = hasUnderlayRef
-      ? ` SCENE UNDERLAY MATCH: Match the surface material, color grading, and lighting atmosphere of the ${hasBrandLogoRef ? 'SECOND-TO-LAST' : 'LAST'} reference underlay image while keeping ONLY our exact product from the preceding product photos.`
-      : '';
+    const underlaySentence =
+      strictRoleSeparationClause ||
+      (hasUnderlayRef
+        ? ` SCENE UNDERLAY MATCH: Match the surface material, color grading, and lighting atmosphere of the ${hasBrandLogoRef ? 'SECOND-TO-LAST' : 'LAST'} reference underlay image while keeping ONLY our exact product from the preceding product photos.`
+        : '');
 
-    const brandModelLock = hasBrandModelRef
-      ? ` BRAND EXCLUSIVE MODEL LOCK: The ${hasBrandLogoRef ? 'SECOND-TO-LAST' : 'LAST'} reference image is this brand’s official exclusive model photo — match this exact model’s look, hand/skin tone, styling vibe, and refined wardrobe while keeping 100% of our product’s authentic structure and real physical scale.`
-      : dna?.modelStyleNoteZh?.trim()
-        ? ` Model casting & wardrobe direction: ${dna.modelStyleNoteZh.trim()}.`
-        : '';
+    const brandModelLock =
+      hasBrandModelRef && !strictRoleSeparationClause
+        ? ` BRAND EXCLUSIVE MODEL LOCK: The ${hasBrandLogoRef ? 'SECOND-TO-LAST' : 'LAST'} reference image is this brand’s official exclusive model photo — match this exact model’s look, hand/skin tone, styling vibe, and refined wardrobe while keeping 100% of our product’s authentic structure and real physical scale.`
+        : dna?.modelStyleNoteZh?.trim()
+          ? ` Model casting & wardrobe direction: ${dna.modelStyleNoteZh.trim()}.`
+          : '';
 
-    const brandPackagingLock = hasBrandPackagingRef
-      ? ` BRAND EXCLUSIVE PACKAGING LOCK: The ${hasBrandLogoRef ? 'SECOND-TO-LAST' : 'LAST'} reference image is this brand’s REAL official gift box/packaging — nestle or stage our EXACT product inside/beside this exact real brand packaging box instead of inventing a generic box.`
-      : dna?.packagingStyleNoteZh?.trim()
-        ? ` Packaging styling direction: ${dna.packagingStyleNoteZh.trim()}.`
-        : '';
+    const brandPackagingLock =
+      hasBrandPackagingRef && !strictRoleSeparationClause
+        ? ` BRAND EXCLUSIVE PACKAGING LOCK: The ${hasBrandLogoRef ? 'SECOND-TO-LAST' : 'LAST'} reference image is this brand’s REAL official gift box/packaging — nestle or stage our EXACT product inside/beside this exact real brand packaging box instead of inventing a generic box.`
+        : dna?.packagingStyleNoteZh?.trim()
+          ? ` Packaging styling direction: ${dna.packagingStyleNoteZh.trim()}.`
+          : '';
 
     const wearingScaleLock =
       role === 'model_wearing' && wearingIdx !== null
@@ -3453,7 +3630,7 @@ Output ONLY valid JSON with these exact keys:
 
     // 2) Model Wearing / Human In-Use (Human-first, NO stone plinths!)
     if (role === 'model_wearing') {
-      return `${describeHumanWearingLead()}${wearingScaleLock}${brandModelLock}${brandLogoLock} ${humanMoodBrandHarmony}${brandShotOverride} ${noTextGuard}`;
+      return `${describeHumanWearingLead()}${wearingScaleLock}${brandModelLock}${brandLogoLock}${strictRoleSeparationClause} ${humanMoodBrandHarmony}${brandShotOverride} ${noTextGuard}`;
     }
 
     // 3) Extreme Macro Craft Close-Up (Tight 3x SINGLE-PIECE DIAGONAL MACRO — NEVER a cropped clone of input!)
@@ -3463,7 +3640,7 @@ Output ONLY valid JSON with these exact keys:
 
     // 4) Size & Scale Hand Reference (Real hand holding for scale, NO stone plinths, NO printed rulers!)
     if (role === 'size_scale') {
-      return `SHOT TYPE: REAL-WORLD HAND-HELD SIZE & SCALE REFERENCE PHOTOGRAPH — Show an elegant woman's clean open palm or slender fingertips gently holding/cradling the EXACT product (${identityDesc}) straight-on so buyers immediately perceive its 100% true physical dimensions relative to a real human hand. Do NOT draw printed rulers, dimension arrows, cm/mm numbers, or text.${wearingScaleLock}${brandModelLock}${brandLogoLock} ${humanMoodBrandHarmony}${brandShotOverride} ${noTextGuard}`;
+      return `SHOT TYPE: REAL-WORLD HAND-HELD SIZE & SCALE REFERENCE PHOTOGRAPH — Show an elegant woman's clean open palm or slender fingertips gently holding/cradling the EXACT product (${identityDesc}) straight-on so buyers immediately perceive its 100% true physical dimensions relative to a real human hand. Do NOT draw printed rulers, dimension arrows, cm/mm numbers, or text.${wearingScaleLock}${brandModelLock}${brandLogoLock}${strictRoleSeparationClause} ${humanMoodBrandHarmony}${brandShotOverride} ${noTextGuard}`;
     }
 
     // 5) Gift Box / Packaging Presentation (Uses bound brand packaging when provided!)
@@ -3488,7 +3665,7 @@ Output ONLY valid JSON with these exact keys:
 
     // 9) Sunlit Outdoor Natural-Light Lifestyle
     if (role === 'lifestyle_outdoor') {
-      return `SHOT TYPE: CANDID SUNLIT OUTDOOR NATURAL-LIGHT LIFESTYLE PHOTOGRAPH — Authentic outdoor daylight photography (sun-drenched café terrace table, warm travertine windowsill, or botanical courtyard with natural dappled sunlight and organic tree-leaf shadows) featuring the EXACT product (${identityDesc}) with effortless real-camera warmth (NO dark enclosed indoor studio box).${brandModelLock}${brandLogoLock} ${humanMoodBrandHarmony}${brandShotOverride} ${noTextGuard}`;
+      return `SHOT TYPE: CANDID SUNLIT OUTDOOR NATURAL-LIGHT LIFESTYLE PHOTOGRAPH — Authentic outdoor daylight photography (sun-drenched café terrace table, warm travertine windowsill, or botanical courtyard with natural dappled sunlight and organic tree-leaf shadows) featuring the EXACT product (${identityDesc}) with effortless real-camera warmth (NO dark enclosed indoor studio box).${brandModelLock}${brandLogoLock}${strictRoleSeparationClause} ${humanMoodBrandHarmony}${brandShotOverride} ${noTextGuard}`;
     }
 
     // 10) Craftsmanship Rim-Light Highlight
@@ -3575,34 +3752,53 @@ Output ONLY valid JSON with these exact keys:
     const isHumanOrOutdoor =
       role === 'model_wearing' || role === 'size_scale' || role === 'lifestyle_outdoor';
 
-    // Resolve & attach brand-bound model / packaging / style / logo photo for this exact role!
-    let extraBrandRefResolved: string | null = null;
-    let usedBrandModelRef = false;
-    let usedBrandPackagingRef = false;
-    let usedStyleUnderlayRef = false;
+    // Resolve & attach product refs + strict STYLE-ONLY Brand DNA KV ref(s) + model/packaging/logo with exact 1-based Image # separation!
+    const orderedRefCandidates: string[] = [...baseOrderedRefs.slice(0, 4)];
+    const productCount = orderedRefCandidates.length;
+
+    let underlayIndex1: number | undefined;
+    if (
+      role !== 'white_bg_clean' &&
+      !isHumanOrOutdoor &&
+      !(role === 'gift_scene' && dna?.packagingReferenceUrl) &&
+      brief.styleReferenceImageUrl
+    ) {
+      const r = workspaceAssetStore.resolveImageInput(brief.styleReferenceImageUrl);
+      if (r && !orderedRefCandidates.includes(r)) {
+        orderedRefCandidates.push(r);
+        underlayIndex1 = orderedRefCandidates.length;
+      }
+    }
+
+    let dnaStyleStart1: number | undefined;
+    let dnaStyleCount = 0;
+    if (role !== 'white_bg_clean') {
+      const dnaStyleRaw = resolveBrandDnaStyleRefUrls(dna, underlayIndex1 || isHumanOrOutdoor || role === 'gift_scene' ? 1 : 2);
+      const resolvedDnaStyles = dnaStyleRaw
+        .map((u) => workspaceAssetStore.resolveImageInput(u))
+        .filter((u): u is string => Boolean(u && !orderedRefCandidates.includes(u)));
+      if (resolvedDnaStyles.length > 0) {
+        dnaStyleStart1 = orderedRefCandidates.length + 1;
+        orderedRefCandidates.push(...resolvedDnaStyles);
+        dnaStyleCount = resolvedDnaStyles.length;
+      }
+    }
+
+    let modelIndex1: number | undefined;
     if (isHumanOrOutdoor && dna?.modelReferenceUrl) {
       const r = workspaceAssetStore.resolveImageInput(dna.modelReferenceUrl);
       if (r) {
-        extraBrandRefResolved = r;
-        usedBrandModelRef = true;
+        orderedRefCandidates.push(r);
+        modelIndex1 = orderedRefCandidates.length;
       }
-    } else if (role === 'gift_scene' && dna?.packagingReferenceUrl) {
+    }
+
+    let packagingIndex1: number | undefined;
+    if (role === 'gift_scene' && dna?.packagingReferenceUrl) {
       const r = workspaceAssetStore.resolveImageInput(dna.packagingReferenceUrl);
       if (r) {
-        extraBrandRefResolved = r;
-        usedBrandPackagingRef = true;
-      }
-    } else if (
-      role !== 'white_bg_clean' &&
-      !isHumanOrOutdoor &&
-      (brief.styleReferenceImageUrl || dna?.styleReferenceUrl)
-    ) {
-      const r = workspaceAssetStore.resolveImageInput(
-        brief.styleReferenceImageUrl || dna?.styleReferenceUrl || '',
-      );
-      if (r) {
-        extraBrandRefResolved = r;
-        usedStyleUnderlayRef = true;
+        orderedRefCandidates.push(r);
+        packagingIndex1 = orderedRefCandidates.length;
       }
     }
 
@@ -3614,15 +3810,27 @@ Output ONLY valid JSON with these exact keys:
       ((logoPlacement === 'packaging_only' && role === 'gift_scene') ||
         (logoPlacement === 'corner_subtle' && role === 'promo_poster') ||
         logoPlacement === 'all_main_subtle');
-    const resolvedBrandLogo = wantBrandLogo
-      ? workspaceAssetStore.resolveImageInput(dna!.brandLogoUrl!)
-      : null;
+    let logoIndex1: number | undefined;
+    if (wantBrandLogo) {
+      const r = workspaceAssetStore.resolveImageInput(dna!.brandLogoUrl!);
+      if (r) {
+        orderedRefCandidates.push(r);
+        logoIndex1 = orderedRefCandidates.length;
+      }
+    }
 
-    const orderedRefCandidates = [
-      ...baseOrderedRefs.slice(0, resolvedBrandLogo ? 3 : 4),
-      ...(extraBrandRefResolved ? [extraBrandRefResolved] : []),
-      ...(resolvedBrandLogo ? [resolvedBrandLogo] : []),
-    ];
+    const strictRoleSeparationClause = buildStrictImageRoleSeparationClause({
+      productCount,
+      underlayIndex1,
+      dnaStyleStart1,
+      dnaStyleCount,
+      dnaName: dna?.brandName,
+      isHumanOrOutdoor,
+      modelIndex1,
+      packagingIndex1,
+      logoIndex1,
+      logoPlacement,
+    });
 
     const baseRolePrompt = this.composeBrandDnaRolePrompt({
       brief,
@@ -3632,10 +3840,11 @@ Output ONLY valid JSON with these exact keys:
       lightingSpec,
       identityDesc,
       wearingIdx,
-      hasUnderlayRef: usedStyleUnderlayRef,
-      hasBrandModelRef: usedBrandModelRef,
-      hasBrandPackagingRef: usedBrandPackagingRef,
-      hasBrandLogoRef: Boolean(resolvedBrandLogo),
+      hasUnderlayRef: false,
+      hasBrandModelRef: Boolean(modelIndex1),
+      hasBrandPackagingRef: Boolean(packagingIndex1),
+      hasBrandLogoRef: Boolean(logoIndex1),
+      strictRoleSeparationClause,
     });
 
     const reshootLead = req.userInstruction?.trim()
@@ -3644,10 +3853,15 @@ Output ONLY valid JSON with these exact keys:
 
     const finalPrompt = `${reshootLead}${baseRolePrompt}`;
     const useMultiRef = orderedRefCandidates.length > 0;
+    const effectiveModel = normalizedOverride ?? 'banana-3';
+    const effectiveRes = clampImageResolutionForModel(effectiveModel, req.resolution ?? '2K');
+    console.log(
+      `[regenerateSinglePage] role=${role} model=${effectiveModel} res=${effectiveRes} refs=${orderedRefCandidates.length} (dnaStyleRefs=${dnaStyleCount})`,
+    );
     const live = await this.runImageModelLive({
-      model: normalizedOverride ?? 'banana-3',
+      model: effectiveModel,
       prompt: finalPrompt,
-      resolution: req.resolution ?? '2K',
+      resolution: effectiveRes,
       aspectRatio: bp.aspectRatio,
       refImageDataUrls: useMultiRef ? orderedRefCandidates : undefined,
       count: 1,
@@ -4297,6 +4511,7 @@ Output ONLY pure JSON:
         fallbackProfile,
         brandNameHint: req.brandNameHint,
         referenceThumbUrl: refs[0],
+        referenceImageUrls: refs,
         idPrefix: 'dna_custom',
       });
 

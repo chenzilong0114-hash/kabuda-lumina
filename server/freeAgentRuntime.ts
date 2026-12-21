@@ -39,6 +39,7 @@ import {
   type BrowserResearchPayload,
   type ContentLanguageCode,
   type EcommercePlatform,
+  type ImageResolutionTier,
   type ProductAnalysisBrief,
   type ProductConsistencyResult,
   type StudioLightingPreset,
@@ -48,7 +49,9 @@ import {
 } from '../src/types/document';
 import { runBrowserAndSearchTask } from './browserSearchAgent';
 import {
+  buildStrictImageRoleSeparationClause,
   KabudaClient,
+  resolveBrandDnaStyleRefUrls,
   type ChatContentPart,
   type OpenAIToolChatMessage,
   type OpenAIToolDefinition,
@@ -82,6 +85,7 @@ export interface FreeAgentWorkspaceSnapshot {
   activePageIndex?: number;
   lightingPreset?: StudioLightingPreset;
   selectedImageModel?: string;
+  selectedImageResolution?: ImageResolutionTier;
   selectedAgentModel?: string;
   canvaViewMode?: string;
   hasDetailPage?: boolean;
@@ -367,7 +371,7 @@ const FREE_AGENT_TOOLS: OpenAIToolDefinition[] = [
           },
           resolution: {
             type: 'string',
-            enum: ['1K', '2K'],
+            enum: ['1K', '2K', '4K', '8K'],
           },
           count: {
             type: 'number',
@@ -413,7 +417,7 @@ const FREE_AGENT_TOOLS: OpenAIToolDefinition[] = [
           },
           resolution: {
             type: 'string',
-            enum: ['1K', '2K'],
+            enum: ['1K', '2K', '4K', '8K'],
           },
         },
       },
@@ -867,6 +871,7 @@ function buildFreeAgentSystemPrompt(params: {
     })),
     activePageIndex: workspace.activePageIndex ?? 0,
     imageModel: workspace.selectedImageModel || 'banana-3',
+    imageResolution: workspace.selectedImageResolution || '2K',
     hasDetailPage: Boolean(workspace.hasDetailPage),
   };
 
@@ -926,6 +931,15 @@ export async function runFreeAgentStream(params: {
   const agentModel =
     req.model?.trim() || req.workspace?.selectedAgentModel?.trim() || 'gem-4-neon';
   const imageModel = req.workspace?.selectedImageModel?.trim() || 'banana-3';
+  const defaultImageResolution: ImageResolutionTier =
+    req.workspace?.selectedImageResolution === '1K' ||
+    req.workspace?.selectedImageResolution === '2K' ||
+    req.workspace?.selectedImageResolution === '4K' ||
+    req.workspace?.selectedImageResolution === '8K'
+      ? req.workspace.selectedImageResolution
+      : '2K';
+  const resolveImageResolution = (raw: unknown): ImageResolutionTier =>
+    raw === '1K' || raw === '2K' || raw === '4K' || raw === '8K' ? raw : defaultImageResolution;
   const lightingPreset: StudioLightingPreset =
     req.workspace?.lightingPreset ?? 'natural_raking';
 
@@ -1331,7 +1345,7 @@ export async function runFreeAgentStream(params: {
           ['1:1', '3:4', '4:3', '16:9', '9:16'].includes(args.aspectRatio)
             ? (args.aspectRatio as '1:1' | '3:4' | '4:3' | '16:9' | '9:16')
             : '3:4';
-        const resolution = args.resolution === '1K' ? '1K' : '2K';
+        const resolution = resolveImageResolution(args.resolution);
         const count = Math.min(Math.max(1, Number(args.count ?? 1) || 1), 4);
         const useProductRefs =
           typeof args.useProductRefs === 'boolean' ? args.useProductRefs : Boolean(currentBrief);
@@ -1347,24 +1361,46 @@ export async function runFreeAgentStream(params: {
           useProductRefs && currentBrief?.referenceImageUrls?.length
             ? currentBrief.referenceImageUrls.filter((u) => !u.startsWith('data:image/svg+xml')).slice(0, 4)
             : [];
-        const finalRefs =
-          useUnderlay && currentUnderlayUrl
-            ? [...productRefs, currentUnderlayUrl]
-            : productRefs;
+        const activeUnderlay = useUnderlay && currentUnderlayUrl ? currentUnderlayUrl : undefined;
+        const excludedRefSet = new Set<string>([
+          ...productRefs,
+          ...(activeUnderlay ? [activeUnderlay] : []),
+        ]);
+        const dnaStyleRefs =
+          !transparent && currentBrandDna
+            ? resolveBrandDnaStyleRefUrls(currentBrandDna, activeUnderlay ? 1 : 2).filter(
+                (u) => !excludedRefSet.has(u),
+              )
+            : [];
+
+        const finalRefs: string[] = [...productRefs];
+        let underlayIndex1: number | undefined;
+        if (activeUnderlay) {
+          finalRefs.push(activeUnderlay);
+          underlayIndex1 = finalRefs.length;
+        }
+        let dnaStyleStart1: number | undefined;
+        if (dnaStyleRefs.length > 0) {
+          dnaStyleStart1 = finalRefs.length + 1;
+          finalRefs.push(...dnaStyleRefs);
+        }
 
         const dnaClause = currentBrandDna
           ? ` MANDATORY LOCKED BRAND DNA "${currentBrandDna.brandName}": ${currentBrandDna.visualHammer.scenePromptDirectiveEn}; lighting: ${currentBrandDna.visualHammer.lightingSignatureEn}; avoid: ${currentBrandDna.prohibitedElementsEn}.`
           : '';
-        const underlayClause =
-          useUnderlay && currentUnderlayUrl
-            ? ' SCENE/COMPOSITION UNDERLAY REFERENCE: Strictly follow the scene staging, surface materiality, lighting mood, and spatial composition of the LAST reference underlay image while faithfully preserving 100% authentic structure, colors, and proportions of the product from the preceding reference photo(s).'
-            : '';
+        const roleSeparationClause = buildStrictImageRoleSeparationClause({
+          productCount: productRefs.length,
+          underlayIndex1,
+          dnaStyleStart1,
+          dnaStyleCount: dnaStyleRefs.length,
+          dnaName: currentBrandDna?.brandName,
+        });
         const memClause = memoryRecall.imageDirectiveEn ? ` ${memoryRecall.imageDirectiveEn}` : '';
         const zeroTextClause =
           ' ABSOLUTE ZERO-TEXT RULE: Render strictly pure photography with ZERO floating Chinese/English text, ZERO headlines, ZERO price tags, ZERO watermarks.';
 
         const gen = await kabudaClient.generateFlowImages({
-          prompt: `${rawPrompt}${dnaClause}${underlayClause}${memClause}${zeroTextClause}`,
+          prompt: `${rawPrompt}${dnaClause}${roleSeparationClause ? ` ${roleSeparationClause}` : ''}${memClause}${zeroTextClause}`,
           model: targetModel,
           aspectRatio,
           resolution,
@@ -1440,7 +1476,7 @@ export async function runFreeAgentStream(params: {
               ? currentBrief.selectedRoles
               : [...DEFAULT_SUITE_ROLES];
         const finalRoles = roles.length > 0 ? [...new Set(roles)] : [...DEFAULT_SUITE_ROLES];
-        const resolution = args.resolution === '1K' ? '1K' : '2K';
+        const resolution = resolveImageResolution(args.resolution);
 
         const briefToShoot: ProductAnalysisBrief = {
           ...currentBrief,
@@ -1523,7 +1559,7 @@ export async function runFreeAgentStream(params: {
           role,
           pageIndex,
           userInstruction: instruction || undefined,
-          resolution: '2K',
+          resolution: defaultImageResolution,
           model: imageModel,
         });
         totalCostCny += res.costCny;
@@ -1583,7 +1619,7 @@ export async function runFreeAgentStream(params: {
           },
           smartDesc: typeof args.extraPrompt === 'string' ? args.extraPrompt : '',
           model: imageModel,
-          resolution: '2K',
+          resolution: defaultImageResolution,
         };
         if (typeof args.lightingPresetId === 'string') {
           const lp = DIRECTOR_3D_LIGHTING_PRESETS.find((p) => p.id === args.lightingPresetId);
@@ -1643,7 +1679,7 @@ export async function runFreeAgentStream(params: {
           prompt: promptEn,
           model: imageModel,
           aspectRatio: '3:4',
-          resolution: '2K',
+          resolution: defaultImageResolution,
           count: 1,
           refImageDataUrls: [resolvedSrc],
         });
@@ -1656,7 +1692,7 @@ export async function runFreeAgentStream(params: {
           prompt: promptEn,
           model: gen.model,
           aspectRatio: '3:4',
-          resolution: '2K',
+          resolution: defaultImageResolution,
           source: 'flow_ui',
           callerLabel: '3D 导演台 · 自由助理',
           kind: 'flow_single',
@@ -1884,6 +1920,10 @@ export async function runFreeAgentStream(params: {
             ...res.brandDna,
             isCustomExtracted: true,
             referenceThumbUrl: res.brandDna.referenceThumbUrl || sourceUrls[0],
+            referenceImageUrls:
+              res.brandDna.referenceImageUrls && res.brandDna.referenceImageUrls.length > 0
+                ? res.brandDna.referenceImageUrls
+                : sourceUrls.slice(0, 3),
           },
           { setAsDefault: true },
         );
@@ -1948,7 +1988,7 @@ export async function runFreeAgentStream(params: {
           prompt: finalPrompt,
           count: 1,
           aspectRatio: aspectRatio === '4:5' ? '3:4' : aspectRatio,
-          resolution: '2K',
+          resolution: defaultImageResolution,
           lightingPreset,
           model: imageModel,
         });

@@ -8,6 +8,10 @@
  */
 
 import type { KabudaModelCategory, KabudaModelInfo } from '../src/services/apiClient';
+import {
+  estimateImageUnitPriceCny,
+  type ImageResolutionTier,
+} from '../src/types/document';
 
 export type ModelEndpointMode =
   | 'json_generations'
@@ -379,9 +383,18 @@ export function getMaxRefImages(modelId: string): number {
   return getModelSpec(modelId)?.maxRefs ?? 14;
 }
 
-export function estimateModelCostCny(modelId: string, count = 1): number {
+export function estimateModelCostCny(
+  modelId: string,
+  count = 1,
+  resolution?: ImageResolutionTier,
+): number {
   const { modelId: normalized } = normalizeModelId(modelId);
-  const unit = (normalized ? KABUDA_MODEL_PRICE_CNY[normalized] : undefined) ?? 0.27;
+  const id = normalized ?? modelId;
+  const spec = SPEC_BY_ID.get(id);
+  const unit =
+    resolution && spec && (spec.category === 'image_gen' || spec.category === 'image_edit')
+      ? estimateImageUnitPriceCny(id, resolution)
+      : ((normalized ? KABUDA_MODEL_PRICE_CNY[normalized] : undefined) ?? 0.27);
   return Number((unit * Math.max(1, count)).toFixed(4));
 }
 

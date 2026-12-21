@@ -23,8 +23,15 @@ import {
   type WorkspaceAssetItem,
 } from '../services/apiClient';
 import { toFullLocalMediaUrl, toLocalThumbUrl } from '../services/localMediaUrl';
+import { useStudioStore } from '../store/studioStore';
 import {
+  clampImageResolutionForModel,
+  estimateImageUnitPriceCny,
+  formatCnyUnitPrice,
+  getSupportedImageResolutions,
+  IMAGE_MODEL_RESOLUTION_SPECS,
   STUDIO_LIGHTING_PRESETS,
+  type ImageResolutionTier,
   type StudioLightingPreset,
 } from '../types/document';
 
@@ -46,11 +53,14 @@ interface FlowWaterfallStudioProps {
 }
 
 const FLOW_MODELS = [
-  { id: 'banana-3', label: 'Banana 3 旗舰', price: '¥0.27/张', supportsTransparent: true },
-  { id: 'gpt-image-2.6-sunburst-特价', label: 'GPT 2.6 Sunburst', price: '¥0.09/张', supportsTransparent: true },
-  { id: 'tt-image-2.6', label: 'TT 2.6 透明底/字效', price: '¥0.065/张', supportsTransparent: true },
-  { id: 'doubao-seedream-5-5-261028', label: 'Seedream 5.5 东方美学', price: '¥0.33/张', supportsTransparent: false },
-  { id: 'muse-image', label: 'Muse 超宽幅', price: '¥0.10/张', supportsTransparent: false },
+  { id: 'banana-3', label: 'Banana 3 旗舰', supportsTransparent: true },
+  { id: 'banana-pro', label: 'Banana Pro 棚拍', supportsTransparent: true },
+  { id: 'banana-2.1', label: 'Banana 2.1 连拍', supportsTransparent: true },
+  { id: 'gpt-image-2.6-sunburst-特价', label: 'GPT 2.6 Sunburst 特价', supportsTransparent: true },
+  { id: 'gpt-image-2.6-flare-特价', label: 'GPT 2.6 Flare 极速', supportsTransparent: true },
+  { id: 'tt-image-2.6', label: 'TT 2.6 透明底/字效', supportsTransparent: true },
+  { id: 'doubao-seedream-5-5-261028', label: 'Seedream 5.5 东方美学', supportsTransparent: false },
+  { id: 'muse-image', label: 'Muse 超宽幅', supportsTransparent: false },
 ] as const;
 
 const ASPECT_OPTIONS: Array<{ id: '3:4' | '1:1' | '4:3' | '16:9' | '9:16'; label: string }> = [
@@ -140,7 +150,7 @@ function formatVisibleCardCaption(prompt?: string): string {
   if (!raw) return '';
   // Never leak internal English system prompt boilerplates onto clean gallery cards
   if (
-    /^(?:CRITICAL\s+REAL-WORLD|Commercial\s+e-commerce|STRICTLY\s+PRESERVE|Shot\s+on\s+Hasselblad|Brand\s+DNA\s+Art\s+Direction|Persistent\s+Studio)/i.test(
+    /^(?:CRITICAL\s+REAL-WORLD|Commercial\s+e-commerce|STRICTLY\s+PRESERVE|Shot\s+on\s+Hasselblad|Brand\s+DNA\s+Art\s+Direction|Persistent\s+Studio|BRAND\s+EXCLUSIVE\s+MODEL|SHOT\s+TYPE:|MANDATORY\s+COMPLETELY\s+NEW)/i.test(
       raw,
     )
   ) {
@@ -164,10 +174,13 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
   onNotify,
   onRefreshBalance,
 }) => {
+  const model = useStudioStore((s) => s.selectedImageModel);
+  const setModel = useStudioStore((s) => s.setSelectedImageModel);
+  const resolution = useStudioStore((s) => s.selectedImageResolution);
+  const setResolution = useStudioStore((s) => s.setSelectedImageResolution);
+
   const [prompt, setPrompt] = useState('');
-  const [model, setModel] = useState<string>('banana-3');
   const [aspectRatio, setAspectRatio] = useState<'3:4' | '1:1' | '4:3' | '16:9' | '9:16'>('3:4');
-  const [resolution, setResolution] = useState<'1K' | '2K' | '4K'>('2K');
   const [count, setCount] = useState<1 | 2 | 4>(2);
   const [transparent, setTransparent] = useState(false);
   const [lightingPreset, setLightingPreset] = useState<StudioLightingPreset | 'none'>('none');
@@ -272,7 +285,7 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
         prompt: text,
         model,
         aspectRatio,
-        resolution,
+        resolution: activeResolution,
         count,
         transparent,
         lightingPreset,
@@ -315,7 +328,16 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
     }
   };
 
-  const selectedModelMeta = FLOW_MODELS.find((m) => m.id === model) ?? FLOW_MODELS[0];
+  const selectedModelMeta = FLOW_MODELS.find((m) => m.id === model) ?? {
+    id: model,
+    label: model,
+    supportsTransparent: true,
+  };
+  const supportedResolutions = getSupportedImageResolutions(model);
+  const activeResolution: ImageResolutionTier = clampImageResolutionForModel(model, resolution);
+  const unitPriceCny = estimateImageUnitPriceCny(model, activeResolution);
+  const totalEstimatedPriceCny = unitPriceCny * count;
+  const activeModelSpec = IMAGE_MODEL_RESOLUTION_SPECS[model];
 
   return (
     <section
@@ -384,7 +406,7 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
                     自由生单图，也能一键做全套电商视觉
                   </h1>
                   <p className="mt-2 text-[14.5px] leading-relaxed text-[#52525b]">
-                    在下方悬浮胶囊输入灵感即可批量瀑布流出图（支持 1~6 张参考图、透明底 PNG、2K/4K 高清直出）；同时支持接入{' '}
+                    在下方悬浮胶囊输入灵感即可批量瀑布流出图（支持 1~6 张参考图、透明底 PNG、1K/2K/4K/8K 按档计费高清直出）；同时支持接入{' '}
                     <strong className="font-semibold text-[#18181b]">飞书 + OpenClaw / DSH / Codex</strong>{' '}
                     通过 MCP 远程出图，成片实时出现在下方瀑布流并落盘回填。
                   </p>
@@ -437,7 +459,7 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
                           {selectedModelMeta.label} 正在显影 #{idx + 1}
                         </span>
                         <span className="mt-1 font-mono text-[13px] text-[#52525b]">
-                          {resolution} · {aspectRatio} · {genSec.toFixed(1)}s
+                          {activeResolution} · {aspectRatio} · {genSec.toFixed(1)}s
                         </span>
                       </div>
                     </div>
@@ -647,7 +669,7 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
             );
             if (files.length > 0) void handleAddRefFiles(files);
           }}
-          className="pointer-events-auto w-full max-w-[920px] rounded-[28px] border border-[#d8dee9] bg-white/96 p-3.5 shadow-[0_18px_50px_-14px_rgba(15,23,42,0.18)] backdrop-blur-xl transition-all focus-within:border-[#2563eb] focus-within:shadow-[0_20px_54px_-12px_rgba(37,99,235,0.22)]"
+          className="pointer-events-auto w-full max-w-[1040px] rounded-[28px] border border-[#d8dee9] bg-white/96 p-3.5 shadow-[0_18px_50px_-14px_rgba(15,23,42,0.18)] backdrop-blur-xl transition-all focus-within:border-[#2563eb] focus-within:shadow-[0_20px_54px_-12px_rgba(37,99,235,0.22)]"
         >
           <input
             ref={refInputRef}
@@ -743,20 +765,29 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
                 aria-label="选择生图模型"
-                className="h-8.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[13px] font-semibold text-[#18181b] outline-none hover:border-[#2563eb]"
+                className="h-8 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2.5 text-[12.5px] font-semibold text-[#18181b] outline-none hover:border-[#2563eb]"
               >
-                {FLOW_MODELS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label} ({m.price})
-                  </option>
-                ))}
+                {FLOW_MODELS.map((m) => {
+                  const resForModel = clampImageResolutionForModel(m.id, activeResolution);
+                  const priceLabel = formatCnyUnitPrice(
+                    estimateImageUnitPriceCny(m.id, resForModel),
+                  );
+                  return (
+                    <option key={m.id} value={m.id}>
+                      {m.label} ({priceLabel}/张)
+                    </option>
+                  );
+                })}
+                {!FLOW_MODELS.some((m) => m.id === model) && (
+                  <option value={model}>{model}</option>
+                )}
               </select>
 
               <select
                 value={aspectRatio}
                 onChange={(e) => setAspectRatio(e.target.value as typeof aspectRatio)}
                 aria-label="选择画面比例"
-                className="h-8.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[13px] font-medium text-[#27272a] outline-none hover:border-[#2563eb]"
+                className="h-8 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2.5 text-[12.5px] font-medium text-[#27272a] outline-none hover:border-[#2563eb]"
               >
                 {ASPECT_OPTIONS.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -765,21 +796,36 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
                 ))}
               </select>
 
-              <div className="flex items-center rounded-full border border-[#e5e7eb] bg-[#f8f9fb] p-0.5">
-                {(['1K', '2K', '4K'] as const).map((resOpt) => (
-                  <button
-                    key={resOpt}
-                    type="button"
-                    onClick={() => setResolution(resOpt)}
-                    className={`rounded-full px-2.5 py-1 text-[12.5px] font-semibold transition-colors ${
-                      resolution === resOpt
-                        ? 'bg-white text-[#18181b] shadow-2xs'
-                        : 'text-[#64748b] hover:text-[#18181b]'
-                    }`}
-                  >
-                    {resOpt}
-                  </button>
-                ))}
+              <div
+                className="flex items-center rounded-full border border-[#e5e7eb] bg-[#f8f9fb] p-0.5"
+                title={activeModelSpec?.priceNoteZh ?? '按所选分辨率档位计费'}
+              >
+                {supportedResolutions.map((resOpt: ImageResolutionTier) => {
+                  const tierPrice = formatCnyUnitPrice(estimateImageUnitPriceCny(model, resOpt));
+                  const isActive = activeResolution === resOpt;
+                  return (
+                    <button
+                      key={resOpt}
+                      type="button"
+                      onClick={() => setResolution(resOpt)}
+                      title={`${resOpt} · 预估 ${tierPrice}/张`}
+                      className={`flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11.5px] font-semibold transition-colors ${
+                        isActive
+                          ? 'bg-white text-[#18181b] shadow-2xs'
+                          : 'text-[#64748b] hover:text-[#18181b]'
+                      }`}
+                    >
+                      <span>{resOpt}</span>
+                      <span
+                        className={`font-mono text-[10px] font-medium ${
+                          isActive ? 'text-[#2563eb]' : 'text-[#94a3b8]'
+                        }`}
+                      >
+                        {tierPrice}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="flex items-center rounded-full border border-[#e5e7eb] bg-[#f8f9fb] p-0.5">
@@ -788,7 +834,7 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
                     key={n}
                     type="button"
                     onClick={() => setCount(n)}
-                    className={`rounded-full px-2.5 py-1 text-[12.5px] font-semibold transition-colors ${
+                    className={`rounded-full px-2 py-0.5 text-[12px] font-semibold transition-colors ${
                       count === n
                         ? 'bg-[#18181b] text-white'
                         : 'text-[#64748b] hover:text-[#18181b]'
@@ -803,13 +849,13 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
                 <button
                   type="button"
                   onClick={() => setTransparent((v) => !v)}
-                  className={`flex h-8.5 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold transition-colors ${
+                  className={`flex h-8 items-center gap-1 rounded-full border px-2.5 text-[12px] font-semibold transition-colors ${
                     transparent
                       ? 'border-[#2563eb] bg-[#eff6ff] text-[#1d4ed8]'
                       : 'border-[#e5e7eb] bg-[#f8f9fb] text-[#52525b] hover:border-[#2563eb]/45'
                   }`}
                 >
-                  <span>透明底 PNG</span>
+                  <span>透明底</span>
                 </button>
               )}
 
@@ -817,7 +863,7 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
                 value={lightingPreset}
                 onChange={(e) => setLightingPreset(e.target.value as StudioLightingPreset | 'none')}
                 aria-label="选择光影质感"
-                className="hidden h-8.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[13px] font-medium text-[#27272a] outline-none hover:border-[#2563eb] md:block"
+                className="hidden h-8 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2.5 text-[12px] font-medium text-[#27272a] outline-none hover:border-[#2563eb] lg:block"
               >
                 <option value="none">光影：自由</option>
                 {(Object.keys(STUDIO_LIGHTING_PRESETS) as StudioLightingPreset[]).map((k) => (
@@ -826,6 +872,17 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div
+              className="flex shrink-0 items-center gap-1 rounded-full border border-[#dbeafe] bg-[#eff6ff] px-2.5 py-1 font-mono text-[11.5px] font-semibold text-[#1d4ed8]"
+              title={activeModelSpec?.priceNoteZh ?? '按分辨率与张数预估费用'}
+            >
+              <span>预计 {formatCnyUnitPrice(totalEstimatedPriceCny)}</span>
+              <span className="text-[#93c5fd]">·</span>
+              <span className="text-[#2563eb]">
+                {count}×{activeResolution}
+              </span>
             </div>
           </div>
         </form>

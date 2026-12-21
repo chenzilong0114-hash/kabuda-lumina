@@ -45,9 +45,16 @@ function persistDnaMediaField(url?: string): string | undefined {
 }
 
 function sanitizeBrandDnaForDisk(dna: BrandDnaProfile): BrandDnaProfile {
+  const cleanRefUrls = Array.isArray(dna.referenceImageUrls)
+    ? dna.referenceImageUrls
+        .map((u) => persistDnaMediaField(u))
+        .filter((u): u is string => Boolean(u))
+        .slice(0, 3)
+    : undefined;
   return {
     ...dna,
     ...(dna.referenceThumbUrl ? { referenceThumbUrl: persistDnaMediaField(dna.referenceThumbUrl) } : {}),
+    ...(cleanRefUrls && cleanRefUrls.length > 0 ? { referenceImageUrls: cleanRefUrls } : {}),
     ...(dna.modelReferenceUrl ? { modelReferenceUrl: persistDnaMediaField(dna.modelReferenceUrl) } : {}),
     ...(dna.packagingReferenceUrl
       ? { packagingReferenceUrl: persistDnaMediaField(dna.packagingReferenceUrl) }

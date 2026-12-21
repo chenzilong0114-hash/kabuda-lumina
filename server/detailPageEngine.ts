@@ -31,6 +31,7 @@ import {
   type DetailPagePhotoSlot,
   type DetailPageSectionBlock,
   type DetailPinpointTarget,
+  type ImageResolutionTier,
   type ProductAnalysisBrief,
   type StudioLightingPreset,
 } from '../src/types/document';
@@ -49,7 +50,12 @@ import {
   CONTENT_LANGUAGE_SPECS,
   type ContentLanguageCode,
 } from '../src/types/document';
-import type { ChatContentPart, KabudaClient } from './kabudaClient';
+import {
+  buildStrictImageRoleSeparationClause,
+  resolveBrandDnaStyleRefUrls,
+  type ChatContentPart,
+  type KabudaClient,
+} from './kabudaClient';
 
 export interface DetailStreamEmitter {
   send(event: string, data: unknown): void;
@@ -62,6 +68,7 @@ export interface GenerateDetailPageStreamParams {
   intakeFields?: DetailIntakeField[];
   extraAssets?: DetailIntakeExtraAssetSlot[];
   imageModel?: string;
+  imageResolution?: ImageResolutionTier;
   agentModel?: string;
   thinkingLevel?: AgentThinkingLevel;
   fontPreset?: DetailFontPreset;
@@ -2301,6 +2308,7 @@ export async function generateDetailPageStream(
   const intakeFields = params.intakeFields ?? planDetailPageIntake(brief).fields;
   const extraAssets = params.extraAssets ?? [];
   const imageModel = params.imageModel || 'banana-3';
+  const imageResolution: ImageResolutionTier = params.imageResolution || '2K';
   const agentModel = params.agentModel || 'gem-4-neon';
   const baseTheme = resolveBrandPosterTheme(brief);
   const lockedDnaForLang =
@@ -2412,7 +2420,8 @@ export async function generateDetailPageStream(
 
     const lockedBrandDnaForPhotos =
       brief.brandDna ?? studioMemoryStore.getSnapshot().storeProfile.defaultBrandDna ?? undefined;
-    const [uploadedBrandModelPhotoUrl, uploadedBrandGiftPhotoUrl] =
+    const dnaStyleRawForPhotos = resolveBrandDnaStyleRefUrls(lockedBrandDnaForPhotos, 1);
+    const [uploadedBrandModelPhotoUrl, uploadedBrandGiftPhotoUrl, uploadedBrandDnaStylePhotoUrl] =
       needAnyShoot && kabudaClient.isConfigured()
         ? await Promise.all([
             lockedBrandDnaForPhotos?.modelReferenceUrl
@@ -2433,8 +2442,16 @@ export async function generateDetailPageStream(
                   )
                   .catch(() => null)
               : Promise.resolve(null),
+            dnaStyleRawForPhotos[0]
+              ? kabudaClient
+                  .uploadMedia(
+                    workspaceAssetStore.resolveImageInput(dnaStyleRawForPhotos[0]),
+                    'detail_brand_dna_style.jpg',
+                  )
+                  .catch(() => null)
+              : Promise.resolve(null),
           ])
-        : [null, null];
+        : [null, null, null];
 
     const wearingIdx =
       typeof brief.wearingReferenceIndex === 'number' &&
@@ -2475,33 +2492,57 @@ export async function generateDetailPageStream(
         log(`影棚开拍 2K 底图：${slot.labelZh}`);
 
         try {
-          let slotRefs = uploadedRefs;
+          let baseProductSlotRefs = uploadedRefs.slice(0, 4);
           let slotPrompt = `${slot.promptEn} ${agentSoulStore.getMainPhotoSoulDirectiveEn()}`;
+          if (slot.slotKey === 'PHOTO_WEARING' && wearingIdx !== null) {
+            baseProductSlotRefs = [
+              uploadedRefs[wearingIdx]!,
+              ...uploadedRefs.filter((_, i) => i !== wearingIdx).slice(0, 2),
+            ];
+          }
+          const slotRefs: string[] = [...baseProductSlotRefs];
+          const productCount = slotRefs.length;
+
+          let dnaStyleStart1: number | undefined;
+          let dnaStyleCount = 0;
+          if (uploadedBrandDnaStylePhotoUrl && !slotRefs.includes(uploadedBrandDnaStylePhotoUrl)) {
+            dnaStyleStart1 = slotRefs.length + 1;
+            slotRefs.push(uploadedBrandDnaStylePhotoUrl);
+            dnaStyleCount = 1;
+          }
+
+          let modelIndex1: number | undefined;
+          let packagingIndex1: number | undefined;
           if (slot.slotKey === 'PHOTO_WEARING') {
-            if (wearingIdx !== null) {
-              slotRefs = [
-                uploadedRefs[wearingIdx]!,
-                ...uploadedRefs.filter((_, i) => i !== wearingIdx).slice(0, 2),
-              ];
-            }
             if (uploadedBrandModelPhotoUrl) {
-              slotRefs = [...slotRefs.slice(0, 3), uploadedBrandModelPhotoUrl];
-              slotPrompt = `${slotPrompt} BRAND EXCLUSIVE MODEL LOCK: Match the model aesthetic, styling & skin tone of the LAST reference image while preserving 100% authentic product scale.`;
+              slotRefs.push(uploadedBrandModelPhotoUrl);
+              modelIndex1 = slotRefs.length;
             } else if (lockedBrandDnaForPhotos?.modelStyleNoteZh?.trim()) {
               slotPrompt = `${slotPrompt} Brand model direction: ${lockedBrandDnaForPhotos.modelStyleNoteZh.trim()}.`;
             }
           } else if (slot.slotKey === 'PHOTO_GIFT') {
             if (uploadedBrandGiftPhotoUrl) {
-              slotRefs = [...slotRefs.slice(0, 3), uploadedBrandGiftPhotoUrl];
-              slotPrompt = `${slotPrompt} BRAND EXCLUSIVE PACKAGING LOCK: Present the EXACT product inside/beside the real brand packaging box shown in the LAST reference image.`;
+              slotRefs.push(uploadedBrandGiftPhotoUrl);
+              packagingIndex1 = slotRefs.length;
             } else if (lockedBrandDnaForPhotos?.packagingStyleNoteZh?.trim()) {
               slotPrompt = `${slotPrompt} Brand packaging direction: ${lockedBrandDnaForPhotos.packagingStyleNoteZh.trim()}.`;
             }
           }
+
+          slotPrompt = `${slotPrompt}${buildStrictImageRoleSeparationClause({
+            productCount,
+            dnaStyleStart1,
+            dnaStyleCount,
+            dnaName: lockedBrandDnaForPhotos?.brandName,
+            isHumanOrOutdoor: slot.slotKey === 'PHOTO_WEARING',
+            modelIndex1,
+            packagingIndex1,
+          })}`;
+
           const photoRes = await kabudaClient.generateCommercialPhoto({
             model: imageModel,
             prompt: slotPrompt,
-            resolution: '2K',
+            resolution: imageResolution,
             aspectRatio: slot.aspectRatio,
             refImageDataUrls: slotRefs.length > 0 ? slotRefs : undefined,
             lightingPreset,
@@ -2778,6 +2819,7 @@ export async function editDetailPageSection(
     lightingPreset: StudioLightingPreset;
     agentModel?: string;
     imageModel?: string;
+    imageResolution?: ImageResolutionTier;
     thinkingLevel?: AgentThinkingLevel;
   },
 ): Promise<{
@@ -2815,6 +2857,7 @@ export async function editDetailPageSection(
         lightingPreset,
         userInstruction: instruction,
         model: params.imageModel || 'banana-3',
+        resolution: params.imageResolution,
       });
       updatedPhoto = {
         slotKey: slot.slotKey,
@@ -2996,6 +3039,7 @@ export async function reshootDetailPagePhoto(
     lightingPreset: StudioLightingPreset;
     userInstruction?: string;
     model?: string;
+    resolution?: ImageResolutionTier;
   },
 ): Promise<{ imageUrl: string; costCny: number; latencySec: number; model: string }> {
   const rawRefs = (
@@ -3004,7 +3048,7 @@ export async function reshootDetailPagePhoto(
       : [params.brief.sourceImageUrl || params.brief.productCutoutUrl]
   )
     .filter((u): u is string => Boolean(u && !u.trim().startsWith('data:image/svg+xml')))
-    .slice(0, 5);
+    .slice(0, 4);
 
   const wearingIdx =
     params.slot.slotKey === 'PHOTO_WEARING' &&
@@ -3014,19 +3058,45 @@ export async function reshootDetailPagePhoto(
       ? params.brief.wearingReferenceIndex
       : null;
 
-  const orderedRefs =
+  const baseOrderedRefs =
     wearingIdx !== null
       ? [rawRefs[wearingIdx]!, ...rawRefs.filter((_, i) => i !== wearingIdx).slice(0, 2)]
       : rawRefs;
 
-  const prompt = params.userInstruction?.trim()
-    ? `${params.slot.promptEn}\nHIGH-PRIORITY USER ADJUSTMENT: ${params.userInstruction.trim()}`
-    : `${params.slot.promptEn}\nCreate a fresher, even more refined commercial angle with heightened optical depth and specular realism.`;
+  const lockedDna =
+    params.brief.brandDna ?? studioMemoryStore.getSnapshot().storeProfile.defaultBrandDna ?? undefined;
+  const dnaStyleRaw = resolveBrandDnaStyleRefUrls(lockedDna, 1);
+  const orderedRefs = [...baseOrderedRefs];
+  const productCount = orderedRefs.length;
+  let dnaStyleStart1: number | undefined;
+  let dnaStyleCount = 0;
+  if (dnaStyleRaw[0]) {
+    const resolvedStyle = workspaceAssetStore.resolveImageInput(dnaStyleRaw[0]);
+    if (resolvedStyle && !orderedRefs.includes(resolvedStyle)) {
+      dnaStyleStart1 = orderedRefs.length + 1;
+      orderedRefs.push(resolvedStyle);
+      dnaStyleCount = 1;
+    }
+  }
+
+  const sepClause = buildStrictImageRoleSeparationClause({
+    productCount,
+    dnaStyleStart1,
+    dnaStyleCount,
+    dnaName: lockedDna?.brandName,
+    isHumanOrOutdoor: params.slot.slotKey === 'PHOTO_WEARING',
+  });
+
+  const prompt = `${
+    params.userInstruction?.trim()
+      ? `${params.slot.promptEn}\nHIGH-PRIORITY USER ADJUSTMENT: ${params.userInstruction.trim()}`
+      : `${params.slot.promptEn}\nCreate a fresher, even more refined commercial angle with heightened optical depth and specular realism.`
+  }${sepClause}`;
 
   return kabudaClient.generateCommercialPhoto({
     model: params.model || 'banana-3',
     prompt,
-    resolution: '2K',
+    resolution: params.resolution ?? '2K',
     aspectRatio: params.slot.aspectRatio,
     refImageDataUrls: orderedRefs.length > 0 ? orderedRefs : undefined,
     lightingPreset: params.lightingPreset,

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
+  Brain,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -33,10 +34,13 @@ import {
 import { KabudaBrandMark } from './KabudaBrandMark';
 import { studioHistory, useStudioStore } from '../store/studioStore';
 import {
+  AGENT_THINKING_LEVEL_ORDER,
+  AGENT_THINKING_LEVELS,
   ALL_PRESET_SUITE_ROLES,
   DEFAULT_SUITE_ROLES,
   getSuiteRoleSpec,
   type AgentChatMessage,
+  type AgentThinkingLevel,
   type AgentToolCallTrace,
   type BrandDnaProfile,
   type DetailIntakeExtraAssetSlot,
@@ -317,8 +321,10 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
   const availableModels = useStudioStore((s) => s.availableModels);
   const selectedAgentModel = useStudioStore((s) => s.selectedAgentModel);
   const selectedImageModel = useStudioStore((s) => s.selectedImageModel);
+  const selectedThinkingLevel = useStudioStore((s) => s.selectedThinkingLevel);
   const setSelectedAgentModel = useStudioStore((s) => s.setSelectedAgentModel);
   const setSelectedImageModel = useStudioStore((s) => s.setSelectedImageModel);
+  const setSelectedThinkingLevel = useStudioStore((s) => s.setSelectedThinkingLevel);
 
   const [inputText, setInputText] = useState('');
   const [stagedFiles, setStagedFiles] = useState<
@@ -1729,6 +1735,42 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                 })}
               </div>
 
+              {/* Thinking Level Selector (`reasoning_effort`: 极速关闭 / 轻量 / 均衡 / 深度) */}
+              {modelPickerTab === 'agent' && (
+                <div className="border-t border-[#eef2f6] bg-white px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#18181b]">
+                      <Brain className="h-3.5 w-3.5 text-[#2563eb]" />
+                      <span>思考等级</span>
+                    </span>
+                    <span className="truncate text-[11px] text-[#64748b]">
+                      {AGENT_THINKING_LEVELS[selectedThinkingLevel].descZh}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 grid grid-cols-4 gap-1 rounded-xl bg-[#f1f5f9] p-0.5">
+                    {AGENT_THINKING_LEVEL_ORDER.map((lvl: AgentThinkingLevel) => {
+                      const spec = AGENT_THINKING_LEVELS[lvl];
+                      const active = selectedThinkingLevel === lvl;
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => setSelectedThinkingLevel(lvl)}
+                          title={spec.descZh}
+                          className={`rounded-lg py-1 text-[11.5px] font-semibold transition-all ${
+                            active
+                              ? 'bg-[#18181b] text-white shadow-2xs'
+                              : 'text-[#52525b] hover:bg-white/70 hover:text-[#18181b]'
+                          }`}
+                        >
+                          {lvl === 'none' ? '关闭' : spec.shortLabelZh}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Clean Custom Model ID Bar */}
               <div className="border-t border-[#eef2f6] bg-[#f8fafc] px-2.5 py-2">
                 <div className="flex items-center gap-1.5">
@@ -1922,20 +1964,23 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                 <Globe className="h-3.5 w-3.5" />
               </button>
 
-              {/* Clean Compact Model Trigger Pill */}
+              {/* Clean Compact Model + Thinking Level Trigger Pill */}
               <button
                 type="button"
                 onClick={() => setModelPickerOpen((v) => !v)}
-                aria-label="选择模型"
-                title={`对话：${selectedAgentModel} · 出图：${selectedImageModel}`}
-                className={`flex h-8 max-w-[140px] items-center gap-1 rounded-full border px-2.5 text-[12px] font-medium transition-colors ${
+                aria-label="选择模型与思考等级"
+                title={`对话：${selectedAgentModel} · 思考等级：${AGENT_THINKING_LEVELS[selectedThinkingLevel].labelZh} · 出图：${selectedImageModel}`}
+                className={`flex h-8 max-w-[172px] items-center gap-1 rounded-full border px-2.5 text-[12px] font-medium transition-colors ${
                   modelPickerOpen
                     ? 'border-[#2563eb] bg-[#eff6ff] text-[#1d4ed8]'
                     : 'border-[#e5e7eb] bg-white text-[#3f3f46] hover:border-[#2563eb] hover:text-[#18181b]'
                 }`}
               >
                 <Cpu className="h-3.5 w-3.5 shrink-0 text-[#2563eb]" />
-                <span className="truncate">{shortModelName(selectedAgentModel)}</span>
+                <span className="truncate">
+                  {shortModelName(selectedAgentModel)} ·{' '}
+                  {AGENT_THINKING_LEVELS[selectedThinkingLevel].shortLabelZh}
+                </span>
                 <ChevronDown
                   className={`h-3 w-3 shrink-0 transition-transform ${
                     modelPickerOpen ? 'rotate-180 text-[#2563eb]' : 'opacity-65'

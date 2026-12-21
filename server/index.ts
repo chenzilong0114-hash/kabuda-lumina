@@ -729,6 +729,7 @@ app.post('/api/agent/analyze-product', async (req: Request, res: Response) => {
     brandDna: body.brandDna,
     targetLanguage: body.targetLanguage,
     model: body.model,
+    thinkingLevel: body.thinkingLevel,
   });
   res.json(result);
 });
@@ -744,6 +745,7 @@ app.post('/api/brand/extract-dna', async (req: Request, res: Response) => {
     referenceImageUrls: body.referenceImageUrls,
     brandNameHint: body.brandNameHint,
     model: body.model,
+    thinkingLevel: body.thinkingLevel,
   });
   if (result.ok && result.brandDna) {
     const upserted = studioMemoryStore.upsertBrandDnaAsset(result.brandDna, { setAsDefault: true });
@@ -963,6 +965,7 @@ app.post('/api/agent/browser-research', async (req: Request, res: Response) => {
       extractBrandDna: body.extractBrandDna !== false,
       keepBrowserOpen: body.keepBrowserOpen === true,
       model: typeof body.model === 'string' && body.model.trim() ? body.model.trim() : undefined,
+      thinkingLevel: body.thinkingLevel,
     },
     kabudaClient,
   );
@@ -992,6 +995,8 @@ app.post('/api/detail/generate-stream', async (req: Request, res: Response) => {
     extraAssets?: DetailIntakeExtraAssetSlot[];
     imageModel?: string;
     agentModel?: string;
+    thinkingLevel?: 'none' | 'low' | 'medium' | 'high';
+    fontPreset?: 'luxury_serif' | 'editorial_playfair' | 'modern_minimal' | 'oriental_editorial';
     reusedPhotos?: Partial<Record<DetailPagePhotoSlot['slotKey'], string>>;
     userInstruction?: string;
   };
@@ -1039,6 +1044,8 @@ app.post('/api/detail/generate-stream', async (req: Request, res: Response) => {
         extraAssets: Array.isArray(body.extraAssets) ? body.extraAssets : undefined,
         imageModel: body.imageModel,
         agentModel: body.agentModel,
+        thinkingLevel: body.thinkingLevel,
+        fontPreset: body.fontPreset,
         reusedPhotos: body.reusedPhotos,
         userInstruction: body.userInstruction,
       },
@@ -1123,6 +1130,7 @@ app.post('/api/detail/edit-section', async (req: Request, res: Response) => {
     lightingPreset?: StudioLightingPreset;
     agentModel?: string;
     imageModel?: string;
+    thinkingLevel?: 'none' | 'low' | 'medium' | 'high';
   };
   if (!body.section || typeof body.instruction !== 'string' || !body.instruction.trim()) {
     sendBadRequest(res, '缺少必填参数 section 或 instruction');
@@ -1138,6 +1146,7 @@ app.post('/api/detail/edit-section', async (req: Request, res: Response) => {
     lightingPreset: body.lightingPreset ?? body.brief?.lightingPreset ?? 'natural_raking',
     agentModel: body.agentModel,
     imageModel: body.imageModel,
+    thinkingLevel: body.thinkingLevel,
   });
   res.json({ ok: true, ...result });
 });
@@ -1148,6 +1157,7 @@ app.post('/api/detail/refine-html', async (req: Request, res: Response) => {
     instruction?: string;
     brief?: ProductAnalysisBrief | null;
     model?: string;
+    thinkingLevel?: 'none' | 'low' | 'medium' | 'high';
   };
   if (
     typeof body.currentHtml !== 'string' ||
@@ -1163,6 +1173,7 @@ app.post('/api/detail/refine-html', async (req: Request, res: Response) => {
     instruction: body.instruction,
     brief: body.brief ?? null,
     model: body.model,
+    thinkingLevel: body.thinkingLevel,
   });
   res.json({ ok: true, ...result });
 });
@@ -1759,6 +1770,28 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
  * ============================================================================ */
 
 function mountStaticFrontendIfPresent(staticDir?: string): void {
+  // Always expose self-hosted luxury detail fonts (`/fonts/*.woff2`) with immutable 1-year caching
+  // in both production (`dist/fonts`) and dev (`public/fonts`) modes!
+  const fontCandidates = [
+    staticDir ? path.join(staticDir, 'fonts') : undefined,
+    process.env.LUMINA_STATIC_DIR ? path.join(process.env.LUMINA_STATIC_DIR, 'fonts') : undefined,
+    path.resolve(process.cwd(), 'dist', 'fonts'),
+    path.resolve(process.cwd(), 'public', 'fonts'),
+  ].filter((p): p is string => Boolean(p));
+
+  for (const fontDir of fontCandidates) {
+    if (existsSync(fontDir)) {
+      app.use(
+        '/fonts',
+        express.static(fontDir, {
+          maxAge: '365d',
+          immutable: true,
+        }),
+      );
+      break;
+    }
+  }
+
   const candidates = [
     staticDir,
     process.env.LUMINA_STATIC_DIR,
@@ -1769,7 +1802,7 @@ function mountStaticFrontendIfPresent(staticDir?: string): void {
     const idxFile = path.join(dir, 'index.html');
     if (existsSync(idxFile)) {
       app.use(express.static(dir, { maxAge: '1h' }));
-      app.get(/^(?!\/(?:api|mcp)(?:\/|$)).*/, (_req: Request, res: Response) => {
+      app.get(/^(?!\/(?:api|mcp|fonts)(?:\/|$)).*/, (_req: Request, res: Response) => {
         res.sendFile(idxFile);
       });
       return;

@@ -19,12 +19,14 @@ import {
 } from '../types/commands';
 import type {
   AgentChatMessage,
+  AgentThinkingLevel,
   BrandAsset,
   BuiltinRelightPresetName,
   CaliperMeasurement,
   CanvaLeftTab,
   CanvaViewMode,
   ColorGuardMetrics,
+  DetailFontPreset,
   LayerNode,
   LayerTransform,
   ProductAnalysisBrief,
@@ -477,6 +479,8 @@ export interface StudioState {
   availableModels: KabudaModelInfo[];
   selectedImageModel: string;
   selectedAgentModel: string;
+  selectedThinkingLevel: AgentThinkingLevel;
+  selectedDetailFontPreset: DetailFontPreset;
   sessionSpentCny: number;
 
   /* Execution & Unified Command Bus */
@@ -604,6 +608,8 @@ export interface StudioState {
   setAvailableModels: (models: KabudaModelInfo[]) => void;
   setSelectedImageModel: (modelId: string) => void;
   setSelectedAgentModel: (modelId: string) => void;
+  setSelectedThinkingLevel: (level: AgentThinkingLevel) => void;
+  setSelectedDetailFontPreset: (preset: DetailFontPreset) => void;
   recordSpend: (costCny: number) => void;
   setProcessing: (busy: boolean, label?: string | null) => void;
 
@@ -655,6 +661,29 @@ function writeStoredModel(key: string, modelId: string): void {
 
 const IMAGE_MODEL_KEY = 'lumina_selected_image_model_v1';
 const AGENT_MODEL_KEY = 'lumina_selected_agent_model_v1';
+const THINKING_LEVEL_KEY = 'lumina_selected_thinking_level_v1';
+const DETAIL_FONT_PRESET_KEY = 'lumina_detail_font_preset_v1';
+
+function readStoredThinkingLevel(): AgentThinkingLevel {
+  const raw = readStoredModel(THINKING_LEVEL_KEY, 'medium');
+  if (raw === 'none' || raw === 'low' || raw === 'medium' || raw === 'high') {
+    return raw;
+  }
+  return 'medium';
+}
+
+function readStoredDetailFontPreset(): DetailFontPreset {
+  const raw = readStoredModel(DETAIL_FONT_PRESET_KEY, 'luxury_serif');
+  if (
+    raw === 'luxury_serif' ||
+    raw === 'editorial_playfair' ||
+    raw === 'modern_minimal' ||
+    raw === 'oriental_editorial'
+  ) {
+    return raw;
+  }
+  return 'luxury_serif';
+}
 
 const initialDoc = createDefaultDocument();
 
@@ -695,6 +724,8 @@ export const useStudioStore = create<StudioState>()(
       availableModels: [],
       selectedImageModel: readStoredModel(IMAGE_MODEL_KEY, 'banana-3'),
       selectedAgentModel: readStoredModel(AGENT_MODEL_KEY, 'gem-4-neon'),
+      selectedThinkingLevel: readStoredThinkingLevel(),
+      selectedDetailFontPreset: readStoredDetailFontPreset(),
       sessionSpentCny: 0,
 
       isProcessing: false,
@@ -1509,6 +1540,20 @@ export const useStudioStore = create<StudioState>()(
         writeStoredModel(AGENT_MODEL_KEY, modelId);
         set((state) => {
           state.selectedAgentModel = modelId;
+        });
+      },
+
+      setSelectedThinkingLevel(level) {
+        writeStoredModel(THINKING_LEVEL_KEY, level);
+        set((state) => {
+          state.selectedThinkingLevel = level;
+        });
+      },
+
+      setSelectedDetailFontPreset(preset) {
+        writeStoredModel(DETAIL_FONT_PRESET_KEY, preset);
+        set((state) => {
+          state.selectedDetailFontPreset = preset;
         });
       },
 

@@ -584,12 +584,108 @@ export interface DetailCreativeConcept {
   authoredByAi?: boolean;
 }
 
+export type DetailFontPreset =
+  | 'luxury_serif'
+  | 'editorial_playfair'
+  | 'modern_minimal'
+  | 'oriental_editorial';
+
+export interface DetailFontPresetSpec {
+  id: DetailFontPreset;
+  labelZh: string;
+  shortLabelZh: string;
+  descZh: string;
+  sampleEn: string;
+}
+
+export const DETAIL_FONT_PRESET_ORDER: DetailFontPreset[] = [
+  'luxury_serif',
+  'editorial_playfair',
+  'modern_minimal',
+  'oriental_editorial',
+];
+
+export const DETAIL_FONT_PRESETS: Record<DetailFontPreset, DetailFontPresetSpec> = {
+  luxury_serif: {
+    id: 'luxury_serif',
+    labelZh: '高定杂志衬线 · Cormorant',
+    shortLabelZh: '高定衬线',
+    descZh: '纤细优雅大牌杂志感（Cartier / Vogue / Celine 风格）',
+    sampleEn: 'Cormorant Garamond',
+  },
+  editorial_playfair: {
+    id: 'editorial_playfair',
+    labelZh: '经典画册衬线 · Playfair',
+    shortLabelZh: '画册衬线',
+    descZh: '经典精致衬线对比（珠宝、香氛、轻奢礼盒）',
+    sampleEn: 'Playfair Display',
+  },
+  modern_minimal: {
+    id: 'modern_minimal',
+    labelZh: '现代极简无衬线 · Sans',
+    shortLabelZh: '现代极简',
+    descZh: '干净建筑几何无衬线（Aesop / Apple / 极简箱包数码）',
+    sampleEn: 'Plus Jakarta Sans',
+  },
+  oriental_editorial: {
+    id: 'oriental_editorial',
+    labelZh: '东方宋韵雅集 · Song',
+    shortLabelZh: '东方宋韵',
+    descZh: '宋体主标题配纤细西文衬线（新中式 / 玉石 / 东方器物）',
+    sampleEn: 'Songti × Cormorant',
+  },
+};
+
+export type AgentThinkingLevel = 'none' | 'low' | 'medium' | 'high';
+
+export interface AgentThinkingLevelSpec {
+  id: AgentThinkingLevel;
+  labelZh: string;
+  shortLabelZh: string;
+  descZh: string;
+}
+
+export const AGENT_THINKING_LEVEL_ORDER: AgentThinkingLevel[] = [
+  'none',
+  'low',
+  'medium',
+  'high',
+];
+
+export const AGENT_THINKING_LEVELS: Record<AgentThinkingLevel, AgentThinkingLevelSpec> = {
+  none: {
+    id: 'none',
+    labelZh: '关闭思考',
+    shortLabelZh: '极速',
+    descZh: '关闭推理直出最快，适合简单问答、改字与单步操作',
+  },
+  low: {
+    id: 'low',
+    labelZh: '轻量思考',
+    shortLabelZh: '轻量',
+    descZh: '轻度推理响应迅速，适合日常出图与快速修图',
+  },
+  medium: {
+    id: 'medium',
+    labelZh: '均衡思考',
+    shortLabelZh: '均衡',
+    descZh: '默认推荐：速度与视觉策划、识图质量兼顾',
+  },
+  high: {
+    id: 'high',
+    labelZh: '深度思考',
+    shortLabelZh: '深度',
+    descZh: '深度构图推演、品牌 DNA 逆向拆解与复杂详情页策展',
+  },
+};
+
 export interface DetailPageProjectState {
   html: string;
   globalCss?: string;
   sections?: DetailPageSectionBlock[];
   creativeConcept?: DetailCreativeConcept;
   channel?: DetailChannelStyle;
+  fontPreset?: DetailFontPreset;
   intakeFields?: DetailIntakeField[];
   photos: DetailPagePhotoSlot[];
   modules: DetailPageModuleMeta[];

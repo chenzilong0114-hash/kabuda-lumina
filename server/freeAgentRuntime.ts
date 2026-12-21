@@ -34,6 +34,7 @@ import {
   getSuiteRoleSpec,
   SUITE_ROLE_SPECS,
   VISUAL_STYLE_SPECS,
+  type AgentThinkingLevel,
   type BrandDnaProfile,
   type BrowserResearchPayload,
   type ContentLanguageCode,
@@ -92,6 +93,7 @@ export interface FreeAgentStreamRequest {
   attachments?: FreeAgentAttachmentInput[];
   workspace?: FreeAgentWorkspaceSnapshot;
   model?: string;
+  thinkingLevel?: AgentThinkingLevel;
 }
 
 export interface FreeAgentWorkspacePatch {
@@ -1133,6 +1135,7 @@ export async function runFreeAgentStream(params: {
           hintText: typeof args.hintText === 'string' ? args.hintText : req.message,
           brandDna: currentBrandDna ?? undefined,
           model: agentModel,
+          thinkingLevel: req.thinkingLevel,
         });
         totalCostCny += res.costCny;
         currentBrief = {
@@ -1873,6 +1876,7 @@ export async function runFreeAgentStream(params: {
                 ? `${currentBrief.productName.slice(0, 10)} · 默认 DNA`
                 : '店铺专属默认 DNA',
           model: agentModel,
+          thinkingLevel: req.thinkingLevel,
         });
         totalCostCny += res.costCny;
         const upserted = studioMemoryStore.upsertBrandDnaAsset(
@@ -2119,6 +2123,7 @@ export async function runFreeAgentStream(params: {
             userMessage: req.message,
             extractBrandDna: Boolean(args.extractBrandDna),
             model: agentModel,
+            thinkingLevel: req.thinkingLevel,
           },
           kabudaClient,
         );
@@ -2305,6 +2310,7 @@ export async function runFreeAgentStream(params: {
       tools: FREE_AGENT_TOOLS,
       maxTokens: 1800,
       temperature: 0.35,
+      reasoningEffort: req.thinkingLevel,
     });
     totalCostCny += llmRes.costCny;
 

@@ -15,11 +15,15 @@
  *  5) Headless Chromium 2x Retina (1500px wide) pixel-perfect PNG export (seamless long strip + 6 slices).
  */
 
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { chromium } from 'playwright-core';
 import {
   STUDIO_LIGHTING_PRESETS,
+  type AgentThinkingLevel,
   type DetailChannelStyle,
   type DetailCreativeConcept,
+  type DetailFontPreset,
   type DetailIntakeExtraAssetSlot,
   type DetailIntakeField,
   type DetailIntakePayload,
@@ -30,6 +34,11 @@ import {
   type ProductAnalysisBrief,
   type StudioLightingPreset,
 } from '../src/types/document';
+import {
+  buildDetailFontCssBlock,
+  DETAIL_LOCAL_FONT_FILES,
+  resolveDefaultDetailFontPreset,
+} from '../src/services/detailFonts';
 import { agentSoulStore } from './agentSoulStore';
 import { resolveCrossPlatformBrowserExecutable } from './builtinBrowserEngine';
 import { localMediaCache } from './localMediaCache';
@@ -54,6 +63,8 @@ export interface GenerateDetailPageStreamParams {
   extraAssets?: DetailIntakeExtraAssetSlot[];
   imageModel?: string;
   agentModel?: string;
+  thinkingLevel?: AgentThinkingLevel;
+  fontPreset?: DetailFontPreset;
   reusedPhotos?: Partial<Record<DetailPagePhotoSlot['slotKey'], string>>;
   userInstruction?: string;
 }
@@ -1010,14 +1021,19 @@ function buildFallbackPosterCopy(
 
 /**
  * Generates shared global CSS for the 750px full-bleed luxury e-commerce poster system,
- * strictly inheriting the locked Brand DNA palette, dark/light pacing & typography!
+ * strictly inheriting the locked Brand DNA palette, self-hosted SIL-OFL luxury fonts,
+ * and unified typography tokens (`--font-display`, `--font-body`, `--display-weight`).
  */
 export function buildDetailPosterGlobalCss(
   theme: BrandPosterTheme,
   targetLangCode: ContentLanguageCode = 'zh',
+  fontPreset?: DetailFontPreset,
 ): string {
-  const langSpec = CONTENT_LANGUAGE_SPECS[targetLangCode] ?? CONTENT_LANGUAGE_SPECS.zh;
+  const effectiveFontPreset =
+    fontPreset ?? resolveDefaultDetailFontPreset(targetLangCode, theme.isOriental);
+  const fontCssBlock = buildDetailFontCssBlock(effectiveFontPreset, targetLangCode);
   return `
+  ${fontCssBlock}
   :root {
     --paper-bg: ${theme.paperBg};
     --dark-bg: ${theme.darkBlockBg};
@@ -1040,11 +1056,11 @@ export function buildDetailPosterGlobalCss(
     margin: 0 auto;
     background: var(--paper-bg);
     color: var(--ink);
-    font-family: ${langSpec.fontFamily};
+    font-family: var(--font-body);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
-  .serif { font-family: ${targetLangCode === 'ja' ? '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", Georgia, serif' : targetLangCode === 'en' || targetLangCode === 'fr' || targetLangCode === 'de' || targetLangCode === 'es' ? '"Playfair Display", Georgia, "Times New Roman", serif' : '"Songti SC", "STSong", "Noto Serif SC", Georgia, serif'}; }
+  .serif { font-family: var(--font-display); }
   .v-rl { writing-mode: vertical-rl; text-orientation: upright; letter-spacing: 6px; }
   .dp-brand-logo-wrap { display: inline-flex; align-items: center; gap: 12px; }
   .dp-brand-logo { max-height: 40px; max-width: 168px; width: auto; height: auto; object-fit: contain; filter: drop-shadow(0 2px 8px rgba(0,0,0,0.32)); }
@@ -1076,7 +1092,7 @@ export function buildDetailPosterGlobalCss(
     color: #FAF7F2;
   }
   .dp-hero-title {
-    font-size: 46px; font-weight: 700; letter-spacing: 3px; line-height: 1.24;
+    font-size: 46px; font-weight: var(--display-weight, 500); letter-spacing: var(--display-tracking, 0.02em); line-height: 1.2;
     word-break: keep-all; overflow-wrap: anywhere; text-shadow: 0 2px 16px rgba(0,0,0,0.35);
   }
   .dp-hero-rule { width: 48px; height: 2px; background: var(--accent-dark); margin: 16px 0 14px; }
@@ -1105,7 +1121,7 @@ export function buildDetailPosterGlobalCss(
   .dp-man-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 36px; }
   .dp-kicker-dark { font-size: 12.5px; letter-spacing: 3.5px; color: var(--accent-dark); font-weight: 600; text-transform: uppercase; }
   .dp-kicker { font-size: 12.5px; letter-spacing: 3.5px; color: var(--accent-light); font-weight: 700; text-transform: uppercase; }
-  .dp-man-title { font-size: 36px; font-weight: 700; letter-spacing: 2.5px; line-height: 1.28; margin-top: 10px; color: var(--dark-ink); }
+  .dp-man-title { font-size: 36px; font-weight: var(--display-weight, 500); letter-spacing: var(--display-tracking, 0.02em); line-height: 1.24; margin-top: 10px; color: var(--dark-ink); }
   .dp-man-quote { margin-top: 12px; font-size: 17.5px; line-height: 1.68; color: var(--dark-muted); max-width: 580px; }
   .dp-seal-box {
     flex-shrink: 0; width: 44px; padding: 9px 0; border: 1.5px solid var(--seal);
@@ -1129,7 +1145,7 @@ export function buildDetailPosterGlobalCss(
   /* 03 GALLERY PAPER CRAFT ANATOMY (Unobstructed Macro + Structured 3-Point Breakdown!) */
   .dp-craft { background: var(--paper-bg); color: var(--ink); }
   .dp-craft-head { padding: 58px 44px 30px; }
-  .dp-h2 { font-size: 36px; font-weight: 700; letter-spacing: 2px; margin-top: 10px; line-height: 1.24; color: var(--ink); }
+  .dp-h2 { font-size: 36px; font-weight: var(--display-weight, 500); letter-spacing: var(--display-tracking, 0.02em); margin-top: 10px; line-height: 1.22; color: var(--ink); }
   .dp-lead { font-size: 17px; color: var(--muted); margin-top: 10px; line-height: 1.6; max-width: 620px; }
   .dp-macro-stage { position: relative; width: 750px; height: 640px; background: var(--tint-bg); overflow: hidden; }
   .dp-anatomy-bar {
@@ -1243,7 +1259,7 @@ export function buildDetailPosterGlobalCss(
     pointer-events: none;
   }
   .dp-gift-body { padding: 24px 44px 54px; background: var(--dark-bg); position: relative; z-index: 2; }
-  .dp-gift-title { font-size: 36px; font-weight: 700; letter-spacing: 3px; margin-top: 8px; color: var(--dark-ink); }
+  .dp-gift-title { font-size: 36px; font-weight: var(--display-weight, 500); letter-spacing: var(--display-tracking, 0.02em); margin-top: 8px; color: var(--dark-ink); }
   .dp-gift-sub { font-size: 17.5px; color: var(--dark-muted); margin-top: 10px; line-height: 1.6; max-width: 620px; }
   .dp-trust-row {
     margin-top: 30px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px;
@@ -1519,12 +1535,14 @@ export function composeFullDetailHtml(
   sections: DetailPageSectionBlock[],
   targetLangCode: ContentLanguageCode = 'zh',
 ): string {
+  const suffix =
+    targetLangCode === 'zh' || targetLangCode === 'zh-TW' ? '品牌详情页' : 'Editorial Detail Page';
   return `<!DOCTYPE html>
 <html lang="${escHtml(targetLangCode)}">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=750, initial-scale=1.0" />
-<title>${escHtml(title)} · 品牌详情页</title>
+<title>${escHtml(title)} · ${suffix}</title>
 <style>${globalCss}</style>
 </head>
 <body>
@@ -1626,6 +1644,59 @@ function sanitizeSafeSectionId(raw: string, order: number): string {
   return slug || `bespoke_sec_${order}`;
 }
 
+/**
+ * Deterministic Typography Unifier:
+ * Prevents adjacent AI-authored screens from mixing inconsistent system fallback fonts
+ * (e.g., chunky Georgia Bold on Screen 2 vs thin Didot on Screen 3 vs Arial on Screen 4).
+ * Rewrites hardcoded serif/sans font-family overrides cleanly onto our unified CSS variables
+ * (`var(--font-display)` / `var(--font-body)`) so ALL screens stay 100% cohesive AND respond
+ * instantaneously to the 1-click Font Pairing Switcher!
+ */
+function rewriteFontFamilyDecl(rawVal: string, originalMatch: string): string {
+  const val = rawVal.trim();
+  if (!val || /var\(\s*--font-/i.test(val) || /monospace|courier|menlo|consolas/i.test(val)) {
+    return originalMatch;
+  }
+  const hasImportant = /!important/i.test(val);
+  const importantSuffix = hasImportant ? ' !important' : '';
+  const isSans =
+    /sans-serif|inter|jakarta|helvetica|arial|sf pro|pingfang|yahei|roboto|hiragino sans|apple sd|system-ui/i.test(
+      val,
+    );
+  const isSerif =
+    !isSans &&
+    /\bserif\b|georgia|times|didot|bodoni|playfair|cormorant|garamond|baskerville|songti|stsong|simsun|mincho|noto serif/i.test(
+      val,
+    );
+  if (isSerif) return `font-family: var(--font-display)${importantSuffix}`;
+  if (isSans) return `font-family: var(--font-body)${importantSuffix}`;
+  return originalMatch;
+}
+
+function normalizeSectionTypographyCss(html: string): string {
+  // 1) Normalize `font-family: ...` inside `<style>...</style>` blocks (supports double & single quotes!)
+  let out = html.replace(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi, (_m, attrs: string, css: string) => {
+    const normalizedCss = css.replace(/font-family\s*:\s*([^;}]+)/gi, (full, val: string) =>
+      rewriteFontFamilyDecl(val, full),
+    );
+    return `<style${attrs}>${normalizedCss}</style>`;
+  });
+  // 2) Normalize `font-family: ...` inside inline `style="..."` and `style='...'` attributes
+  out = out.replace(/\bstyle="([^"]*)"/gi, (_m, styleBody: string) => {
+    const normalized = styleBody.replace(/font-family\s*:\s*([^;"]+)/gi, (full, val: string) =>
+      rewriteFontFamilyDecl(val, full),
+    );
+    return `style="${normalized}"`;
+  });
+  out = out.replace(/\bstyle='([^']*)'/gi, (_m, styleBody: string) => {
+    const normalized = styleBody.replace(/font-family\s*:\s*([^;']+)/gi, (full, val: string) =>
+      rewriteFontFamilyDecl(val, full),
+    );
+    return `style='${normalized}'`;
+  });
+  return out;
+}
+
 function sanitizeBespokeSectionHtml(
   rawText: string,
   meta: {
@@ -1694,6 +1765,9 @@ function sanitizeBespokeSectionHtml(
   // Ensure meaningful HTML content (not empty stub)
   if (secHtml.length < 180) return null;
 
+  // Enforce 100% consistent cross-screen luxury typography variables
+  secHtml = normalizeSectionTypographyCss(secHtml);
+
   return secHtml;
 }
 
@@ -1714,6 +1788,7 @@ async function planBespokeDetailBlueprint(
     intakeFields: DetailIntakeField[];
     targetLangCode: ContentLanguageCode;
     agentModel: string;
+    thinkingLevel?: AgentThinkingLevel;
     userInstruction?: string;
     visualSampleUrls: string[];
   },
@@ -1863,6 +1938,7 @@ Output ONLY valid JSON.`;
         maxTokens: 7500,
         temperature: 0.42,
         timeoutMs,
+        reasoningEffort: params.thinkingLevel,
         messages: [
           { role: 'system', content: systemContent },
           { role: 'user', content: userContent },
@@ -1990,6 +2066,7 @@ async function authorBespokeSectionHtml(
     intakeFields: DetailIntakeField[];
     targetLangCode: ContentLanguageCode;
     agentModel: string;
+    thinkingLevel?: AgentThinkingLevel;
     slotAspectHint?: string;
   },
 ): Promise<{ html: string; costCny: number; latencySec: number } | null> {
@@ -2040,7 +2117,9 @@ COHESIVE SHARED VISUAL SYSTEM FOR THIS ENTIRE DETAIL PAGE:
   - \`var(--dark-muted)\` = ${theme.darkMutedInk} (readable secondary text on DARK backgrounds)
   - \`var(--accent-dark)\` = ${theme.accentOnDark} (luminous gold/brand accent on DARK backgrounds)
   - \`var(--hairline)\` = rgba(24,24,27,0.12) | \`var(--hairline-dark)\` = rgba(250,247,242,0.16)
-  - Utility class \`.serif\` switches to the editorial display serif font for ${targetLangSpec.shortLabel}.
+  - UNIFIED TYPOGRAPHY TOKENS (MANDATORY — NEVER MIX RANDOM SYSTEM FONTS ACROSS SCREENS!):
+    - Display Headings & Editorial Numerals: ALWAYS use \`font-family: var(--font-display); font-weight: var(--display-weight, 400);\` (or class \`.serif\`). NEVER hardcode \`Georgia\`, \`Times New Roman\`, \`Didot\`, \`Bodoni\`, or chunky \`font-weight: 700/800\` bold on luxury display serifs!
+    - Body Copy, Kickers, Labels & Specs: ALWAYS use \`font-family: var(--font-body);\` (weight \`400\` for body copy, \`500\`/\`600\` for uppercase tracked kickers \`letter-spacing: 0.16em\`).
 
 STRICT ENGINEERING CONTRACT:
 1. Output ONLY ONE self-contained \`<section id="dp-${section.id}" class="dp-sec" data-module="${section.id}" data-title="${escHtml(section.titleZh)}">\` containing a scoped \`<style>\` block inside it followed by clean semantic HTML. NO \`<!DOCTYPE>\`, NO \`<html>\`, NO \`<body>\`, NO \`<script>\`, NO markdown code fences, NO explanation text.
@@ -2101,6 +2180,7 @@ Output ONLY the raw \`<section id="dp-${section.id}" ...>...</section>\` HTML no
       maxTokens: 5200,
       temperature: 0.42,
       timeoutMs,
+      reasoningEffort: params.thinkingLevel,
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
@@ -2192,7 +2272,7 @@ function buildEmergencyBespokeFallbackSection(
   ${sec.slotKey ? `<div style="margin-top:26px;width:100%;overflow:hidden;border-radius:6px;"><img src="{{${sec.slotKey}}}" alt="${escHtml(brief.productName)}" style="width:100%;height:auto;display:block;" /></div>` : ''}
   ${
     pts.length > 0
-      ? `<div style="margin-top:24px;display:grid;grid-template-columns:repeat(${Math.min(pts.length, 3)},1fr);gap:14px;">${pts
+      ? `<div style="margin-top:24px;display:grid;grid-template-columns:repeat(${pts.length === 4 ? 2 : Math.min(pts.length, 3)},1fr);gap:14px;">${pts
           .map(
             (p) =>
               `<div style="padding:16px;border:1px solid ${isDark ? 'var(--hairline-dark)' : 'var(--hairline)'};font-size:14.5px;line-height:1.55;color:${fg};">${escHtml(p)}</div>`,
@@ -2299,6 +2379,7 @@ export async function generateDetailPageStream(
         intakeFields,
         targetLangCode: resolvedTargetLang,
         agentModel,
+        thinkingLevel: params.thinkingLevel,
         userInstruction: params.userInstruction,
         visualSampleUrls: uploadedVisionSamples,
       });
@@ -2465,9 +2546,12 @@ export async function generateDetailPageStream(
   const blueprint = await blueprintPromise;
 
   // Offline/Mock fallback when gateway is unconfigured or blueprint failed
+  const resolvedFontPreset: DetailFontPreset =
+    params.fontPreset ?? resolveDefaultDetailFontPreset(resolvedTargetLang, baseTheme.isOriental);
+
   if (!blueprint) {
     await photosPromise;
-    const globalCss = buildDetailPosterGlobalCss(baseTheme, resolvedTargetLang);
+    const globalCss = buildDetailPosterGlobalCss(baseTheme, resolvedTargetLang, resolvedFontPreset);
     const fallbackCopy = buildFallbackPosterCopy(
       brief,
       intakeFields,
@@ -2486,6 +2570,7 @@ export async function generateDetailPageStream(
       photos,
       sections: builtSections.map((s) => ({ ...s, html: '', status: 'pending' })),
       globalCss,
+      fontPreset: resolvedFontPreset,
       lightingPreset,
       channel,
     });
@@ -2506,6 +2591,7 @@ export async function generateDetailPageStream(
     emitter.send('done', {
       html: finalHtml,
       globalCss,
+      fontPreset: resolvedFontPreset,
       sections: builtSections,
       channel,
       intakeFields,
@@ -2520,7 +2606,7 @@ export async function generateDetailPageStream(
 
   // Merge AI's bespoke photo-harmonized palette through our mathematical WCAG contrast guard!
   const theme = mergeBespokePaletteWithWcagGuard(baseTheme, blueprint.themePalette);
-  const globalCss = buildDetailPosterGlobalCss(theme, resolvedTargetLang);
+  const globalCss = buildDetailPosterGlobalCss(theme, resolvedTargetLang, resolvedFontPreset);
   const creativeConcept: DetailCreativeConcept = {
     conceptTitleZh: blueprint.conceptTitleZh,
     designRationaleZh: blueprint.designRationaleZh,
@@ -2549,6 +2635,7 @@ export async function generateDetailPageStream(
     photos,
     sections: skeletonSections,
     globalCss,
+    fontPreset: resolvedFontPreset,
     creativeConcept,
     lightingPreset,
     channel,
@@ -2609,6 +2696,7 @@ export async function generateDetailPageStream(
         intakeFields,
         targetLangCode: resolvedTargetLang,
         agentModel,
+        thinkingLevel: params.thinkingLevel,
         slotAspectHint: secPlan.slotKey ? slotAspectHints[secPlan.slotKey] : undefined,
       });
 
@@ -2660,6 +2748,7 @@ export async function generateDetailPageStream(
   emitter.send('done', {
     html: finalHtml,
     globalCss,
+    fontPreset: resolvedFontPreset,
     sections: builtSections,
     creativeConcept,
     channel,
@@ -2689,6 +2778,7 @@ export async function editDetailPageSection(
     lightingPreset: StudioLightingPreset;
     agentModel?: string;
     imageModel?: string;
+    thinkingLevel?: AgentThinkingLevel;
   },
 ): Promise<{
   section: DetailPageSectionBlock;
@@ -2807,6 +2897,7 @@ ${section.html}
         maxTokens: 4200,
         temperature: 0.25,
         timeoutMs: 42_000,
+        reasoningEffort: params.thinkingLevel,
         messages,
       });
     } catch (primaryErr) {
@@ -2816,6 +2907,7 @@ ${section.html}
           maxTokens: 4000,
           temperature: 0.25,
           timeoutMs: 25_000,
+          reasoningEffort: params.thinkingLevel,
           messages,
         });
       } else {
@@ -2830,7 +2922,7 @@ ${section.html}
         replyZh?: string;
       };
       if (parsed.sectionHtml && parsed.sectionHtml.includes('<section')) {
-        nextSectionHtml = stripHtmlFences(parsed.sectionHtml);
+        nextSectionHtml = normalizeSectionTypographyCss(stripHtmlFences(parsed.sectionHtml));
       }
       if (parsed.replyZh?.trim()) {
         replyZh = updatedPhoto
@@ -2839,7 +2931,7 @@ ${section.html}
       }
     } catch {
       const raw = stripHtmlFences(completion.text);
-      if (raw.includes('<section')) nextSectionHtml = raw;
+      if (raw.includes('<section')) nextSectionHtml = normalizeSectionTypographyCss(raw);
     }
   }
 
@@ -2859,6 +2951,7 @@ export async function refineDetailPageHtml(
     instruction: string;
     brief?: ProductAnalysisBrief | null;
     model?: string;
+    thinkingLevel?: AgentThinkingLevel;
   },
 ): Promise<{ html: string; costCny: number; latencySec: number; model: string }> {
   const model = params.model || 'gem-4-neon';
@@ -2870,6 +2963,7 @@ export async function refineDetailPageHtml(
     maxTokens: 7000,
     temperature: 0.25,
     timeoutMs: 90_000,
+    reasoningEffort: params.thinkingLevel,
     messages: [
       {
         role: 'system',
@@ -2939,6 +3033,35 @@ export async function reshootDetailPagePhoto(
   });
 }
 
+let cachedLocalFontDataUrls: Map<string, string> | null = null;
+
+function resolveLocalFontDataUrls(): Map<string, string> {
+  if (cachedLocalFontDataUrls) return cachedLocalFontDataUrls;
+  const map = new Map<string, string>();
+  const fontDirs = [
+    process.env.LUMINA_STATIC_DIR ? path.join(process.env.LUMINA_STATIC_DIR, 'fonts') : '',
+    path.resolve(process.cwd(), 'dist', 'fonts'),
+    path.resolve(process.cwd(), 'public', 'fonts'),
+  ].filter(Boolean);
+
+  for (const spec of DETAIL_LOCAL_FONT_FILES) {
+    for (const dir of fontDirs) {
+      const fp = path.join(dir, spec.fileName);
+      if (existsSync(fp)) {
+        try {
+          const b64 = readFileSync(fp).toString('base64');
+          map.set(spec.fileName, `data:font/woff2;base64,${b64}`);
+          break;
+        } catch {
+          // try next dir
+        }
+      }
+    }
+  }
+  cachedLocalFontDataUrls = map;
+  return map;
+}
+
 export function hydrateDetailHtmlWithPhotos(
   html: string,
   photos: Array<{ slotKey: string; imageUrl?: string }>,
@@ -2954,6 +3077,18 @@ export function hydrateDetailHtmlWithPhotos(
           : p.imageUrl);
       out = out.split(`{{${p.slotKey}}}`).join(resolvedForChromium);
     }
+  }
+  // Inline self-hosted luxury .woff2 fonts as base64 data URIs so headless Chromium renders
+  // 100% identical Cormorant Garamond / Playfair Display / Plus Jakarta Sans completely offline!
+  const fontMap = resolveLocalFontDataUrls();
+  if (fontMap.size > 0) {
+    out = out.replace(
+      /url\(\s*(["']?)(?:https?:\/\/[^/"')]+)?\/fonts\/([^"')]+)\1\s*\)/gi,
+      (full, _q, fileName: string) => {
+        const dataUri = fontMap.get(fileName.trim());
+        return dataUri ? `url("${dataUri}")` : full;
+      },
+    );
   }
   return out;
 }

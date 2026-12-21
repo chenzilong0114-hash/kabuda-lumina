@@ -17,6 +17,7 @@ import {
   type SvgPromoRequest,
 } from '../services/apiClient';
 import { extractJewelryMatteLocally } from '../services/localAiMatting';
+import { applyDetailFontPresetToGlobalCss } from '../services/detailFonts';
 import { persistImageToLocalDiskCache } from '../services/localMediaUrl';
 import { precisionClient } from '../services/precisionClient';
 import {
@@ -76,6 +77,7 @@ import {
   type BrandDnaProfile,
   type ContentLanguageCode,
   type DetailChannelStyle,
+  type DetailFontPreset,
   type DetailIntakeExtraAssetSlot,
   type DetailIntakeField,
   type DetailIntakePayload,
@@ -425,6 +427,7 @@ export interface StudioOrchestratorApi {
     file: File,
   ) => Promise<void>;
   handleSubmitDetailIntake: (msgId: string, reuseMainPhotos: boolean) => Promise<void>;
+  handleChangeDetailFontPreset: (preset: DetailFontPreset) => void;
   handleStartGenerateDetailPage: (options?: {
     reuseMainPhotos?: boolean;
     channel?: DetailChannelStyle;
@@ -1322,6 +1325,7 @@ export function useStudioOrchestrator(
             brandNameHint?.trim() ||
             (brief?.productName ? `${brief.productName.slice(0, 10)} · 店铺默认 DNA` : '我的店铺默认 DNA'),
           model: store.selectedAgentModel,
+          thinkingLevel: store.selectedThinkingLevel,
         });
         const extracted: BrandDnaProfile = {
           ...res.brandDna,
@@ -1379,6 +1383,7 @@ export function useStudioOrchestrator(
           referenceImageUrls: normalizedUrls,
           brandNameHint,
           model: useStudioStore.getState().selectedAgentModel,
+          thinkingLevel: useStudioStore.getState().selectedThinkingLevel,
         });
         const extracted: BrandDnaProfile = {
           ...res.brandDna,
@@ -3015,6 +3020,7 @@ export function useStudioOrchestrator(
                 studioMemory?.storeProfile?.defaultLanguage ??
                 'zh',
               model: useStudioStore.getState().selectedAgentModel,
+              thinkingLevel: useStudioStore.getState().selectedThinkingLevel,
             },
             { signal: analyzeSignal },
           );
@@ -4387,6 +4393,8 @@ export function useStudioOrchestrator(
             extraAssets: options?.extraAssets,
             imageModel: store.selectedImageModel,
             agentModel: store.selectedAgentModel,
+            thinkingLevel: store.selectedThinkingLevel,
+            fontPreset: detailPageRef.current?.fontPreset ?? store.selectedDetailFontPreset,
             reusedPhotos,
             userInstruction: options?.userInstruction,
           },
@@ -4496,6 +4504,9 @@ export function useStudioOrchestrator(
                   sections: finalSections,
                   creativeConcept: finalConcept,
                   channel: (data.channel as DetailChannelStyle) ?? options?.channel ?? 'taobao_tmall',
+                  fontPreset:
+                    (data.fontPreset as DetailFontPreset) ??
+                    useStudioStore.getState().selectedDetailFontPreset,
                   intakeFields: Array.isArray(data.intakeFields)
                     ? (data.intakeFields as DetailIntakeField[])
                     : options?.intakeFields,
@@ -4789,6 +4800,7 @@ export function useStudioOrchestrator(
           lightingPreset,
           agentModel: store.selectedAgentModel,
           imageModel: store.selectedImageModel,
+          thinkingLevel: store.selectedThinkingLevel,
         });
         const nextSections = (cur.sections ?? []).map((s) =>
           s.id === sectionId ? res.section : s,
@@ -4875,6 +4887,36 @@ export function useStudioOrchestrator(
     [],
   );
 
+  const handleChangeDetailFontPreset = useCallback(
+    (preset: DetailFontPreset) => {
+      const store = useStudioStore.getState();
+      store.setSelectedDetailFontPreset(preset);
+      const cur = detailPageRef.current;
+      if (!cur) return;
+      const lang: ContentLanguageCode =
+        store.productBrief?.targetLanguage ??
+        activeBrandDnaRef.current?.defaultLanguage ??
+        'zh';
+      const nextGlobalCss = applyDetailFontPresetToGlobalCss(cur.globalCss ?? '', preset, lang);
+      const nextSections = cur.sections ?? [];
+      const rebuiltHtml =
+        nextSections.length > 0
+          ? `<!DOCTYPE html>\n<html lang="${lang}">\n<head>\n<meta charset="UTF-8" />\n<meta name="viewport" content="width=750, initial-scale=1.0" />\n<title>${store.productBrief?.productName ?? '品牌详情页'}</title>\n<style>${nextGlobalCss}</style>\n</head>\n<body>\n${nextSections.map((s) => s.html).join('\n')}\n</body>\n</html>`
+          : cur.html;
+      const updated: DetailPageProjectState = {
+        ...cur,
+        fontPreset: preset,
+        globalCss: nextGlobalCss,
+        html: rebuiltHtml,
+        updatedAt: Date.now(),
+      };
+      setDetailPage(updated);
+      detailPageRef.current = updated;
+      void flushActiveProjectToVault();
+    },
+    [flushActiveProjectToVault],
+  );
+
   const handleRefineDetailHtmlWithAi = useCallback(
     async (instruction: string) => {
       const cur = detailPageRef.current;
@@ -4886,6 +4928,7 @@ export function useStudioOrchestrator(
           instruction,
           brief: useStudioStore.getState().productBrief,
           model: useStudioStore.getState().selectedAgentModel,
+          thinkingLevel: useStudioStore.getState().selectedThinkingLevel,
         });
         const updated: DetailPageProjectState = {
           ...cur,
@@ -5513,6 +5556,7 @@ export function useStudioOrchestrator(
             history: historyTurns,
             attachments: preparedAttachments.length > 0 ? preparedAttachments : undefined,
             model: latestStore.selectedAgentModel,
+            thinkingLevel: latestStore.selectedThinkingLevel,
             workspace: {
               productBrief: latestStore.productBrief,
               activeBrandDna: activeBrandDnaRef.current,
@@ -6174,6 +6218,7 @@ export function useStudioOrchestrator(
     handleUploadDetailIntakeAsset,
     handleSubmitDetailIntake,
     handleStartGenerateDetailPage,
+    handleChangeDetailFontPreset,
     handleUpdateDetailHtmlManual,
     handleRefineDetailHtmlWithAi,
     handleReshootDetailPhotoSlot,

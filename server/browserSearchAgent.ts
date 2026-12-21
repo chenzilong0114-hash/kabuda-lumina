@@ -795,6 +795,7 @@ export async function runBrowserAndSearchTask(
           maxTokens: 6144,
           temperature: 0.2,
           timeoutMs: 95_000,
+          reasoningEffort: req.thinkingLevel,
           messages: browserMessages,
         });
       } catch (primaryErr) {
@@ -808,6 +809,7 @@ export async function runBrowserAndSearchTask(
           maxTokens: 6144,
           temperature: 0.2,
           timeoutMs: 75_000,
+          reasoningEffort: req.thinkingLevel,
           messages: browserMessages,
         });
       }

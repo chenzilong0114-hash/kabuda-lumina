@@ -61,6 +61,7 @@ export const App: React.FC = () => {
   const productBrief = useStudioStore((s) => s.productBrief);
   const activePageIndex = useStudioStore((s) => s.activePageIndex);
   const agentChatOpen = useStudioStore((s) => s.agentChatOpen);
+  const selectedDetailFontPreset = useStudioStore((s) => s.selectedDetailFontPreset);
 
   const [globalDragOver, setGlobalDragOver] = useState(false);
   const dragOverWatchdogRef = useRef<number | null>(null);
@@ -719,6 +720,10 @@ export const App: React.FC = () => {
             lightingPreset={orchestrator.lightingPreset}
             onChangeLightingPreset={(preset) =>
               orchestrator.handleChangeLightingPreset(preset)
+            }
+            fontPreset={orchestrator.detailPage?.fontPreset ?? selectedDetailFontPreset}
+            onChangeFontPreset={(preset) =>
+              orchestrator.handleChangeDetailFontPreset(preset)
             }
             detailPage={orchestrator.detailPage}
             streamState={orchestrator.detailStreamState}

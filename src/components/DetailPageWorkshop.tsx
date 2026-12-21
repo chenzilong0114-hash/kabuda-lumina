@@ -19,14 +19,18 @@ import {
   Sparkles,
   SquareDashed,
   Sun,
+  Type,
   X,
   Zap,
 } from 'lucide-react';
 import {
   CONTENT_LANGUAGE_SPECS,
+  DETAIL_FONT_PRESET_ORDER,
+  DETAIL_FONT_PRESETS,
   STUDIO_LIGHTING_PRESETS,
   type ContentLanguageCode,
   type DetailCreativeConcept,
+  type DetailFontPreset,
   type DetailIntakeField,
   type DetailPagePhotoSlot,
   type DetailPageProjectState,
@@ -35,6 +39,7 @@ import {
   type StudioLightingPreset,
 } from '../types/document';
 import { useStudioStore } from '../store/studioStore';
+import { rewriteLocalFontUrlsForSrcDoc } from '../services/detailFonts';
 import { toAbsoluteLocalMediaUrl } from '../services/localMediaUrl';
 
 export interface DetailStreamProgress {
@@ -60,6 +65,8 @@ interface DetailPageWorkshopProps {
   hasReusableMainPhotos: boolean;
   lightingPreset: StudioLightingPreset;
   onChangeLightingPreset: (preset: StudioLightingPreset) => void;
+  fontPreset: DetailFontPreset;
+  onChangeFontPreset: (preset: DetailFontPreset) => void;
   detailPage: DetailPageProjectState | null;
   streamState: DetailStreamProgress;
   selectedTarget: DetailPinpointTarget | null;
@@ -160,12 +167,13 @@ function hydrateInteractiveSectionHtml(
       body = body.split(`{{${p.slotKey}}}`).join(toAbsoluteLocalMediaUrl(p.imageUrl));
     }
   }
+  const resolvedCss = rewriteLocalFontUrlsForSrcDoc(globalCss);
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
 <style>
-${globalCss}
+${resolvedCss}
 html, body { width: 750px; margin: 0; padding: 0; overflow: hidden; user-select: none; }
 [data-lumina-hover="1"] {
   outline: 2px dashed rgba(184, 149, 90, 0.92) !important;
@@ -1172,6 +1180,8 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
   hasReusableMainPhotos,
   lightingPreset,
   onChangeLightingPreset,
+  fontPreset,
+  onChangeFontPreset,
   detailPage,
   streamState,
   selectedTarget,
@@ -1328,6 +1338,41 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
               </div>
             </div>
 
+            {/* Luxury Editorial Font Pairing Selector */}
+            <div className="mt-4 rounded-2xl border border-[#eceae2] bg-[#f8f9fb] p-4">
+              <div className="mb-2.5 flex items-center gap-1.5 text-[13px] font-semibold text-[#52525b]">
+                <Type className="h-3.5 w-3.5 text-[#2563eb]" />
+                <span>详情页 4A 字体风格（全页 6 屏 100% 统一 · 本地离线高清字体）</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {DETAIL_FONT_PRESET_ORDER.map((id) => {
+                  const spec = DETAIL_FONT_PRESETS[id];
+                  const active = fontPreset === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => onChangeFontPreset(id)}
+                      className={`rounded-xl border px-3.5 py-2.5 text-left transition-all ${
+                        active
+                          ? 'border-[#18181b] bg-[#18181b] text-white shadow-xs'
+                          : 'border-[#e5e7eb] bg-white text-[#18181b] hover:border-[#2563eb]/50'
+                      }`}
+                    >
+                      <div className="text-[13.5px] font-semibold">{spec.shortLabelZh}</div>
+                      <div
+                        className={`mt-0.5 text-[11.5px] ${
+                          active ? 'text-[#d4d4d8]' : 'text-[#64748b]'
+                        }`}
+                      >
+                        {spec.sampleEn}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="mt-5 flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
@@ -1433,6 +1478,24 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
               {(Object.keys(CONTENT_LANGUAGE_SPECS) as ContentLanguageCode[]).map((code) => (
                 <option key={code} value={code}>
                   {CONTENT_LANGUAGE_SPECS[code].shortLabel}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2.5 py-1">
+            <Type className="h-3.5 w-3.5 text-[#2563eb]" />
+            <select
+              aria-label="详情页字体风格"
+              title="一键瞬切全页 4A 统一字体（零消耗、即时生效并同步到高清 PNG 导出）"
+              value={fontPreset}
+              disabled={isGenerating}
+              onChange={(e) => onChangeFontPreset(e.target.value as DetailFontPreset)}
+              className="bg-transparent text-[13px] font-medium text-[#18181b] outline-none"
+            >
+              {DETAIL_FONT_PRESET_ORDER.map((id) => (
+                <option key={id} value={id}>
+                  {DETAIL_FONT_PRESETS[id].shortLabelZh} · {DETAIL_FONT_PRESETS[id].sampleEn}
                 </option>
               ))}
             </select>

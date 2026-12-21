@@ -55,6 +55,7 @@ import {
   DEFAULT_SUITE_ROLES,
   STUDIO_LIGHTING_PRESETS,
   VISUAL_STYLE_SPECS,
+  type AgentThinkingLevel,
   type BodyPartKind,
   type BrandDnaProfile,
   type ContentLanguageCode,
@@ -1426,16 +1427,22 @@ export class KabudaClient {
     maxTokens?: number;
     temperature?: number;
     timeoutMs?: number;
+    reasoningEffort?: AgentThinkingLevel;
   }): Promise<ChatCompletionResult> {
     const t0 = performance.now();
-    // DeepSeek V4.1/V4 reasoning models emit reasoning_content before final content; ensure
-    // generous max_tokens so reasoning never truncates final JSON/HTML/text output!
+    // DeepSeek V4.1/V4 & Gemini 4 reasoning models emit reasoning tokens before final content;
+    // ensure generous max_tokens so deeper reasoning never truncates final JSON/HTML/text output!
     const isDeepSeek = /deepseek/i.test(params.model);
-    const effectiveMaxTokens = isDeepSeek
-      ? Math.max(params.maxTokens ?? 2048, 4096)
-      : (params.maxTokens ?? 2048);
+    const isReasoningBoost = params.reasoningEffort === 'high';
+    const baseMax = params.maxTokens ?? 2048;
+    const effectiveMaxTokens =
+      params.reasoningEffort === 'none'
+        ? baseMax
+        : isDeepSeek || isReasoningBoost
+          ? Math.max(baseMax, isReasoningBoost ? 6144 : 4096)
+          : baseMax;
 
-    const invoke = async (): Promise<ChatCompletionResult> => {
+    const invoke = async (includeEffort: boolean): Promise<ChatCompletionResult> => {
       const res = await this.requestJson<{
         choices?: Array<{
           message?: {
@@ -1451,6 +1458,9 @@ export class KabudaClient {
           messages: params.messages,
           max_tokens: effectiveMaxTokens,
           ...(params.temperature !== undefined ? { temperature: params.temperature } : {}),
+          ...(includeEffort && params.reasoningEffort
+            ? { reasoning_effort: params.reasoningEffort }
+            : {}),
           stream: false,
         },
         params.timeoutMs ?? 90_000,
@@ -1477,16 +1487,23 @@ export class KabudaClient {
     };
 
     try {
-      return await invoke();
+      return await invoke(true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      // Graceful fallback if an exotic/legacy model rejects `reasoning_effort` with HTTP 400
+      if (
+        params.reasoningEffort &&
+        /reasoning_effort|unsupported.*param|unknown.*field|invalid.*reasoning|400/i.test(msg)
+      ) {
+        return await invoke(false);
+      }
       const isTransient =
         /connection reset|errno 104|connection refused|econnrefused|econnreset|broken pipe|socket|渠道暂时不可用|502|503|504|bad gateway/i.test(
           msg,
         );
       if (!isTransient) throw err;
       await new Promise((r) => setTimeout(r, 900));
-      return await invoke();
+      return await invoke(true);
     }
   }
 
@@ -1501,14 +1518,23 @@ export class KabudaClient {
     maxTokens?: number;
     temperature?: number;
     timeoutMs?: number;
+    reasoningEffort?: AgentThinkingLevel;
   }): Promise<ChatCompletionWithToolsResult> {
     const t0 = performance.now();
 
-    const invokeOnce = async (targetModel: string): Promise<ChatCompletionWithToolsResult> => {
+    const invokeOnce = async (
+      targetModel: string,
+      includeEffort = true,
+    ): Promise<ChatCompletionWithToolsResult> => {
       const isDeepSeek = /deepseek/i.test(targetModel);
-      const effectiveMaxTokens = isDeepSeek
-        ? Math.max(params.maxTokens ?? 2048, 4096)
-        : (params.maxTokens ?? 2048);
+      const isReasoningBoost = params.reasoningEffort === 'high';
+      const baseMax = params.maxTokens ?? 2048;
+      const effectiveMaxTokens =
+        params.reasoningEffort === 'none'
+          ? baseMax
+          : isDeepSeek || isReasoningBoost
+            ? Math.max(baseMax, isReasoningBoost ? 6144 : 4096)
+            : baseMax;
       const res = await this.requestJson<{
         choices?: Array<{
           finish_reason?: string;
@@ -1528,6 +1554,9 @@ export class KabudaClient {
           tool_choice: 'auto',
           max_tokens: effectiveMaxTokens,
           ...(params.temperature !== undefined ? { temperature: params.temperature } : {}),
+          ...(includeEffort && params.reasoningEffort
+            ? { reasoning_effort: params.reasoningEffort }
+            : {}),
           stream: false,
         },
         params.timeoutMs ?? 90_000,
@@ -1591,7 +1620,22 @@ export class KabudaClient {
         if (i > 0) {
           await new Promise((r) => setTimeout(r, i === 1 ? 850 : 400));
         }
-        const out = await invokeOnce(candidate);
+        let out: ChatCompletionWithToolsResult;
+        try {
+          out = await invokeOnce(candidate, true);
+        } catch (effortErr) {
+          const effortMsg = effortErr instanceof Error ? effortErr.message : String(effortErr);
+          if (
+            params.reasoningEffort &&
+            /reasoning_effort|unsupported.*param|unknown.*field|invalid.*reasoning|400/i.test(
+              effortMsg,
+            )
+          ) {
+            out = await invokeOnce(candidate, false);
+          } else {
+            throw effortErr;
+          }
+        }
         // Guard against silent empty responses with zero tool calls (never lie with "已完成处理。")
         if (!out.text.trim() && out.toolCalls.length === 0) {
           lastErr = new Error(`empty_response from ${candidate}`);
@@ -2727,6 +2771,7 @@ Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skinca
           maxTokens: 6144,
           temperature: 0.2,
           timeoutMs: timeoutTry,
+          reasoningEffort: req.thinkingLevel,
           messages: analyzeMessages,
         });
         const parsed = JSON.parse(stripCodeFences(completion.text)) as Record<string, unknown>;
@@ -4168,6 +4213,7 @@ Output ONLY pure JSON:
           maxTokens: 6144,
           temperature: 0.2,
           timeoutMs: 95_000,
+          reasoningEffort: req.thinkingLevel,
           messages: extractMessages,
         });
       } catch (primaryErr) {
@@ -4182,6 +4228,7 @@ Output ONLY pure JSON:
           maxTokens: 6144,
           temperature: 0.2,
           timeoutMs: 75_000,
+          reasoningEffort: req.thinkingLevel,
           messages: extractMessages,
         });
       }

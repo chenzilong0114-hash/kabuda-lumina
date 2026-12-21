@@ -79,11 +79,11 @@ const notesRaw = process.env.LUMINA_OTA_NOTES || '';
 const notesZh = notesRaw
   ? notesRaw.split('|').map((s) => s.trim()).filter(Boolean)
   : [
-      '全新接入 DeepSeek V4.1 Flash (1214新版 · 官方5折 · 1M上下文多模态并发调工具) 与 DeepSeek V4 Pro，支持下拉一键切换与推理容灾',
-      '彻底重构详情页多语言与 4A 高定版式：解决退回旧中文模板、中英混排、英文截断(Precision-c...)与标尺压图问题，新增非中文零汉字硬校验',
-      '生图参考图直通本地 100% 无损原始底片（仅预览与快速识图用小图），彻底保住皮纹、车缝线、拉链与珠宝微镶细节',
-      '新增 [Errno 104] Connection reset by peer 等上游断流自动静默重试与三模型无缝接力容灾',
-      '品牌 DNA 拆解接入 LunarXuan/image-prompt-reverse 12 维视觉实证 + 全链路本地磁盘图片缓存（SHA-256 去重与 304 秒开）',
+      '详情页全面升级 4A 奢品离线字体体系（Cormorant Garamond / Playfair Display / Plus Jakarta Sans / 东方宋韵）：全页 6 屏 100% 字体统一，新增工具栏 4 套字体风格一键 0ms 瞬切并同步高清 1500px PNG 导出',
+      '右侧助理模型面板新增「思考等级（Thinking Level）」4 档调控（关闭极速 / 轻量 / 均衡 / 深度），全链路透传 reasoning_effort 至对话、识图、品牌 DNA 拆解与详情页策展，兼容 DeepSeek 1214 与 Gemini 4 Neon',
+      '全新接入 DeepSeek V4.1 Flash (1214新版 · 官方5折 · 1M上下文多模态并发调工具) 与 DeepSeek V4 Pro，支持下拉一键切换与三模型容灾接力',
+      '强化详情页构图与多语言防裁剪：生图锁完整主体与呼吸留白，容器自动匹配真实长宽比，非中文零汉字硬校验',
+      '生图参考图直通本地 100% 无损原始底片 + 全链路本地磁盘图片缓存（SHA-256 去重与 304 秒开）',
     ];
 
 const latestManifest = {

@@ -9,6 +9,7 @@ import type { Director3DSettings } from './director3dPrompt';
 import type {
   AgentChatMessage,
   AgentSoulSnapshot,
+  AgentThinkingLevel,
   BlendMode,
   BodyPartKind,
   BrandDnaProfile,
@@ -17,6 +18,7 @@ import type {
   ColorGuardMetrics,
   ContentLanguageCode,
   DetailChannelStyle,
+  DetailFontPreset,
   DetailIntakeExtraAssetSlot,
   DetailIntakeField,
   DetailIntakePayload,
@@ -338,12 +340,15 @@ export interface AnalyzeProductRequest {
   targetLanguage?: ContentLanguageCode;
   /** Optional VLM/LLM model override. */
   model?: string;
+  /** Optional model thinking effort level (`none` | `low` | `medium` | `high`). */
+  thinkingLevel?: AgentThinkingLevel;
 }
 
 export interface ExtractBrandDnaRequest {
   referenceImageUrls: string[];
   brandNameHint?: string;
   model?: string;
+  thinkingLevel?: AgentThinkingLevel;
 }
 
 export interface ExtractBrandDnaResponse {
@@ -585,6 +590,7 @@ export interface FreeAgentStreamPayload {
     hasDetailPage?: boolean;
   };
   model?: string;
+  thinkingLevel?: AgentThinkingLevel;
 }
 
 export interface AgentChatResponse {
@@ -645,6 +651,7 @@ export interface BrowserResearchRequest {
   extractBrandDna?: boolean;
   keepBrowserOpen?: boolean;
   model?: string;
+  thinkingLevel?: AgentThinkingLevel;
 }
 
 export interface BrowserResearchResponse {
@@ -816,6 +823,8 @@ export interface LuminaApiClient {
       extraAssets?: DetailIntakeExtraAssetSlot[];
       imageModel?: string;
       agentModel?: string;
+      thinkingLevel?: AgentThinkingLevel;
+      fontPreset?: DetailFontPreset;
       reusedPhotos?: Partial<Record<DetailPagePhotoSlot['slotKey'], string>>;
       userInstruction?: string;
     },
@@ -835,6 +844,7 @@ export interface LuminaApiClient {
       lightingPreset?: StudioLightingPreset;
       agentModel?: string;
       imageModel?: string;
+      thinkingLevel?: AgentThinkingLevel;
     },
     options?: RequestOptions,
   ): Promise<{
@@ -856,6 +866,7 @@ export interface LuminaApiClient {
       instruction: string;
       brief?: ProductAnalysisBrief | null;
       model?: string;
+      thinkingLevel?: AgentThinkingLevel;
     },
     options?: RequestOptions,
   ): Promise<{ ok: boolean; html: string; costCny: number; latencySec: number; model: string }>;

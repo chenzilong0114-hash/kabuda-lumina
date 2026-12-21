@@ -3,11 +3,14 @@ import {
   Brain,
   Check,
   Clock,
+  Copy,
+  FileCode2,
   FolderOpen,
   History,
   Pin,
   PinOff,
   Plus,
+  RotateCcw,
   Save,
   ShieldAlert,
   Sparkles,
@@ -18,16 +21,19 @@ import {
 import {
   ECOMMERCE_PLATFORM_SPECS,
   STUDIO_LIGHTING_PRESETS,
+  type AgentSoulSnapshot,
   type EcommercePlatform,
   type StudioLightingPreset,
   type StudioMemoryCategory,
   type StudioMemorySnapshot,
   type StudioStoreProfile,
 } from '../types/document';
+import { apiClient } from '../services/apiClient';
 import { KabudaBrandMark } from './KabudaBrandMark';
 
 interface StudioMemoryModalProps {
   open: boolean;
+  initialTab?: 'soul' | 'rules' | 'profile' | 'episodes';
   onClose: () => void;
   memory: StudioMemorySnapshot | null;
   onAddMemory: (req: {
@@ -76,6 +82,7 @@ const SOURCE_LABELS: Record<string, string> = {
 
 export const StudioMemoryModal: React.FC<StudioMemoryModalProps> = ({
   open,
+  initialTab = 'soul',
   onClose,
   memory,
   onAddMemory,
@@ -83,7 +90,13 @@ export const StudioMemoryModal: React.FC<StudioMemoryModalProps> = ({
   onDeleteMemory,
   onSaveStoreProfile,
 }) => {
-  const [tab, setTab] = useState<'rules' | 'profile' | 'episodes'>('rules');
+  const [tab, setTab] = useState<'soul' | 'rules' | 'profile' | 'episodes'>(initialTab);
+  const [soulSnap, setSoulSnap] = useState<AgentSoulSnapshot | null>(null);
+  const [soulDraft, setSoulDraft] = useState('');
+  const [loadingSoul, setLoadingSoul] = useState(false);
+  const [savingSoul, setSavingSoul] = useState(false);
+  const [savedSoulOk, setSavedSoulOk] = useState(false);
+  const [copiedSoulPath, setCopiedSoulPath] = useState(false);
   const [catFilter, setCatFilter] = useState<'all' | StudioMemoryCategory>('all');
   const [newCategory, setNewCategory] = useState<StudioMemoryCategory>('preference');
   const [newContent, setNewContent] = useState('');
@@ -103,11 +116,23 @@ export const StudioMemoryModal: React.FC<StudioMemoryModalProps> = ({
   const [savedProfileOk, setSavedProfileOk] = useState(false);
 
   useEffect(() => {
-    if (open && memory?.storeProfile) {
-      setProfileDraft({ ...memory.storeProfile });
-      setSavedProfileOk(false);
+    if (open) {
+      setTab(initialTab);
+      if (memory?.storeProfile) {
+        setProfileDraft({ ...memory.storeProfile });
+        setSavedProfileOk(false);
+      }
+      setLoadingSoul(true);
+      apiClient
+        .getAgentSoul()
+        .then((res) => {
+          setSoulSnap(res.soul);
+          setSoulDraft(res.soul.content);
+        })
+        .catch(() => {})
+        .finally(() => setLoadingSoul(false));
     }
-  }, [open, memory]);
+  }, [open, initialTab, memory]);
 
   const filteredEntries = useMemo(() => {
     const entries = memory?.entries ?? [];
@@ -130,6 +155,33 @@ export const StudioMemoryModal: React.FC<StudioMemoryModalProps> = ({
       setNewContent('');
     } finally {
       setSavingRule(false);
+    }
+  };
+
+  const handleSaveSoul = async () => {
+    if (!soulDraft.trim()) return;
+    setSavingSoul(true);
+    try {
+      const res = await apiClient.updateAgentSoul({ content: soulDraft });
+      setSoulSnap(res.soul);
+      setSoulDraft(res.soul.content);
+      setSavedSoulOk(true);
+      window.setTimeout(() => setSavedSoulOk(false), 2200);
+    } finally {
+      setSavingSoul(false);
+    }
+  };
+
+  const handleResetSoul = async () => {
+    setSavingSoul(true);
+    try {
+      const res = await apiClient.resetAgentSoul();
+      setSoulSnap(res.soul);
+      setSoulDraft(res.soul.content);
+      setSavedSoulOk(true);
+      window.setTimeout(() => setSavedSoulOk(false), 2200);
+    } finally {
+      setSavingSoul(false);
     }
   };
 
@@ -161,15 +213,15 @@ export const StudioMemoryModal: React.FC<StudioMemoryModalProps> = ({
             <div>
               <div className="flex items-center gap-2.5">
                 <h2 className="text-[17px] font-bold tracking-tight text-[#18181b]">
-                  本机电商长期记忆库
+                  AI 美工灵魂（SOUL.md）与长期记忆
                 </h2>
                 <span className="inline-flex items-center gap-1 rounded-full border border-[#bfdbfe] bg-[#eff6ff] px-2.5 py-0.5 text-[12px] font-semibold text-[#2563eb]">
                   <Brain className="h-3.5 w-3.5" />
-                  <span>{memory?.entries.length ?? 0} 条生效记忆</span>
+                  <span>{memory?.entries.length ?? 0} 条规则 + SOUL.md</span>
                 </span>
               </div>
               <p className="mt-0.5 text-[13px] text-[#52525b]">
-                完全保存在本机，每次生成与质检自动应用，越用越懂你的店铺风格
+                本地持久化 SOUL.md 同时统管 AI 对话、主图套图与详情页排版，保存即全局生效
               </p>
             </div>
           </div>
@@ -185,40 +237,132 @@ export const StudioMemoryModal: React.FC<StudioMemoryModalProps> = ({
 
         {/* Tab Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5e7eb] bg-white px-6 py-3">
-          <div className="flex items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-[#f3f5f8] p-1">
+          <div className="flex flex-wrap items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f3f5f8] p-1">
             {(
               [
-                ['rules', `视觉规则与红线 (${memory?.entries.length ?? 0})`, ShieldAlert],
-                ['profile', '店铺长期档案', Store],
-                ['episodes', `历史 SKU 经验 (${memory?.episodes.length ?? 0})`, History],
+                ['soul', '美工灵魂 SOUL.md', FileCode2],
+                ['rules', `视觉规则 (${memory?.entries.length ?? 0})`, ShieldAlert],
+                ['profile', '店铺档案', Store],
+                ['episodes', `历史 SKU (${memory?.episodes.length ?? 0})`, History],
               ] as const
             ).map(([id, label, Icon]) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setTab(id)}
-                className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13.5px] font-semibold transition-all ${
+                className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all ${
                   tab === id
                     ? 'bg-[#18181b] text-white shadow-xs'
                     : 'text-[#52525b] hover:text-[#18181b]'
                 }`}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-3.5 w-3.5" />
                 <span>{label}</span>
               </button>
             ))}
           </div>
 
-          <div className="hidden items-center gap-1.5 text-[12px] text-[#71717a] md:flex">
+          <div className="hidden items-center gap-1.5 text-[12px] text-[#71717a] lg:flex">
             <FolderOpen className="h-3.5 w-3.5" />
-            <span className="max-w-[240px] truncate font-mono">
-              {memory?.memoryFilePath || '~/.kabuda-lumina/memory/studio-memory.json'}
+            <span className="max-w-[230px] truncate font-mono">
+              {tab === 'soul'
+                ? soulSnap?.filePath || '~/.kabuda-lumina/SOUL.md'
+                : memory?.memoryFilePath || '~/.kabuda-lumina/memory/studio-memory.json'}
             </span>
           </div>
         </div>
 
         {/* Body */}
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
+          {tab === 'soul' && (
+            <div className="space-y-4">
+              {/* Bound Pipelines Status Banner */}
+              <div className="rounded-2xl border border-[#dbeafe] bg-gradient-to-r from-[#eff6ff] via-[#f8fafc] to-[#eef2ff] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2 text-[14px] font-bold text-[#18181b]">
+                      <Sparkles className="h-4 w-4 text-[#2563eb]" />
+                      <span>{soulSnap?.roleTitleZh || '首席电商视觉总监 & 资深 4A 美工'}</span>
+                    </div>
+                    <p className="mt-1 text-[12.5px] text-[#475569]">
+                      这份 <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[12px] text-[#1d4ed8]">SOUL.md</code> 是智能体的“美工宪法”，已在以下 3 条管线自动实时挂载（也支持用 VS Code / OpenClaw 直接编辑本机文件）：
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (soulSnap?.filePath) {
+                        void navigator.clipboard.writeText(soulSnap.filePath);
+                        setCopiedSoulPath(true);
+                        window.setTimeout(() => setCopiedSoulPath(false), 1800);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#bfdbfe] bg-white px-3 py-1 text-[12px] font-semibold text-[#1d4ed8] hover:bg-[#eff6ff]"
+                  >
+                    {copiedSoulPath ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                    <span>{copiedSoulPath ? '已复制文件路径' : '复制本机 SOUL.md 路径'}</span>
+                  </button>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {[
+                    '✓ 右侧 AI 对话与审图智能体',
+                    '✓ 主图 / 套图影棚拍摄提示词',
+                    '✓ 详情页 6 屏排版与指哪改哪',
+                    '✓ MCP / OpenClaw 可同步读写',
+                  ].map((badge) => (
+                    <span
+                      key={badge}
+                      className="rounded-full border border-[#c7d2fe] bg-white/90 px-2.5 py-1 text-[12px] font-semibold text-[#3730a3]"
+                    >
+                      {badge}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Markdown Editor */}
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-[12.5px] text-[#52525b]">
+                  <span className="font-mono">{soulSnap?.filePath || '~/.kabuda-lumina/SOUL.md'}</span>
+                  <span>
+                    {soulSnap?.isCustomized ? '已自定义修改' : '内置 4A 电商美工默认版'}
+                  </span>
+                </div>
+                <textarea
+                  rows={16}
+                  value={loadingSoul ? '正在读取本机 SOUL.md...' : soulDraft}
+                  onChange={(e) => setSoulDraft(e.target.value)}
+                  disabled={loadingSoul}
+                  spellCheck={false}
+                  className="w-full rounded-2xl border border-[#d1d5db] bg-[#0f172a] p-4 font-mono text-[13px] leading-relaxed text-[#e2e8f0] outline-none focus:border-[#2563eb]"
+                />
+              </div>
+
+              {/* Actions */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => void handleResetSoul()}
+                  disabled={savingSoul}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-white px-4 text-[13px] font-semibold text-[#52525b] hover:border-[#18181b] hover:text-[#18181b] disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>恢复 4A 电商美工默认版</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveSoul()}
+                  disabled={savingSoul || loadingSoul || !soulDraft.trim()}
+                  className="inline-flex h-10 items-center gap-2 rounded-full bg-[#18181b] px-5 text-[13.5px] font-semibold text-white hover:bg-[#2563eb] disabled:opacity-50"
+                >
+                  {savedSoulOk ? <Check className="h-4 w-4 text-[#34d399]" /> : <Save className="h-4 w-4" />}
+                  <span>{savedSoulOk ? 'SOUL.md 已保存并全局生效 ✓' : '保存 SOUL.md（免重启立即生效）'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {tab === 'rules' && (
             <div className="space-y-5">
               {/* Add New Rule Bar */}

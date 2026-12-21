@@ -19,6 +19,7 @@ import { chromium } from 'playwright-core';
 import {
   STUDIO_LIGHTING_PRESETS,
   type DetailChannelStyle,
+  type DetailCreativeConcept,
   type DetailIntakeExtraAssetSlot,
   type DetailIntakeField,
   type DetailIntakePayload,
@@ -29,8 +30,15 @@ import {
   type ProductAnalysisBrief,
   type StudioLightingPreset,
 } from '../src/types/document';
+import { agentSoulStore } from './agentSoulStore';
 import { resolveCrossPlatformBrowserExecutable } from './builtinBrowserEngine';
-import type { KabudaClient } from './kabudaClient';
+import { studioMemoryStore } from './studioMemoryStore';
+import { workspaceAssetStore } from './workspaceAssetStore';
+import {
+  CONTENT_LANGUAGE_SPECS,
+  type ContentLanguageCode,
+} from '../src/types/document';
+import type { ChatContentPart, KabudaClient } from './kabudaClient';
 
 export interface DetailStreamEmitter {
   send(event: string, data: unknown): void;
@@ -50,14 +58,23 @@ export interface GenerateDetailPageStreamParams {
 
 interface BrandPosterTheme {
   brandName: string;
+  brandEnglishName?: string;
+  brandSloganZh?: string;
+  targetAudienceZh?: string;
+  customDirectiveZh?: string;
+  brandLogoDataUrl?: string;
+  logoPlacement?: 'none' | 'corner_subtle' | 'packaging_only' | 'all_main_subtle';
   tagline: string;
   paperBg: string;
   darkBlockBg: string;
   darkBlockInk: string;
+  darkMutedInk: string;
   softTintBg: string;
   primaryInk: string;
   mutedInk: string;
   accent: string;
+  accentOnLight: string;
+  accentOnDark: string;
   accentInk: string;
   sealColor: string;
   isOriental: boolean;
@@ -66,6 +83,155 @@ interface BrandPosterTheme {
   sceneDir: string;
   lightingSig: string;
   prohibited: string;
+}
+
+interface DetailChromeLabels {
+  officialPrice: string;
+  whyThisPiece: string;
+  craftKicker: string;
+  craftMaterialLabel: string;
+  craftSpecLabel: string;
+  lookbookKicker: string;
+  defaultOccasionTags: [string, string, string];
+  dimensionsKicker: string;
+  unboxingKicker: string;
+  rulerPrefix: string;
+}
+
+function getDetailChromeLabels(lang: ContentLanguageCode): DetailChromeLabels {
+  switch (lang) {
+    case 'ja':
+      return {
+        officialPrice: '公式価格',
+        whyThisPiece: 'WHY THIS PIECE / 選ばれる理由',
+        craftKicker: 'MACRO ANATOMY / クラフトマンシップ',
+        craftMaterialLabel: '素材・仕上げ',
+        craftSpecLabel: '仕様・サイズ目安',
+        lookbookKicker: 'LOOKBOOK / 着用イメージ',
+        defaultOccasionTags: ['01 デイリー・通勤', '02 デート・ディナー', '03 フォーマル・ギフト'],
+        dimensionsKicker: 'DIMENSIONS & SPECS / サイズ・仕様',
+        unboxingKicker: 'UNBOXING & GUARANTEE / ギフトBOX・安心保証',
+        rulerPrefix: '※ ',
+      };
+    case 'en':
+      return {
+        officialPrice: 'OFFICIAL PRICE',
+        whyThisPiece: 'WHY THIS PIECE / SIGNATURE CRAFT',
+        craftKicker: 'MACRO ANATOMY / CRAFTSMANSHIP',
+        craftMaterialLabel: 'MATERIALS & FINISH',
+        craftSpecLabel: 'SPECIFICATIONS',
+        lookbookKicker: 'LOOKBOOK / REAL-WORLD STYLING',
+        defaultOccasionTags: ['01 DAILY WEAR', '02 EVENING & DATE', '03 GIFTING & GALA'],
+        dimensionsKicker: 'DIMENSIONS & SPECS',
+        unboxingKicker: 'UNBOXING & GUARANTEE',
+        rulerPrefix: '* ',
+      };
+    case 'ko':
+      return {
+        officialPrice: '공식 판매가',
+        whyThisPiece: 'WHY THIS PIECE / 시그니처 포인트',
+        craftKicker: 'MACRO ANATOMY / 장인 디테일',
+        craftMaterialLabel: '소재 및 마감',
+        craftSpecLabel: '규격 참고',
+        lookbookKicker: 'LOOKBOOK / 착용 스타일링',
+        defaultOccasionTags: ['01 데일리 · 출근', '02 데이트 · 모임', '03 포멀 · 기프트'],
+        dimensionsKicker: 'DIMENSIONS & SPECS / 실측 사이즈',
+        unboxingKicker: 'UNBOXING & GUARANTEE / 패키지 및 보증',
+        rulerPrefix: '※ ',
+      };
+    case 'zh-TW':
+      return {
+        officialPrice: '官方售價',
+        whyThisPiece: 'WHY THIS PIECE / 核心主張',
+        craftKicker: 'MACRO ANATOMY / 工藝解剖',
+        craftMaterialLabel: '材質工藝',
+        craftSpecLabel: '規格參考',
+        lookbookKicker: 'LOOKBOOK / 實拍佩戴氛圍',
+        defaultOccasionTags: ['01 日常通勤', '02 雅集 / 約會', '03 禮宴 / 送禮'],
+        dimensionsKicker: 'DIMENSIONS & SPECS / 實測尺寸參數',
+        unboxingKicker: 'UNBOXING & GUARANTEE / 開箱禮遇',
+        rulerPrefix: '※ ',
+      };
+    case 'es':
+      return {
+        officialPrice: 'PRECIO OFICIAL',
+        whyThisPiece: 'POR QUÉ ELEGIR ESTA PIEZA',
+        craftKicker: 'ANATOMÍA MACRO / ARTESANÍA',
+        craftMaterialLabel: 'MATERIALES Y ACABADO',
+        craftSpecLabel: 'ESPECIFICACIONES',
+        lookbookKicker: 'LOOKBOOK / ESTILO REAL',
+        defaultOccasionTags: ['01 USO DIARIO', '02 CITA Y NOCHE', '03 EVENTO Y REGALO'],
+        dimensionsKicker: 'DIMENSIONES Y ESPECIFICACIONES',
+        unboxingKicker: 'PRESENTACIÓN Y GARANTÍA',
+        rulerPrefix: '* ',
+      };
+    case 'de':
+      return {
+        officialPrice: 'OFFIZIELLER PREIS',
+        whyThisPiece: 'WARUM DIESES STÜCK',
+        craftKicker: 'MAKRO-ANATOMIE / HANDWERK',
+        craftMaterialLabel: 'MATERIAL & FINISH',
+        craftSpecLabel: 'SPEZIFIKATIONEN',
+        lookbookKicker: 'LOOKBOOK / STYLING',
+        defaultOccasionTags: ['01 ALLTAG & OFFICE', '02 ABEND & DINNER', '03 ANLASS & GESCHENK'],
+        dimensionsKicker: 'MASSE & SPEZIFIKATIONEN',
+        unboxingKicker: 'VERPACKUNG & GARANTIE',
+        rulerPrefix: '* ',
+      };
+    case 'fr':
+      return {
+        officialPrice: 'PRIX OFFICIEL',
+        whyThisPiece: 'L’ESPRIT DE LA PIÈCE',
+        craftKicker: 'ANATOMIE MACRO / SAVOIR-FAIRE',
+        craftMaterialLabel: 'MATIÈRES & FINITIONS',
+        craftSpecLabel: 'CARACTÉRISTIQUES',
+        lookbookKicker: 'LOOKBOOK / PORTÉ RÉEL',
+        defaultOccasionTags: ['01 QUOTIDIEN', '02 SOIRÉE & DÎNER', '03 CADEAU & GALA'],
+        dimensionsKicker: 'DIMENSIONS & DÉTAILS',
+        unboxingKicker: 'ÉCRIN & GARANTIE',
+        rulerPrefix: '* ',
+      };
+    case 'th':
+      return {
+        officialPrice: 'ราคาทางการ',
+        whyThisPiece: 'จุดเด่นของชิ้นงาน',
+        craftKicker: 'รายละเอียดงานฝีมือระดับมาโคร',
+        craftMaterialLabel: 'วัสดุและการขัดแต่ง',
+        craftSpecLabel: 'ข้อมูลจำเพาะ',
+        lookbookKicker: 'LOOKBOOK / ภาพการสวมใส่จริง',
+        defaultOccasionTags: ['01 สวมใส่ประจำวัน', '02 ออกเดทและดินเนอร์', '03 ของขวัญและออกงาน'],
+        dimensionsKicker: 'ขนาดและรายละเอียดสินค้า',
+        unboxingKicker: 'กล่องของขวัญและการรับประกัน',
+        rulerPrefix: '* ',
+      };
+    default:
+      return {
+        officialPrice: 'OFFICIAL PRICE',
+        whyThisPiece: 'WHY THIS PIECE / 核心主张',
+        craftKicker: 'MACRO ANATOMY / 工艺解剖',
+        craftMaterialLabel: '材质工艺',
+        craftSpecLabel: '规格参考',
+        lookbookKicker: 'LOOKBOOK / 实拍佩戴氛围',
+        defaultOccasionTags: ['01 日常通勤', '02 雅集 / 约会', '03 礼宴 / 送礼'],
+        dimensionsKicker: 'DIMENSIONS & SPECS / 实测尺寸参数',
+        unboxingKicker: 'UNBOXING & GUARANTEE / 开箱礼遇',
+        rulerPrefix: '※ ',
+      };
+  }
+}
+
+function hasWrongLanguageLeak(text: string, lang: ContentLanguageCode): boolean {
+  if (!text || lang === 'zh') return false;
+  if (lang === 'zh-TW') {
+    return /[材质工艺规格参考约会礼宴送礼实拍无忧售后精装]/.test(text);
+  }
+  if (lang === 'ja') {
+    return (
+      /[材质工艺规格参考约会礼宴送礼实拍无忧售后精装]/.test(text) ||
+      /日常通勤|雅集|礼宴|送礼|工艺解剖|材质工艺|规格参考/.test(text)
+    );
+  }
+  return /[\u4e00-\u9fff]/.test(text);
 }
 
 interface StructuredPosterCopy {
@@ -101,12 +267,12 @@ interface StructuredPosterCopy {
 }
 
 const DEFAULT_MODULES: DetailPageModuleMeta[] = [
-  { id: 'kv_banner', titleZh: '01 首屏视觉封面', subtitleZh: '满幅 KV 大片 · 3 秒定调品牌溢价' },
-  { id: 'brand_manifesto', titleZh: '02 撞色卖点主张', subtitleZh: '深色情绪撞色 · 三大核心下单理由' },
-  { id: 'craft_callout', titleZh: '03 工艺解剖标注', subtitleZh: '120mm 微距 + 引线圆点实景标注' },
-  { id: 'lookbook_scene', titleZh: '04 杂志穿搭场景', subtitleZh: '锁实拍比例 · 不对称场景氛围拼版' },
-  { id: 'dimension_spec', titleZh: '05 尺寸标尺规格', subtitleZh: '工程双箭头实测标尺 + 极简参数墙' },
-  { id: 'gift_assurance', titleZh: '06 礼盒印章保障', subtitleZh: '满幅开箱仪式感 · 三重售后背书' },
+  { id: 'kv_banner', titleZh: '01 首屏视觉封面', subtitleZh: '满幅 KV 大片 · 零遮挡主视觉 + 品牌价签' },
+  { id: 'brand_manifesto', titleZh: '02 核心卖点三支柱', subtitleZh: '深色品牌撞色 · 三列高转化卡片一眼扫完' },
+  { id: 'craft_callout', titleZh: '03 工艺微距解剖', subtitleZh: '满幅无遮挡微距 + 三大工艺结构拆解栏' },
+  { id: 'lookbook_scene', titleZh: '04 满幅佩戴种草', subtitleZh: '750px 满幅真人实拍 + 三场景穿搭指南' },
+  { id: 'dimension_spec', titleZh: '05 瑞士白底尺寸参数', subtitleZh: '双色高对比标尺蓝图 + 极简参数表格墙' },
+  { id: 'gift_assurance', titleZh: '06 礼盒开箱与保障', subtitleZh: '满幅礼盒仪式感 · 三重信任卡与品牌落款' },
 ];
 
 function escHtml(s: string): string {
@@ -136,63 +302,172 @@ function stripHtmlFences(raw: string): string {
   return t.trim();
 }
 
-function resolveBrandPosterTheme(brief: ProductAnalysisBrief): BrandPosterTheme {
-  const dna = brief.brandDna;
-  const textProbe = `${dna?.brandName ?? ''} ${dna?.positioningTagline ?? ''} ${brief.industryLabel ?? ''} ${brief.productName}`;
-  const isOriental =
-    /东方|宣纸|宋|新中式|观夏|禅|漆|古法|青瓷|茶|玉|翠|国风|雅韵/.test(textProbe) ||
-    brief.styleId === 'oriental_jade';
-  const isDarkBrand =
-    brief.styleId === 'obsidian_luxury' ||
-    (dna?.palette?.surfaceHex ? /^#(0|1|2)[0-9a-f]/i.test(dna.palette.surfaceHex) : false);
-
-  if (dna) {
-    const surface = dna.palette?.surfaceHex || '#F3EFE6';
-    return {
-      brandName: dna.brandName || (isOriental ? '东方雅集 · LUMINA' : 'LUMINA ATELIER'),
-      tagline: dna.positioningTagline || (isOriental ? '器物有灵 · 东方克制留白美学' : '现代高定商业视觉'),
-      paperBg: isDarkBrand ? '#141416' : surface,
-      darkBlockBg: isDarkBrand ? '#0B0B0D' : isOriental ? '#231E19' : '#1B1917',
-      darkBlockInk: '#F5EFE4',
-      softTintBg: isDarkBrand ? '#1C1C20' : '#EAE4D8',
-      primaryInk: dna.palette?.primaryTextHex || (isDarkBrand ? '#F4EFE6' : '#1C1917'),
-      mutedInk: dna.palette?.secondaryTextHex || (isDarkBrand ? '#A19B91' : '#6E655B'),
-      accent: isOriental ? '#B68D52' : dna.palette?.accentBgHex || '#B68D52',
-      accentInk: dna.palette?.accentTextHex || '#FAF6EE',
-      sealColor: isOriental ? '#9E3E2F' : '#B68D52',
-      isOriental,
-      isDarkBrand,
-      copyTone: dna.copyTone?.toneZh || '克制优雅、直击材质与佩戴价值的品牌叙事',
-      sceneDir:
-        dna.visualHammer?.scenePromptDirectiveEn ||
-        'tactile warm limestone, handmade paper and quiet architectural shadow',
-      lightingSig:
-        dna.visualHammer?.lightingSignatureEn ||
-        'sculpted directional daylight with crisp contact shadow',
-      prohibited:
-        dna.prohibitedElementsEn ||
-        'cluttered props, neon lighting, cheap gradients, watermark text',
-    };
+function parseHexRgb(hex: string | undefined): [number, number, number] | null {
+  if (!hex) return null;
+  const clean = hex.trim().replace(/^#/, '');
+  if (/^[0-9a-f]{3}$/i.test(clean)) {
+    return [
+      parseInt(clean[0]! + clean[0]!, 16),
+      parseInt(clean[1]! + clean[1]!, 16),
+      parseInt(clean[2]! + clean[2]!, 16),
+    ];
   }
+  if (/^[0-9a-f]{6}$/i.test(clean)) {
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+  return null;
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const clampByte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  return (
+    '#' +
+    [clampByte(r), clampByte(g), clampByte(b)]
+      .map((v) => v.toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase()
+  );
+}
+
+function mixHex(hexA: string, hexB: string, weightA: number): string {
+  const a = parseHexRgb(hexA);
+  const b = parseHexRgb(hexB);
+  if (!a || !b) return hexB;
+  const w = Math.max(0, Math.min(1, weightA));
+  return rgbToHex(
+    a[0] * w + b[0] * (1 - w),
+    a[1] * w + b[1] * (1 - w),
+    a[2] * w + b[2] * (1 - w),
+  );
+}
+
+function relativeLuminance(hex: string): number {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return 0.5;
+  const linear = rgb.map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!;
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  const l1 = relativeLuminance(hexA);
+  const l2 = relativeLuminance(hexB);
+  const hi = Math.max(l1, l2);
+  const lo = Math.min(l1, l2);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+function isChromaticHex(hex: string): boolean {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return false;
+  const max = Math.max(rgb[0], rgb[1], rgb[2]);
+  const min = Math.min(rgb[0], rgb[1], rgb[2]);
+  return max - min >= 28;
+}
+
+function resolveBrandPosterTheme(brief: ProductAnalysisBrief): BrandPosterTheme {
+  const dna =
+    brief.brandDna ?? studioMemoryStore.getSnapshot().storeProfile.defaultBrandDna ?? undefined;
+  const textProbe = dna
+    ? `${dna.brandName ?? ''} ${dna.positioningTagline ?? ''}`
+    : `${brief.industryLabel ?? ''} ${brief.productName}`;
+  const isOriental = dna
+    ? /东方|宣纸|宋|新中式|观夏|禅|青瓷|雅韵/.test(textProbe)
+    : /东方|宣纸|宋|新中式|观夏|禅|漆|古法|青瓷|茶|玉|翠|国风|雅韵/.test(textProbe) ||
+      brief.styleId === 'oriental_jade';
+
+  const rawSurface = dna?.palette?.surfaceHex || (brief.styleId === 'obsidian_luxury' ? '#141416' : '#F6F3EC');
+  const rawAccent = dna?.palette?.accentBgHex || '#B68D52';
+  const surfaceLum = relativeLuminance(rawSurface);
+  const isDarkBrand = surfaceLum < 0.22;
+  const surfaceIsChromatic = isChromaticHex(rawSurface);
+
+  // 4A Senior Art Director Color Derivation:
+  // ALWAYS alternate calm, gallery-grade light paper (#FAF8F4 / #F7F8FA) with rich brand-tinted obsidian dark blocks!
+  // NEVER flood 4000px of detail page with saturated raw #8B0000 or put black accent text on black blocks!
+  const paperBg =
+    !isDarkBrand && !surfaceIsChromatic && surfaceLum > 0.78
+      ? mixHex(rawSurface, '#FAF8F4', 0.45)
+      : isOriental
+        ? '#F8F4EC'
+        : '#FAF8F5';
+  const softTintBg = isOriental ? '#EFE9DD' : '#F2EFEA';
+  const primaryInk = '#18181B';
+  const mutedInk = '#57534E';
+
+  // Rich brand-tinted dark block (e.g. APM #8B0000 -> luxury deep oxblood-obsidian #2A0C0E!)
+  const darkBlockBg = surfaceIsChromatic
+    ? mixHex(rawSurface, '#121010', 0.24)
+    : isOriental
+      ? '#1E1A16'
+      : '#141312';
+  const darkBlockInk = '#FAF7F2';
+  const darkMutedInk = 'rgba(250, 247, 242, 0.76)';
+
+  // Pick mathematically WCAG-verified accent colors (>= 4.5:1) for BOTH light paper and dark obsidian sections!
+  const accentCandidatesLight = [
+    surfaceIsChromatic && isDarkBrand ? rawSurface : '',
+    isChromaticHex(rawAccent) ? rawAccent : '',
+    isOriental ? '#9A6F38' : '#8E6830',
+  ].filter(Boolean);
+  const accentOnLight =
+    accentCandidatesLight.find((c) => contrastRatio(c, paperBg) >= 4.5) ??
+    (isOriental ? '#8E632D' : '#7C5A28');
+
+  const accentCandidatesDark = [
+    isChromaticHex(rawAccent) ? rawAccent : '',
+    surfaceIsChromatic ? mixHex(rawSurface, '#F5DEC0', 0.35) : '',
+    '#DFBE7A',
+  ].filter(Boolean);
+  const accentOnDark =
+    accentCandidatesDark.find((c) => contrastRatio(c, darkBlockBg) >= 5.2) ?? '#DFBE7A';
+
+  const resolvedLogoDataUrl =
+    dna?.brandLogoUrl && dna.logoPlacement !== 'none'
+      ? workspaceAssetStore.resolveImageInput(dna.brandLogoUrl) || undefined
+      : undefined;
 
   return {
-    brandName: isOriental ? '东方雅集 · LUMINA' : 'LUMINA ATELIER',
-    tagline: isOriental ? '器物有灵 · 东方克制留白美学' : '现代高定商业视觉',
-    paperBg: isDarkBrand ? '#131316' : '#F4EFE6',
-    darkBlockBg: isDarkBrand ? '#0A0A0C' : '#231E19',
-    darkBlockInk: '#F5EFE4',
-    softTintBg: isDarkBrand ? '#1D1D22' : '#EBE5D9',
-    primaryInk: isDarkBrand ? '#F5F0E6' : '#1C1917',
-    mutedInk: isDarkBrand ? '#A19B91' : '#6F665C',
-    accent: '#C49A5A',
-    accentInk: '#FAF6EE',
-    sealColor: isOriental ? '#9E3E2F' : '#C49A5A',
+    brandName: dna?.brandName || (isOriental ? '东方雅集 · LUMINA' : 'LUMINA ATELIER'),
+    brandEnglishName: dna?.brandEnglishName?.trim() || undefined,
+    brandSloganZh: dna?.brandSloganZh?.trim() || undefined,
+    targetAudienceZh: dna?.targetAudienceZh?.trim() || undefined,
+    customDirectiveZh: dna?.customDirectiveZh?.trim() || undefined,
+    brandLogoDataUrl: resolvedLogoDataUrl,
+    logoPlacement: dna?.logoPlacement ?? 'none',
+    tagline:
+      dna?.positioningTagline ||
+      (isOriental ? '器物有灵 · 东方克制留白美学' : '现代高定商业视觉'),
+    paperBg,
+    darkBlockBg,
+    darkBlockInk,
+    darkMutedInk,
+    softTintBg,
+    primaryInk,
+    mutedInk,
+    accent: accentOnDark,
+    accentOnLight,
+    accentOnDark,
+    accentInk: '#FAF7F2',
+    sealColor: isOriental ? '#A94432' : accentOnDark,
     isOriental,
     isDarkBrand,
-    copyTone: '克制优雅、直击材质与佩戴价值的品牌叙事',
-    sceneDir: 'tactile warm limestone, handmade paper and quiet architectural shadow',
-    lightingSig: 'sculpted directional daylight with crisp contact shadow',
-    prohibited: 'cluttered props, neon lighting, cheap gradients, watermark text',
+    copyTone: dna?.copyTone?.toneZh || '克制优雅、直击材质与佩戴价值的品牌叙事',
+    sceneDir:
+      dna?.visualHammer?.scenePromptDirectiveEn ||
+      'tactile warm limestone, handmade paper and quiet architectural shadow',
+    lightingSig:
+      dna?.visualHammer?.lightingSignatureEn ||
+      'sculpted directional daylight with crisp contact shadow',
+    prohibited:
+      dna?.prohibitedElementsEn ||
+      'cluttered props, neon lighting, cheap gradients, watermark text',
   };
 }
 
@@ -213,105 +488,121 @@ export function planDetailPageIntake(brief: ProductAnalysisBrief): DetailIntakeP
   let extraAssets: DetailIntakeExtraAssetSlot[];
   let summaryZh: string;
 
+  // IMPORTANT ZERO-FABRICATION DESIGN:
+  // NEVER pre-fill AI's guessed dimensions, weights, materials, or prices into `value`!
+  // Leave factual fields empty so only merchant-confirmed truth is printed as hard specs;
+  // any field left blank will NEVER be fabricated by AI (AI adapts layout to pure visual craft).
   if (isBag) {
     fields = [
-      { key: 'dimensions', labelZh: '包身长×宽×高', placeholderZh: '如：长24 × 宽10 × 高16 cm', value: '约 24 × 10 × 16 cm' },
-      { key: 'weight', labelZh: '包身自重', placeholderZh: '如：约 380g（轻盈不压肩）', value: '约 380g（轻盈不压肩）' },
-      { key: 'capacity', labelZh: '实测收纳容量', placeholderZh: '如：可装手机、粉饼、短伞、卡包', value: '可轻松装下手机、粉饼、钥匙与护手霜' },
-      { key: 'strap', labelZh: '肩带与背法', placeholderZh: '如：手提/单肩/斜挎，肩带可调 95-115cm', value: '手提 / 单肩 / 斜挎多背法' },
-      { key: 'material', labelZh: '皮质与五金卖点', placeholderZh: '如：头层牛皮 + 绒面撞色内胆', value: brief.metalLabel || '精选面料与定制五金' },
-      { key: 'painPoint', labelZh: '核心种草人群', placeholderZh: '如：职场通勤松弛感 · 实用大容量', value: '职场通勤松弛感 · 轻盈能装' },
+      { key: 'material', labelZh: '真实材质 / 五金', placeholderZh: '如：头层牛皮 + 浅金五金（看图无法确认，留空绝不杜撰）', value: '' },
+      { key: 'dimensions', labelZh: '包身长×宽×高', placeholderZh: '如：长24 × 宽10 × 高16 cm（留空则不画假标尺）', value: '' },
+      { key: 'weight', labelZh: '包身自重', placeholderZh: '如：约 380g（选填，留空不写克重）', value: '' },
+      { key: 'capacity', labelZh: '实测收纳容量', placeholderZh: '如：可装手机、粉饼、短伞、卡包', value: '' },
+      { key: 'price', labelZh: '官方售价', placeholderZh: '如：¥699（留空则首屏不放假价签）', value: '' },
+      { key: 'painPoint', labelZh: '核心卖点 / 背法', placeholderZh: '如：手提/单肩/斜挎 · 职场通勤轻盈百搭', value: '' },
     ];
     extraAssets = [
-      { slotKey: 'SIZE_CHART', labelZh: '实测尺寸 / 容量图', hintZh: '可选：未传则自动用平拍图+工程标尺线生成' },
+      { slotKey: 'SIZE_CHART', labelZh: '实测尺寸 / 容量图', hintZh: '可选：未传则仅展示真实外观，绝不伪造数字' },
       { slotKey: 'DETAIL_CERT', labelZh: '内里 / 五金细节实拍', hintZh: '可选：有更清晰的五金或走线图可补传' },
-      { slotKey: 'GIFT_BOX', labelZh: '防尘袋 / 礼盒实拍', hintZh: '可选：未传则由影棚自动生成开箱礼赠图' },
+      { slotKey: 'GIFT_BOX', labelZh: '防尘袋 / 礼盒实拍', hintZh: '可选：未传则由影棚自动生成礼赠氛围图' },
     ];
-    summaryZh = `为了做出真正高转化的 **${brief.productName}** 电商详情页（不再是泛泛文案），请花 10 秒核对一下**长宽高、容量与自重**；如果手头有现成的尺寸图/内里图也可以直接补传，没传的我自动用影棚实拍+工程标尺补齐。`;
+    summaryZh = `开工搭 **${brief.productName}** 详情页前，我先向你核实几个**看照片没法 100% 确定的真实参数**（真实皮质、长宽高、自重、售价），防止 AI 瞎编参数出错。\n\n你可以花 10 秒把有的填上；**没有的直接留空——留空项我绝不杜撰数字或材质，会自动改为纯视觉美学与工艺表达**！`;
   } else if (isSkincare) {
     fields = [
-      { key: 'dimensions', labelZh: '净含量 / 规格', placeholderZh: '如：30ml / 50g', value: '30ml 正装' },
-      { key: 'ingredients', labelZh: '核心活性成分', placeholderZh: '如：玻色因 / 植萃精粹 / 烟酰胺', value: brief.metalLabel || '核心植萃修护配方' },
-      { key: 'skinType', labelZh: '适用肤质 / 肤感', placeholderZh: '如：干敏肌适用 · 清透不黏腻', value: '全肤质适用 · 润而不腻易吸收' },
-      { key: 'usage', labelZh: '建议用法用量', placeholderZh: '如：早晚爽肤后取 2-3 滴按压吸收', value: '早晚洁面爽肤后取适量轻拍吸收' },
-      { key: 'painPoint', labelZh: '主打解决痛点', placeholderZh: '如：熬夜暗沉 / 换季泛红维稳', value: '改善暗沉粗糙 · 细腻透亮' },
+      { key: 'ingredients', labelZh: '真实核心成分', placeholderZh: '如：玻色因 / 烟酰胺 5%（看图无法确认，留空绝不杜撰）', value: '' },
+      { key: 'dimensions', labelZh: '净含量 / 规格', placeholderZh: '如：30ml / 50g（留空不写假容量）', value: '' },
+      { key: 'skinType', labelZh: '适用肤质 / 肤感', placeholderZh: '如：干敏肌适用 · 清透不黏腻', value: '' },
+      { key: 'usage', labelZh: '建议用法用量', placeholderZh: '如：早晚爽肤后取 2-3 滴按压吸收', value: '' },
+      { key: 'price', labelZh: '官方售价', placeholderZh: '如：¥298（留空则首屏不放假价签）', value: '' },
+      { key: 'painPoint', labelZh: '主打功效 / 痛点', placeholderZh: '如：修护维稳 / 改善暗沉', value: '' },
     ];
     extraAssets = [
-      { slotKey: 'SIZE_CHART', labelZh: '质地涂抹 / 对比图', hintZh: '可选：未传则由 AI 自动补拍质地细节' },
-      { slotKey: 'DETAIL_CERT', labelZh: '权威检测 / 备案报告', hintZh: '可选：上传可大幅提升详情页信任背书' },
-      { slotKey: 'GIFT_BOX', labelZh: '礼盒 / 包装实拍图', hintZh: '可选：未传则由影棚自动生成仪式感礼盒图' },
+      { slotKey: 'SIZE_CHART', labelZh: '质地涂抹 / 对比图', hintZh: '可选：有真实质地或前后实拍可直接补传' },
+      { slotKey: 'DETAIL_CERT', labelZh: '权威检测 / 备案报告', hintZh: '可选：上传真实检测证可大幅提升信任背书' },
+      { slotKey: 'GIFT_BOX', labelZh: '礼盒 / 包装实拍图', hintZh: '可选：未传则由影棚自动生成氛围礼盒图' },
     ];
-    summaryZh = `准备为你搭建 **${brief.productName}** 商业详情页。护肤美妆转化最看重**真实规格、成分与检测背书**——你可以核对下方核心信息，有质地图或检测报告可直接补传，确认后我按品牌 DNA 逐屏可视化搭建。`;
+    summaryZh = `护肤美妆最忌讳 AI 瞎编成分和毫升数！动笔做 **${brief.productName}** 详情页前，请先填一下**真实成分、净含量和售价**（有检测报告也可以直接补传）；**没填的留空，AI 绝不编造参数**，会自动切换成纯视觉质感排版。`;
   } else if (isTech) {
     fields = [
-      { key: 'dimensions', labelZh: '产品尺寸与重量', placeholderZh: '如：185×165mm · 净重 245g', value: '轻量化人体工学机身' },
-      { key: 'specs', labelZh: '核心性能参数', placeholderZh: '如：40h 长续航 / 蓝牙 5.4 / 主动降噪', value: brief.metalLabel || '旗舰级核心硬件配置' },
-      { key: 'packageList', labelZh: '包装配件清单', placeholderZh: '如：主机 + Type-C 线 + 收纳包 + 说明书', value: '主机 + 充电线 + 精致礼盒 + 说明书' },
-      { key: 'warranty', labelZh: '质保售后政策', placeholderZh: '如：1 年只换不修 · 7 天无理由', value: '1 年官方质保 · 7 天无理由退换' },
-      { key: 'painPoint', labelZh: '核心使用场景', placeholderZh: '如：通勤降噪 / 办公桌搭颜值', value: '日常通勤与极简桌面美学' },
+      { key: 'specs', labelZh: '真实性能参数', placeholderZh: '如：40h 续航 / 蓝牙 5.4 / 主动降噪（留空绝不杜撰）', value: '' },
+      { key: 'dimensions', labelZh: '实物尺寸与重量', placeholderZh: '如：185×165mm · 净重 245g（留空不画假标尺）', value: '' },
+      { key: 'material', labelZh: '机身材质工艺', placeholderZh: '如：阳极氧化铝合金 / 亲肤蛋白皮', value: '' },
+      { key: 'packageList', labelZh: '包装配件清单', placeholderZh: '如：主机 + Type-C 线 + 收纳包 + 说明书', value: '' },
+      { key: 'price', labelZh: '官方售价', placeholderZh: '如：¥899（留空则首屏不放假价签）', value: '' },
+      { key: 'warranty', labelZh: '质保售后政策', placeholderZh: '如：1 年官方质保 · 7 天无理由', value: '' },
     ];
     extraAssets = [
-      { slotKey: 'SIZE_CHART', labelZh: '实测尺寸 / 接口图', hintZh: '可选：未传则自动生成工程标尺规格图' },
+      { slotKey: 'SIZE_CHART', labelZh: '实测尺寸 / 接口图', hintZh: '可选：有真实接口或结构尺寸图可直接上传' },
       { slotKey: 'DETAIL_CERT', labelZh: '核心结构 / 认证图', hintZh: '可选：有声学曲线或 3C 认证图可补传' },
       { slotKey: 'GIFT_BOX', labelZh: '全家福 / 包装图', hintZh: '可选：未传则由影棚自动生成开箱图' },
     ];
-    summaryZh = `准备为你搭建 **${brief.productName}** 商业详情页。请先核对核心性能、尺寸和质保信息（可顺手补传实测结构图），确认后我将按品牌 DNA 逐屏动效搭建。`;
+    summaryZh = `数码家电参数容不得半点瞎编！生成 **${brief.productName}** 原创详情页前，请先填一下你确认的**核心配置、真实尺寸/重量、配件和售价**；**暂缺的参数直接留空，AI 绝不虚构数字**。`;
   } else if (isTeaFood) {
     fields = [
-      { key: 'dimensions', labelZh: '净含量 / 盒装规格', placeholderZh: '如：250g（5g×50 独立小泡）', value: '礼盒精装 · 独立锁鲜包装' },
-      { key: 'origin', labelZh: '产地与原料等级', placeholderZh: '如：核心产区明前头采', value: brief.metalLabel || '核心产区甄选原料' },
-      { key: 'flavor', labelZh: '风味口感描述', placeholderZh: '如：花香清雅、回甘持久', value: brief.gemstoneSummary || '清雅甘醇、余韵悠长' },
-      { key: 'shelfLife', labelZh: '保质期与储存方式', placeholderZh: '如：18 个月 · 阴凉干燥避光密封', value: '18 个月 · 密封避光干燥保存' },
-      { key: 'painPoint', labelZh: '主打送礼/自饮场景', placeholderZh: '如：商务伴手礼 / 节庆走亲访友', value: '自饮雅赏与体面节庆礼赠' },
+      { key: 'origin', labelZh: '真实产地与原料', placeholderZh: '如：核心产区明前头采（留空绝不杜撰）', value: '' },
+      { key: 'dimensions', labelZh: '净含量 / 规格', placeholderZh: '如：250g（5g×50 独立小泡）', value: '' },
+      { key: 'flavor', labelZh: '风味口感描述', placeholderZh: '如：花香清雅、回甘持久', value: '' },
+      { key: 'shelfLife', labelZh: '保质期与储存', placeholderZh: '如：18 个月 · 阴凉干燥避光密封', value: '' },
+      { key: 'price', labelZh: '官方售价', placeholderZh: '如：¥268（留空则首屏不放假价签）', value: '' },
+      { key: 'painPoint', labelZh: '主打送礼/自饮场景', placeholderZh: '如：商务伴手礼 / 节庆走亲访友', value: '' },
     ];
     extraAssets = [
-      { slotKey: 'SIZE_CHART', labelZh: '礼盒尺寸 / 冲泡图', hintZh: '可选：未传则自动生成标尺规格展示' },
-      { slotKey: 'DETAIL_CERT', labelZh: '检测报告 / 干茶实拍', hintZh: '可选：提升信任转化' },
+      { slotKey: 'SIZE_CHART', labelZh: '礼盒尺寸 / 冲泡图', hintZh: '可选：有真实泡开或礼盒尺寸图可直接补传' },
+      { slotKey: 'DETAIL_CERT', labelZh: '检测报告 / 干茶实拍', hintZh: '可选：真实检验证书大幅提升下单信任' },
       { slotKey: 'GIFT_BOX', labelZh: '手提袋 / 礼盒实拍', hintZh: '可选：未传则由影棚自动拍摄礼赠图' },
     ];
-    summaryZh = `准备为你搭建 **${brief.productName}** 高转化详情页。请先确认净含量、原料风味与礼赠卖点，确认后立即按品牌 DNA 逐屏动效搭建。`;
+    summaryZh = `搭建 **${brief.productName}** 原创详情页前，请先核实**真实产地、净含量、保质期与售价**，防止 AI 猜错克数或产地；**没有的直接留空，留空项 AI 绝不杜撰**。`;
   } else {
-    // Jewelry / Fashion Accessories (default high-precision set)
-    const sizeMm = brief.estimatedSizeMm || 18;
+    // Jewelry / Fashion Accessories (strict zero-fabrication)
     const isNecklace = brief.category === 'necklace' || /链|坠|颈/.test(probe);
     fields = [
       {
+        key: 'material',
+        labelZh: '真实材质 / 工艺',
+        placeholderZh: '如：S925纯银镀白金 / 18K金 / 黄铜镶锆石（看图无法确认，留空绝不杜撰）',
+        value: '',
+      },
+      {
         key: 'dimensions',
-        labelZh: isNecklace ? '主珠 / 吊坠尺寸' : '主体实测尺寸',
-        placeholderZh: '如：大漆主珠约 18mm，流苏长约 4.5cm',
-        value: `主体约 ${sizeMm}mm`,
+        labelZh: isNecklace ? '吊坠 / 主珠实测尺寸' : '主体实测尺寸',
+        placeholderZh: isNecklace
+          ? '如：主珠直径 16mm、流苏长 4cm（留空则不画假标尺）'
+          : '如：戒面宽 4.5mm / 直径 16mm（留空则不画假标尺）',
+        value: '',
       },
       {
         key: 'chainLength',
-        labelZh: isNecklace ? '链长与佩戴位置' : '适配尺寸 / 规格',
-        placeholderZh: isNecklace ? '如：总长约 68cm（毛衣链/可调节）' : '如：手围 14-17cm 可调',
-        value: isNecklace ? '总长约 68cm（过锁骨优雅垂坠）' : '常规舒适比例 · 可微调',
+        labelZh: isNecklace ? '链长 / 调节范围' : '圈口 / 佩戴规格',
+        placeholderZh: isNecklace
+          ? '如：链长 45+5cm 可调节（留空不写数字）'
+          : '如：美码 6-8 号 / 开口可调节（留空不写数字）',
+        value: '',
       },
       {
         key: 'weight',
-        labelZh: '成品克重',
-        placeholderZh: '如：约 26g（久戴不累颈）',
-        value: '轻盈克重 · 久戴无压感',
+        labelZh: '实测克重',
+        placeholderZh: '如：约 3.8g（选填，留空绝不瞎猜克重）',
+        value: '',
       },
       {
-        key: 'material',
-        labelZh: '材质与工艺背书',
-        placeholderZh: '如：天然犀皮大漆 + 古法厚金保色工艺',
-        value: brief.metalLabel || '甄选材质与手工精制',
+        key: 'price',
+        labelZh: '官方售价',
+        placeholderZh: '如：¥398 / ¥12,500（留空则首屏不放假价格牌）',
+        value: '',
       },
       {
         key: 'painPoint',
-        labelZh: '核心穿搭 / 送礼卖点',
-        placeholderZh: '如：新中式素衣通勤显贵气 · 礼盒直发',
-        value: '日常素衣通勤显贵气 · 新中式礼赠体面',
+        labelZh: '想突出的卖点 / 场景',
+        placeholderZh: '如：显手指修长 / 叠戴高级感 / 礼盒送人（选填）',
+        value: '',
       },
     ];
     extraAssets = [
-      { slotKey: 'SIZE_CHART', labelZh: '实测尺寸 / 参照对比图', hintZh: '可选：未传则用平拍图+工程双箭头标尺自动绘出' },
-      { slotKey: 'DETAIL_CERT', labelZh: '微距细节 / 材质证书图', hintZh: '可选：有权威检测证或实拍细节可直接嵌入' },
+      { slotKey: 'SIZE_CHART', labelZh: '实测尺寸 / 参照对比图', hintZh: '可选：有真实卡尺/尺码表图片可直接上传' },
+      { slotKey: 'DETAIL_CERT', labelZh: '微距细节 / 材质证书图', hintZh: '可选：有国检/GIA/材质证书可直接嵌入' },
       { slotKey: 'GIFT_BOX', labelZh: '真实礼盒包装图', hintZh: '可选：未传则由影棚按品牌 DNA 自动拍摄礼盒图' },
     ];
-    summaryZh = `为了做出真正对标**淘宝/天猫/抖音品牌大店**的详情页（不再是干巴巴的文档），我先向你反向采集 **${brief.productName}** 的关键决策信息：你可以把真实**尺寸、链长、克重**填准，手头有现成的**尺寸图/证书图/礼盒图**也可以直接补传——确认后我会在左侧一屏一屏实时动效搭建出来！`;
+    summaryZh = `动笔策划 **${brief.productName}** 的专属详情页前，我先跟你核实几个**光看图绝对猜不准的真实信息**（真实材质、精确尺寸、克重、售价），避免 AI 瞎编材质或毫米数！\n\n有准确数据的填一下就行；**暂时没有的直接留空——留空项我绝不杜撰，会自动按纯视觉美学与工艺质感来策划版式**！`;
   }
 
   const defaultChannel: DetailChannelStyle =
@@ -549,20 +840,27 @@ function buildFallbackPosterCopy(
  * Generates shared global CSS for the 750px full-bleed luxury e-commerce poster system,
  * strictly inheriting the locked Brand DNA palette, dark/light pacing & typography!
  */
-export function buildDetailPosterGlobalCss(theme: BrandPosterTheme): string {
+export function buildDetailPosterGlobalCss(
+  theme: BrandPosterTheme,
+  targetLangCode: ContentLanguageCode = 'zh',
+): string {
+  const langSpec = CONTENT_LANGUAGE_SPECS[targetLangCode] ?? CONTENT_LANGUAGE_SPECS.zh;
   return `
   :root {
     --paper-bg: ${theme.paperBg};
     --dark-bg: ${theme.darkBlockBg};
     --dark-ink: ${theme.darkBlockInk};
+    --dark-muted: ${theme.darkMutedInk};
     --tint-bg: ${theme.softTintBg};
     --ink: ${theme.primaryInk};
     --muted: ${theme.mutedInk};
-    --accent: ${theme.accent};
+    --accent: ${theme.accentOnDark};
+    --accent-dark: ${theme.accentOnDark};
+    --accent-light: ${theme.accentOnLight};
     --accent-ink: ${theme.accentInk};
     --seal: ${theme.sealColor};
-    --hairline: ${theme.isDarkBrand ? 'rgba(255,255,255,0.14)' : 'rgba(28,25,23,0.14)'};
-    --hairline-dark: rgba(245,239,228,0.18);
+    --hairline: rgba(24, 24, 27, 0.12);
+    --hairline-dark: rgba(250, 247, 242, 0.16);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -570,206 +868,228 @@ export function buildDetailPosterGlobalCss(theme: BrandPosterTheme): string {
     margin: 0 auto;
     background: var(--paper-bg);
     color: var(--ink);
-    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, sans-serif;
+    font-family: ${langSpec.fontFamily};
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
-  .serif { font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif; }
-  .v-rl { writing-mode: vertical-rl; text-orientation: upright; letter-spacing: 8px; }
+  .serif { font-family: ${targetLangCode === 'ja' ? '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", Georgia, serif' : targetLangCode === 'en' || targetLangCode === 'fr' || targetLangCode === 'de' || targetLangCode === 'es' ? '"Playfair Display", Georgia, "Times New Roman", serif' : '"Songti SC", "STSong", "Noto Serif SC", Georgia, serif'}; }
+  .v-rl { writing-mode: vertical-rl; text-orientation: upright; letter-spacing: 6px; }
+  .dp-brand-logo-wrap { display: inline-flex; align-items: center; gap: 12px; }
+  .dp-brand-logo { max-height: 40px; max-width: 168px; width: auto; height: auto; object-fit: contain; filter: drop-shadow(0 2px 8px rgba(0,0,0,0.32)); }
+  .dp-brand-logo-footer { max-height: 28px; max-width: 132px; width: auto; height: auto; object-fit: contain; }
   section.dp-sec { width: 750px; position: relative; overflow: hidden; display: block; }
   img.dp-img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
-  /* 01 FULL-BLEED MAGAZINE COVER HERO */
-  .dp-hero { height: 1020px; background: var(--dark-bg); }
+  /* 01 FULL-BLEED FLAGSHIP HERO (Unobstructed Center Product + Clean Bottom Editorial Lockup) */
+  .dp-hero { height: 1000px; background: var(--dark-bg); }
   .dp-hero-top {
-    position: absolute; top: 0; left: 0; right: 0; padding: 40px 44px 100px;
-    display: flex; justify-content: space-between; align-items: flex-start;
-    background: linear-gradient(180deg, rgba(16,14,12,0.52) 0%, rgba(16,14,12,0) 100%);
-    color: #FAF6EE;
+    position: absolute; top: 0; left: 0; right: 0; padding: 34px 44px 72px;
+    display: flex; justify-content: space-between; align-items: center; gap: 16px;
+    background: linear-gradient(180deg, rgba(14,11,10,0.62) 0%, rgba(14,11,10,0) 100%);
+    color: #FAF7F2;
   }
-  .dp-masthead { font-size: 16px; letter-spacing: 5px; font-weight: 600; opacity: 0.92; text-transform: uppercase; }
+  .dp-masthead { font-size: 13px; letter-spacing: 3px; font-weight: 600; opacity: 0.94; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 440px; }
+  .dp-hero-edition {
+    flex-shrink: 0; font-size: 12px; letter-spacing: 2px; color: var(--accent-dark);
+    border: 1px solid rgba(250,247,242,0.28); background: rgba(14,11,10,0.34);
+    padding: 5px 14px; backdrop-filter: blur(8px); white-space: nowrap;
+  }
   .dp-hero-vert {
-    font-size: 20px; color: rgba(250,246,238,0.92); padding-right: 12px;
-    border-right: 1px solid rgba(250,246,238,0.45); line-height: 1.4;
+    font-size: 18px; color: rgba(250,247,242,0.92); padding-right: 10px;
+    border-right: 1px solid rgba(250,247,242,0.45); line-height: 1.4;
   }
   .dp-hero-bottom {
-    position: absolute; bottom: 0; left: 0; right: 0; padding: 140px 48px 54px;
-    background: linear-gradient(0deg, rgba(18,15,12,0.88) 0%, rgba(18,15,12,0.52) 56%, rgba(18,15,12,0) 100%);
-    color: #FAF6EE;
+    position: absolute; bottom: 0; left: 0; right: 0; padding: 130px 44px 44px;
+    background: linear-gradient(0deg, rgba(14,11,10,0.94) 0%, rgba(14,11,10,0.72) 52%, rgba(14,11,10,0) 100%);
+    color: #FAF7F2;
   }
-  .dp-hero-tags { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+  .dp-hero-title {
+    font-size: 46px; font-weight: 700; letter-spacing: 3px; line-height: 1.24;
+    word-break: keep-all; overflow-wrap: anywhere; text-shadow: 0 2px 16px rgba(0,0,0,0.35);
+  }
+  .dp-hero-rule { width: 48px; height: 2px; background: var(--accent-dark); margin: 16px 0 14px; }
+  .dp-hero-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 22px; }
+  .dp-hero-left { min-width: 0; flex: 1; }
+  .dp-hero-sub { font-size: 18px; line-height: 1.58; color: rgba(250,247,242,0.86); }
+  .dp-hero-tags { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .dp-hero-tag {
-    font-size: 16px; letter-spacing: 1.5px; padding: 6px 16px;
-    border: 1px solid rgba(250,246,238,0.38); background: rgba(255,255,255,0.1);
-    backdrop-filter: blur(8px); color: #FAF6EE;
+    font-size: 13.5px; letter-spacing: 1px; padding: 4px 12px;
+    border: 1px solid rgba(250,247,242,0.3); background: rgba(255,255,255,0.08);
+    color: #FAF7F2; border-radius: 2px;
   }
-  .dp-hero-title { font-size: 58px; font-weight: 700; letter-spacing: 6px; line-height: 1.15; }
-  .dp-hero-rule { width: 56px; height: 2px; background: var(--accent); margin: 20px 0 18px; }
-  .dp-hero-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
-  .dp-hero-sub { font-size: 21px; line-height: 1.6; color: rgba(250,246,238,0.86); max-width: 470px; }
   .dp-price-stamp {
-    flex-shrink: 0; border: 1px solid var(--accent); background: rgba(182,141,82,0.18);
-    padding: 12px 24px; text-align: right;
+    flex-shrink: 0; border: 1px solid var(--accent-dark); background: rgba(14,11,10,0.68);
+    backdrop-filter: blur(8px); padding: 12px 22px; text-align: right; min-width: 158px;
   }
-  .dp-price-stamp small { display: block; font-size: 13px; letter-spacing: 3px; color: var(--accent); }
-  .dp-price-stamp strong { font-size: 34px; font-weight: 700; color: #FAF6EE; letter-spacing: 1px; }
+  .dp-price-stamp small { display: block; font-size: 11.5px; letter-spacing: 2.5px; color: var(--accent-dark); font-weight: 600; margin-bottom: 4px; }
+  .dp-price-stamp strong { font-size: 32px; font-weight: 700; color: #FFFFFF; letter-spacing: 1px; }
 
-  /* 02 HIGH-CONTRAST DARK EDITORIAL MANIFESTO & 3 VALUE PILLARS */
-  .dp-manifesto { background: var(--dark-bg); color: var(--dark-ink); padding: 76px 48px 80px; }
+  /* 02 DARK LUXURY 3-PILLAR VALUE CARDS (Scannable in 1 Glance — Zero Text Wall!) */
+  .dp-manifesto { background: var(--dark-bg); color: var(--dark-ink); padding: 64px 44px 68px; }
   .dp-watermark {
-    position: absolute; top: 24px; right: -20px; font-size: 112px; font-weight: 700;
-    letter-spacing: 8px; color: rgba(245,239,228,0.045); white-space: nowrap; pointer-events: none;
+    position: absolute; top: 20px; left: 44px; right: 44px; text-align: right; font-size: 80px; font-weight: 700;
+    letter-spacing: 6px; color: rgba(250,247,242,0.045); white-space: nowrap; overflow: hidden; pointer-events: none;
   }
-  .dp-man-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 32px; margin-bottom: 52px; }
-  .dp-man-title { font-size: 42px; font-weight: 700; letter-spacing: 4px; line-height: 1.28; }
-  .dp-man-quote { margin-top: 16px; font-size: 20px; line-height: 1.75; color: rgba(245,239,228,0.74); max-width: 530px; }
+  .dp-man-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 36px; }
+  .dp-kicker-dark { font-size: 12.5px; letter-spacing: 3.5px; color: var(--accent-dark); font-weight: 600; text-transform: uppercase; }
+  .dp-kicker { font-size: 12.5px; letter-spacing: 3.5px; color: var(--accent-light); font-weight: 700; text-transform: uppercase; }
+  .dp-man-title { font-size: 36px; font-weight: 700; letter-spacing: 2.5px; line-height: 1.28; margin-top: 10px; color: var(--dark-ink); }
+  .dp-man-quote { margin-top: 12px; font-size: 17.5px; line-height: 1.68; color: var(--dark-muted); max-width: 580px; }
   .dp-seal-box {
-    flex-shrink: 0; width: 46px; padding: 10px 0; border: 1.5px solid var(--seal);
-    color: var(--seal); font-size: 22px; font-weight: 700; text-align: center; line-height: 1.3;
+    flex-shrink: 0; width: 44px; padding: 9px 0; border: 1.5px solid var(--seal);
+    color: var(--seal); font-size: 20px; font-weight: 700; text-align: center; line-height: 1.3;
   }
-  .dp-val-list { border-top: 1px solid var(--hairline-dark); }
-  .dp-val-row {
-    display: grid; grid-template-columns: 88px 1fr; gap: 20px;
-    padding: 30px 0; border-bottom: 1px solid var(--hairline-dark); align-items: start;
+  .dp-val-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .dp-val-card {
+    background: rgba(255,255,255,0.045); border: 1px solid var(--hairline-dark);
+    border-top: 2px solid var(--accent-dark); padding: 24px 20px 26px;
+    display: flex; flex-direction: column; justify-content: flex-start;
   }
-  .dp-val-num { font-size: 42px; font-weight: 700; color: var(--accent); line-height: 1; }
-  .dp-val-meta { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
-  .dp-val-meta h3 { font-size: 26px; font-weight: 600; letter-spacing: 1px; color: var(--dark-ink); }
+  .dp-val-card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+  .dp-val-num { font-size: 30px; font-weight: 700; color: var(--accent-dark); line-height: 1; }
   .dp-val-badge {
-    font-size: 13px; letter-spacing: 2px; color: var(--accent);
-    border: 1px solid rgba(196,154,90,0.45); padding: 2px 10px;
+    font-size: 11px; letter-spacing: 1.5px; color: var(--accent-dark); font-weight: 600;
+    border: 1px solid rgba(223,190,122,0.4); padding: 2px 8px;
   }
-  .dp-val-row p { font-size: 19px; line-height: 1.65; color: rgba(245,239,228,0.72); }
+  .dp-val-card h3 { font-size: 20px; font-weight: 700; color: var(--dark-ink); line-height: 1.35; margin-bottom: 10px; }
+  .dp-val-card p { font-size: 15px; line-height: 1.65; color: var(--dark-muted); }
 
-  /* 03 MACRO ANATOMY POSTER WITH FLOATING LEADER-LINE CALLOUT PINS */
-  .dp-craft { background: var(--paper-bg); }
-  .dp-craft-head { padding: 66px 48px 34px; display: flex; justify-content: space-between; align-items: flex-end; }
-  .dp-kicker { font-size: 14px; letter-spacing: 4px; color: var(--accent); font-weight: 600; text-transform: uppercase; }
-  .dp-h2 { font-size: 40px; font-weight: 700; letter-spacing: 3px; margin-top: 10px; line-height: 1.2; }
-  .dp-lead { font-size: 19px; color: var(--muted); margin-top: 10px; line-height: 1.6; }
-  .dp-macro-stage { position: relative; width: 750px; height: 750px; background: var(--tint-bg); }
-  .dp-pin {
-    position: absolute; display: flex; align-items: center; gap: 10px;
-    transform: translateY(-50%); z-index: 3;
+  /* 03 GALLERY PAPER CRAFT ANATOMY (Unobstructed Macro + Structured 3-Point Breakdown!) */
+  .dp-craft { background: var(--paper-bg); color: var(--ink); }
+  .dp-craft-head { padding: 58px 44px 30px; }
+  .dp-h2 { font-size: 36px; font-weight: 700; letter-spacing: 2px; margin-top: 10px; line-height: 1.24; color: var(--ink); }
+  .dp-lead { font-size: 17px; color: var(--muted); margin-top: 10px; line-height: 1.6; max-width: 620px; }
+  .dp-macro-stage { position: relative; width: 750px; height: 640px; background: var(--tint-bg); overflow: hidden; }
+  .dp-anatomy-bar {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    background: #FFFFFF; border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline);
   }
-  .dp-pin-dot {
-    width: 18px; height: 18px; border-radius: 999px; background: #FAF6EE;
-    border: 4px solid var(--accent); box-shadow: 0 0 0 6px rgba(196,154,90,0.28);
-    flex-shrink: 0;
+  .dp-anatomy-item { padding: 24px 22px; border-right: 1px solid var(--hairline); }
+  .dp-anatomy-item:last-child { border-right: none; }
+  .dp-anatomy-idx {
+    display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 2px;
+    color: var(--accent-light); margin-bottom: 8px;
   }
-  .dp-pin-line { width: 34px; height: 1.5px; background: rgba(250,246,238,0.9); flex-shrink: 0; }
-  .dp-pin-card {
-    background: rgba(22,19,16,0.82); backdrop-filter: blur(8px);
-    border-left: 2.5px solid var(--accent); padding: 10px 16px; color: #FAF6EE;
-    max-width: 240px;
-  }
-  .dp-pin-card strong { display: block; font-size: 19px; font-weight: 600; letter-spacing: 1px; }
-  .dp-pin-card span { display: block; font-size: 15px; color: rgba(250,246,238,0.78); margin-top: 3px; }
+  .dp-anatomy-item strong { display: block; font-size: 18px; font-weight: 700; color: var(--ink); line-height: 1.35; }
+  .dp-anatomy-item span { display: block; font-size: 14.5px; color: var(--muted); margin-top: 6px; line-height: 1.55; }
   .dp-craft-strip {
     display: grid; grid-template-columns: 1fr 1fr;
-    background: var(--tint-bg); border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline);
+    background: var(--tint-bg); border-bottom: 1px solid var(--hairline);
   }
-  .dp-craft-cell { padding: 28px 40px; }
+  .dp-craft-cell { padding: 24px 44px; }
   .dp-craft-cell:first-child { border-right: 1px solid var(--hairline); }
-  .dp-craft-cell small { display: block; font-size: 14px; letter-spacing: 3px; color: var(--muted); margin-bottom: 6px; }
-  .dp-craft-cell strong { font-size: 21px; line-height: 1.45; color: var(--ink); }
+  .dp-craft-cell small { display: block; font-size: 12.5px; letter-spacing: 2.5px; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
+  .dp-craft-cell strong { font-size: 18px; line-height: 1.48; color: var(--ink); font-weight: 700; }
 
-  /* 04 ASYMMETRIC MAGAZINE LOOKBOOK SPREAD */
-  .dp-lookbook { background: var(--paper-bg); padding-top: 64px; }
-  .dp-look-grid { display: grid; grid-template-columns: 510px 240px; min-height: 680px; }
-  .dp-look-photo { position: relative; height: 680px; overflow: hidden; }
-  .dp-look-aside {
-    background: var(--tint-bg); padding: 42px 28px;
-    display: flex; flex-direction: column; justify-content: space-between; align-items: center;
-    border-left: 1px solid var(--hairline);
+  /* 04 FULL-BLEED 750px EDITORIAL LOOKBOOK (Maximum Visual Impact — No Wasted Narrow Split!) */
+  .dp-lookbook { background: var(--paper-bg); color: var(--ink); padding-top: 58px; }
+  .dp-look-head { padding: 0 44px 28px; }
+  .dp-look-story-top { margin-top: 12px; font-size: 17px; color: var(--muted); line-height: 1.65; max-width: 640px; }
+  .dp-look-photo-full { position: relative; width: 750px; height: 780px; overflow: hidden; background: var(--tint-bg); }
+  .dp-look-caption-pill {
+    position: absolute; right: 28px; bottom: 24px;
+    background: rgba(20,18,17,0.82); backdrop-filter: blur(8px);
+    border-left: 2.5px solid var(--accent-dark); color: #FAF7F2;
+    padding: 10px 18px; font-size: 15px; letter-spacing: 2px; font-weight: 600;
   }
-  .dp-look-vert { font-size: 24px; color: var(--ink); font-weight: 600; line-height: 1.5; }
-  .dp-look-note { font-size: 17px; color: var(--muted); line-height: 1.75; text-align: left; }
   .dp-occ-bar {
     display: grid; grid-template-columns: repeat(3, 1fr);
     background: var(--dark-bg); color: var(--dark-ink);
   }
-  .dp-occ-item { padding: 28px 24px; border-right: 1px solid var(--hairline-dark); }
+  .dp-occ-item { padding: 26px 24px; border-right: 1px solid var(--hairline-dark); }
   .dp-occ-item:last-child { border-right: none; }
-  .dp-occ-item strong { display: block; font-size: 19px; color: var(--accent); letter-spacing: 1px; margin-bottom: 6px; }
-  .dp-occ-item span { font-size: 16px; color: rgba(245,239,228,0.8); line-height: 1.5; }
+  .dp-occ-item strong { display: block; font-size: 17.5px; color: var(--accent-dark); font-weight: 700; letter-spacing: 1px; margin-bottom: 7px; }
+  .dp-occ-item span { font-size: 14.5px; color: var(--dark-muted); line-height: 1.55; }
 
-  /* 05 VISUAL DIMENSION RULER BLUEPRINT + SWISS SPEC WALL */
-  .dp-dim { background: var(--paper-bg); padding: 68px 0 64px; }
-  .dp-dim-head { padding: 0 48px 30px; display: flex; justify-content: space-between; align-items: baseline; }
-  .dp-ruler-stage {
-    position: relative; width: 750px; height: 560px; background: var(--tint-bg);
-    border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline);
+  /* 05 SWISS GALLERY DIMENSION BLUEPRINT + SPEC SHEET (Pure Legibility & Rational Trust) */
+  .dp-dim { background: #FFFFFF; color: var(--ink); padding: 60px 0 60px; }
+  .dp-dim-head { padding: 0 44px 26px; display: flex; justify-content: space-between; align-items: baseline; }
+  .dp-ruler-frame {
+    position: relative; margin: 0 44px; width: 662px; height: 470px;
+    border-radius: 14px; overflow: hidden; background: var(--tint-bg);
+    border: 1px solid var(--hairline); box-shadow: 0 10px 28px rgba(24,24,27,0.06);
   }
   .dp-ruler-top {
-    position: absolute; top: 34px; left: 170px; right: 170px;
+    position: absolute; top: 16px; left: 54px; right: 54px;
     display: flex; align-items: center; gap: 10px; z-index: 3;
   }
-  .dp-ruler-line-h { flex: 1; height: 1.5px; background: #18181B; position: relative; }
+  .dp-ruler-line-h {
+    flex: 1; height: 2px; background: rgba(255,255,255,0.92);
+    box-shadow: 0 1px 4px rgba(0,0,0,0.65); position: relative;
+  }
   .dp-ruler-line-h::before, .dp-ruler-line-h::after {
-    content: ""; position: absolute; top: -5px; width: 1.5px; height: 11px; background: #18181B;
+    content: ""; position: absolute; top: -5px; width: 2px; height: 12px;
+    background: rgba(255,255,255,0.92); box-shadow: 0 1px 4px rgba(0,0,0,0.65);
   }
   .dp-ruler-line-h::before { left: 0; }
   .dp-ruler-line-h::after { right: 0; }
   .dp-ruler-pill {
-    background: rgba(24,24,27,0.88); color: #FAF6EE; padding: 6px 16px;
-    font-size: 16px; font-weight: 600; letter-spacing: 1px; white-space: nowrap;
+    background: rgba(20,20,22,0.88); color: #FFFFFF; padding: 6px 15px; border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.28); font-size: 14.5px; font-weight: 600;
+    letter-spacing: 0.8px; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,0.28);
   }
   .dp-ruler-side {
-    position: absolute; top: 96px; bottom: 84px; right: 16px;
+    position: absolute; top: 72px; bottom: 38px; right: 18px;
     display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 3;
   }
   .dp-ruler-side .dp-ruler-pill {
-    max-width: 144px; white-space: normal; text-align: center;
-    font-size: 15px; line-height: 1.35; padding: 6px 12px;
+    max-width: 196px; white-space: nowrap; text-align: center;
+    font-size: 13px; line-height: 1.35; padding: 6px 13px; border-radius: 999px;
   }
-  .dp-ruler-line-v { flex: 1; width: 1.5px; background: #18181B; position: relative; }
+  .dp-ruler-line-v {
+    flex: 1; width: 2px; background: rgba(255,255,255,0.92);
+    box-shadow: 0 1px 4px rgba(0,0,0,0.65); position: relative;
+  }
   .dp-ruler-line-v::before, .dp-ruler-line-v::after {
-    content: ""; position: absolute; left: -5px; height: 1.5px; width: 11px; background: #18181B;
+    content: ""; position: absolute; left: -5px; height: 2px; width: 12px;
+    background: rgba(255,255,255,0.92); box-shadow: 0 1px 4px rgba(0,0,0,0.65);
   }
   .dp-ruler-line-v::before { top: 0; }
   .dp-ruler-line-v::after { bottom: 0; }
-  .dp-ruler-note { padding: 14px 48px 0; font-size: 15px; color: var(--muted); }
+  .dp-ruler-note { padding: 14px 44px 0; font-size: 13.5px; color: var(--muted); }
   .dp-spec-grid {
-    margin: 34px 48px 0; border-top: 1.5px solid var(--ink);
+    margin: 28px 44px 0; border-top: 2px solid var(--ink);
     display: grid; grid-template-columns: 1fr 1fr;
   }
   .dp-spec-cell {
-    padding: 20px 18px 20px 0; border-bottom: 1px solid var(--hairline);
+    padding: 18px 18px 18px 0; border-bottom: 1px solid var(--hairline);
   }
   .dp-spec-cell:nth-child(2n) { padding-left: 24px; padding-right: 0; border-left: 1px solid var(--hairline); }
-  .dp-spec-cell small { display: block; font-size: 14px; letter-spacing: 2px; color: var(--muted); margin-bottom: 6px; }
-  .dp-spec-cell strong { font-size: 20px; font-weight: 600; color: var(--ink); line-height: 1.45; }
+  .dp-spec-cell small { display: block; font-size: 12.5px; letter-spacing: 1.5px; color: var(--muted); font-weight: 600; margin-bottom: 5px; }
+  .dp-spec-cell strong { font-size: 18px; font-weight: 700; color: var(--ink); line-height: 1.45; }
   .dp-care-strip {
-    margin: 28px 48px 0; padding: 18px 22px; background: var(--tint-bg);
-    border-left: 3px solid var(--accent); font-size: 16px; color: var(--muted); line-height: 1.65;
+    margin: 26px 44px 0; padding: 18px 22px; background: var(--tint-bg);
+    border-left: 3.5px solid var(--accent-light); font-size: 14.5px; color: #3F3F46; line-height: 1.65;
   }
 
-  /* 06 FULL-BLEED GIFT RITUAL + UNOBSTRUCTED PHOTO + BRAND SEAL ASSURANCE */
-  .dp-gift { background: var(--dark-bg); color: #FAF6EE; }
-  .dp-gift-photo { position: relative; width: 750px; height: 540px; overflow: hidden; }
+  /* 06 FULL-BLEED GIFT RITUAL + BORDERED GUARANTEE CARDS + BRAND COLOPHON */
+  .dp-gift { background: var(--dark-bg); color: var(--dark-ink); }
+  .dp-gift-photo { position: relative; width: 750px; height: 500px; overflow: hidden; }
   .dp-gift-photo::after {
-    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 110px;
-    background: linear-gradient(180deg, rgba(28,25,23,0) 0%, var(--dark-bg) 100%);
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 120px;
+    background: linear-gradient(180deg, rgba(20,18,17,0) 0%, var(--dark-bg) 100%);
     pointer-events: none;
   }
-  .dp-gift-body { padding: 28px 48px 56px; background: var(--dark-bg); position: relative; z-index: 2; }
-  .dp-gift-title { font-size: 40px; font-weight: 700; letter-spacing: 4px; margin-top: 8px; }
-  .dp-gift-sub { font-size: 19px; color: rgba(250,246,238,0.82); margin-top: 10px; line-height: 1.6; max-width: 620px; }
+  .dp-gift-body { padding: 24px 44px 54px; background: var(--dark-bg); position: relative; z-index: 2; }
+  .dp-gift-title { font-size: 36px; font-weight: 700; letter-spacing: 3px; margin-top: 8px; color: var(--dark-ink); }
+  .dp-gift-sub { font-size: 17.5px; color: var(--dark-muted); margin-top: 10px; line-height: 1.6; max-width: 620px; }
   .dp-trust-row {
-    margin-top: 32px; display: grid; grid-template-columns: repeat(3, 1fr);
-    border-top: 1px solid rgba(250,246,238,0.28); border-bottom: 1px solid rgba(250,246,238,0.28);
+    margin-top: 30px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px;
   }
-  .dp-trust-cell { padding: 22px 14px; text-align: center; border-right: 1px solid rgba(250,246,238,0.2); }
-  .dp-trust-cell:last-child { border-right: none; }
-  .dp-trust-cell strong { display: block; font-size: 21px; color: var(--accent); letter-spacing: 2px; margin-bottom: 6px; }
-  .dp-trust-cell span { font-size: 15px; color: rgba(250,246,238,0.8); }
+  .dp-trust-cell {
+    padding: 20px 12px; text-align: center;
+    background: rgba(255,255,255,0.045); border: 1px solid var(--hairline-dark);
+  }
+  .dp-trust-cell strong { display: block; font-size: 18px; color: var(--accent-dark); font-weight: 700; letter-spacing: 1.5px; margin-bottom: 7px; }
+  .dp-trust-cell span { display: block; font-size: 13px; color: var(--dark-muted); line-height: 1.55; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
   .dp-colophon {
-    margin-top: 28px; display: flex; justify-content: space-between; align-items: center;
-    font-size: 15px; letter-spacing: 4px; color: rgba(250,246,238,0.68);
+    margin-top: 32px; padding-top: 22px; border-top: 1px solid var(--hairline-dark);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 14px; letter-spacing: 3px; color: rgba(250,247,242,0.72);
   }
   .dp-seal-mini {
-    border: 1.5px solid var(--seal); color: var(--seal); background: rgba(158,62,47,0.12);
-    padding: 4px 10px; font-size: 16px; font-weight: 700; letter-spacing: 3px;
+    border: 1.5px solid var(--seal); color: var(--seal); background: rgba(223,190,122,0.08);
+    padding: 4px 10px; font-size: 14px; font-weight: 700; letter-spacing: 2.5px;
   }
 `;
 }
@@ -778,31 +1098,48 @@ export function renderDetailSectionBlocks(
   brief: ProductAnalysisBrief,
   copy: StructuredPosterCopy,
   theme: BrandPosterTheme,
+  targetLangCode: ContentLanguageCode = 'zh',
 ): DetailPageSectionBlock[] {
+  const chrome = getDetailChromeLabels(targetLangCode);
+  const showHeroLogo = Boolean(
+    theme.brandLogoDataUrl &&
+      (theme.logoPlacement === 'corner_subtle' || theme.logoPlacement === 'all_main_subtle'),
+  );
+  const showFooterLogo = Boolean(theme.brandLogoDataUrl && theme.logoPlacement !== 'none');
+  const colophonBrandText =
+    targetLangCode === 'zh' || targetLangCode === 'zh-TW'
+      ? `${theme.brandEnglishName || theme.brandName} · ${theme.brandSloganZh || theme.tagline}`
+      : `${theme.brandEnglishName || copy.heroEyebrow}`;
+
   const sections: DetailPageSectionBlock[] = [
     {
       id: 'kv_banner',
       order: 1,
       titleZh: '01 首屏视觉封面',
-      subtitleZh: '满幅 KV 大片 · 3 秒定调品牌溢价',
+      subtitleZh: '满幅 KV 大片 · 零遮挡主视觉 + 品牌价签',
       slotKey: 'PHOTO_HERO',
       status: 'done',
       html: `<section class="dp-sec dp-hero" data-module="kv_banner" data-title="01 首屏视觉封面">
   <img class="dp-img" src="{{PHOTO_HERO}}" alt="${escHtml(brief.productName)}" />
   <div class="dp-hero-top">
-    <div class="dp-masthead">${escHtml(copy.heroEyebrow)}</div>
-    <div class="serif v-rl dp-hero-vert">${escHtml(copy.heroVerticalPoetry)}</div>
+    <div class="dp-brand-logo-wrap">
+      ${showHeroLogo ? `<img class="dp-brand-logo" src="${theme.brandLogoDataUrl}" alt="${escHtml(theme.brandEnglishName || theme.brandName)}" />` : ''}
+      <div class="dp-masthead">${escHtml(copy.heroEyebrow)}</div>
+    </div>
+    ${theme.isOriental ? `<div class="serif v-rl dp-hero-vert">${escHtml(copy.heroVerticalPoetry)}</div>` : `<div class="dp-hero-edition">${escHtml(copy.manifestoWatermarkEn || 'ATELIER EDITION')}</div>`}
   </div>
   <div class="dp-hero-bottom">
-    <div class="dp-hero-tags">
-      ${copy.heroTags.slice(0, 3).map((t) => `<span class="dp-hero-tag">${escHtml(t)}</span>`).join('')}
-    </div>
     <h1 class="serif dp-hero-title">${escHtml(copy.heroHeadline)}</h1>
     <div class="dp-hero-rule"></div>
     <div class="dp-hero-foot">
-      <p class="dp-hero-sub">${escHtml(copy.heroSubhead)}</p>
+      <div class="dp-hero-left">
+        <p class="dp-hero-sub">${escHtml(copy.heroSubhead)}</p>
+        <div class="dp-hero-tags">
+          ${copy.heroTags.slice(0, 3).map((t) => `<span class="dp-hero-tag">${escHtml(t)}</span>`).join('')}
+        </div>
+      </div>
       <div class="dp-price-stamp">
-        <small>OFFICIAL PRICE</small>
+        <small>${escHtml(chrome.officialPrice)}</small>
         <strong class="serif">${escHtml(copy.priceDisplay)}</strong>
       </div>
     </div>
@@ -812,32 +1149,30 @@ export function renderDetailSectionBlocks(
     {
       id: 'brand_manifesto',
       order: 2,
-      titleZh: '02 撞色卖点主张',
-      subtitleZh: '深色情绪撞色 · 三大核心下单理由',
+      titleZh: '02 核心卖点三支柱',
+      subtitleZh: '深色品牌撞色 · 三列高转化卡片一眼扫完',
       status: 'done',
-      html: `<section class="dp-sec dp-manifesto" data-module="brand_manifesto" data-title="02 撞色卖点主张">
+      html: `<section class="dp-sec dp-manifesto" data-module="brand_manifesto" data-title="02 核心卖点三支柱">
   <div class="serif dp-watermark">${escHtml(copy.manifestoWatermarkEn)}</div>
   <div class="dp-man-top">
     <div>
-      <div class="dp-kicker">WHY THIS PIECE / 核心主张</div>
+      <div class="dp-kicker-dark">${escHtml(chrome.whyThisPiece)}</div>
       <h2 class="serif dp-man-title">${escHtml(copy.manifestoTitle)}</h2>
       <p class="dp-man-quote">${escHtml(copy.manifestoQuote)}</p>
     </div>
-    <div class="serif dp-seal-box">${escHtml(copy.sealChars)}</div>
+    ${theme.isOriental ? `<div class="serif dp-seal-box">${escHtml(copy.sealChars)}</div>` : ''}
   </div>
-  <div class="dp-val-list">
+  <div class="dp-val-cards">
     ${copy.sellingPoints
       .slice(0, 3)
       .map(
-        (sp, i) => `<div class="dp-val-row">
-      <div class="serif dp-val-num">0${i + 1}</div>
-      <div>
-        <div class="dp-val-meta">
-          <h3>${escHtml(sp.title)}</h3>
-          <span class="dp-val-badge">${escHtml(sp.metric)}</span>
-        </div>
-        <p>${escHtml(sp.desc)}</p>
+        (sp, i) => `<div class="dp-val-card">
+      <div class="dp-val-card-head">
+        <div class="serif dp-val-num">0${i + 1}</div>
+        <span class="dp-val-badge">${escHtml(sp.metric)}</span>
       </div>
+      <h3>${escHtml(sp.title)}</h3>
+      <p>${escHtml(sp.desc)}</p>
     </div>`,
       )
       .join('\n    ')}
@@ -847,47 +1182,46 @@ export function renderDetailSectionBlocks(
     {
       id: 'craft_callout',
       order: 3,
-      titleZh: '03 工艺解剖标注',
-      subtitleZh: '120mm 微距 + 引线圆点实景标注',
+      titleZh: '03 工艺微距解剖',
+      subtitleZh: '满幅无遮挡微距 + 三大工艺结构拆解栏',
       slotKey: 'PHOTO_MACRO',
       status: 'done',
-      html: `<section class="dp-sec dp-craft" data-module="craft_callout" data-title="03 工艺解剖标注">
+      html: `<section class="dp-sec dp-craft" data-module="craft_callout" data-title="03 工艺微距解剖">
   <div class="dp-craft-head">
-    <div>
-      <div class="dp-kicker">${escHtml(copy.craftEyebrow)}</div>
-      <h2 class="serif dp-h2">${escHtml(copy.craftTitle)}</h2>
-      <p class="dp-lead">${escHtml(copy.craftLead)}</p>
-    </div>
+    <div class="dp-kicker">${escHtml(hasWrongLanguageLeak(copy.craftEyebrow || '', targetLangCode) ? chrome.craftKicker : copy.craftEyebrow || chrome.craftKicker)}</div>
+    <h2 class="serif dp-h2">${escHtml(copy.craftTitle)}</h2>
+    <p class="dp-lead">${escHtml(copy.craftLead)}</p>
   </div>
   <div class="dp-macro-stage">
     <img class="dp-img" src="{{PHOTO_MACRO}}" alt="${escHtml(brief.productName)} 工艺微距" />
+  </div>
+  <div class="dp-anatomy-bar">
     ${copy.calloutPins
       .slice(0, 3)
-      .map((pin) => {
-        const isRight = pin.align === 'right';
-        const posStyle = isRight
-          ? `top:${Math.min(82, Math.max(18, pin.yPct))}%;right:28px;flex-direction:row-reverse;`
-          : `top:${Math.min(82, Math.max(18, pin.yPct))}%;left:28px;`;
-        return `<div class="dp-pin" style="${posStyle}">
-      <div class="dp-pin-card">
-        <strong>${escHtml(pin.label)}</strong>
-        <span>${escHtml(pin.sub)}</span>
-      </div>
-      <div class="dp-pin-line"></div>
-      <div class="dp-pin-dot"></div>
-    </div>`;
-      })
+      .map(
+        (pin, i) => `<div class="dp-anatomy-item">
+      <span class="dp-anatomy-idx">DETAIL 0${i + 1}</span>
+      <strong>${escHtml(pin.label)}</strong>
+      <span>${escHtml(pin.sub)}</span>
+    </div>`,
+      )
       .join('\n    ')}
   </div>
   <div class="dp-craft-strip">
     ${copy.craftMetrics
       .slice(0, 2)
-      .map(
-        (m) => `<div class="dp-craft-cell">
-      <small>${escHtml(m.label)}</small>
+      .map((m, idx) => {
+        const cleanLabel =
+          hasWrongLanguageLeak(m.label || '', targetLangCode)
+            ? idx === 0
+              ? chrome.craftMaterialLabel
+              : chrome.craftSpecLabel
+            : m.label || (idx === 0 ? chrome.craftMaterialLabel : chrome.craftSpecLabel);
+        return `<div class="dp-craft-cell">
+      <small>${escHtml(cleanLabel)}</small>
       <strong>${escHtml(m.value)}</strong>
-    </div>`,
-      )
+    </div>`;
+      })
       .join('\n    ')}
   </div>
 </section>`,
@@ -895,35 +1229,33 @@ export function renderDetailSectionBlocks(
     {
       id: 'lookbook_scene',
       order: 4,
-      titleZh: '04 杂志穿搭场景',
-      subtitleZh: '锁实拍比例 · 不对称场景氛围拼版',
+      titleZh: '04 满幅佩戴种草',
+      subtitleZh: '750px 满幅真人实拍 + 三场景穿搭指南',
       slotKey: 'PHOTO_WEARING',
       status: 'done',
-      html: `<section class="dp-sec dp-lookbook" data-module="lookbook_scene" data-title="04 杂志穿搭场景">
-  <div class="dp-dim-head">
-    <div>
-      <div class="dp-kicker">LOOKBOOK / 实拍佩戴氛围</div>
-      <h2 class="serif dp-h2">${escHtml(copy.lookbookTitle)}</h2>
-    </div>
+      html: `<section class="dp-sec dp-lookbook" data-module="lookbook_scene" data-title="04 满幅佩戴种草">
+  <div class="dp-look-head">
+    <div class="dp-kicker">${escHtml(chrome.lookbookKicker)}</div>
+    <h2 class="serif dp-h2">${escHtml(copy.lookbookTitle)}</h2>
+    <p class="dp-look-story-top">${escHtml(copy.lookbookStory)}</p>
   </div>
-  <div class="dp-look-grid">
-    <div class="dp-look-photo">
-      <img class="dp-img" src="{{PHOTO_WEARING}}" alt="${escHtml(brief.productName)} 上身场景" />
-    </div>
-    <div class="dp-look-aside">
-      <div class="serif v-rl dp-look-vert">${escHtml(copy.lookbookVerticalLine)}</div>
-      <p class="dp-look-note">${escHtml(copy.lookbookStory)}</p>
-    </div>
+  <div class="dp-look-photo-full">
+    <img class="dp-img" src="{{PHOTO_WEARING}}" alt="${escHtml(brief.productName)} 上身场景" />
+    ${copy.lookbookVerticalLine ? `<div class="serif dp-look-caption-pill">${escHtml(copy.lookbookVerticalLine)}</div>` : ''}
   </div>
   <div class="dp-occ-bar">
     ${copy.occasions
       .slice(0, 3)
-      .map(
-        (o) => `<div class="dp-occ-item">
-      <strong>${escHtml(o.tag)}</strong>
+      .map((o, idx) => {
+        const cleanTag =
+          hasWrongLanguageLeak(o.tag || '', targetLangCode)
+            ? chrome.defaultOccasionTags[idx] ?? chrome.defaultOccasionTags[0]
+            : o.tag || chrome.defaultOccasionTags[idx] || '';
+        return `<div class="dp-occ-item">
+      <strong>${escHtml(cleanTag)}</strong>
       <span>${escHtml(o.tip)}</span>
-    </div>`,
-      )
+    </div>`;
+      })
       .join('\n    ')}
   </div>
 </section>`,
@@ -931,18 +1263,18 @@ export function renderDetailSectionBlocks(
     {
       id: 'dimension_spec',
       order: 5,
-      titleZh: '05 尺寸标尺规格',
-      subtitleZh: '工程双箭头实测标尺 + 极简参数墙',
+      titleZh: '05 瑞士白底尺寸参数',
+      subtitleZh: '双色高对比标尺蓝图 + 极简参数表格墙',
       slotKey: 'PHOTO_SPEC',
       status: 'done',
-      html: `<section class="dp-sec dp-dim" data-module="dimension_spec" data-title="05 尺寸标尺规格">
+      html: `<section class="dp-sec dp-dim" data-module="dimension_spec" data-title="05 瑞士白底尺寸参数">
   <div class="dp-dim-head">
     <div>
-      <div class="dp-kicker">DIMENSIONS &amp; SPECS / 实测尺寸参数</div>
+      <div class="dp-kicker">${escHtml(chrome.dimensionsKicker)}</div>
       <h2 class="serif dp-h2">${escHtml(copy.dimensionTitle)}</h2>
     </div>
   </div>
-  <div class="dp-ruler-stage">
+  <div class="dp-ruler-frame">
     <img class="dp-img" src="{{PHOTO_SPEC}}" alt="${escHtml(brief.productName)} 尺寸平拍" />
     <div class="dp-ruler-top">
       <div class="dp-ruler-line-h"></div>
@@ -955,7 +1287,7 @@ export function renderDetailSectionBlocks(
       <div class="dp-ruler-line-v"></div>
     </div>
   </div>
-  <p class="dp-ruler-note">※ ${escHtml(copy.rulerNote)}</p>
+  <p class="dp-ruler-note">${escHtml(chrome.rulerPrefix)}${escHtml(String(copy.rulerNote || '').replace(/^[※*・•\s]+/, ''))}</p>
   <div class="dp-spec-grid">
     ${copy.specRows
       .map(
@@ -972,16 +1304,16 @@ export function renderDetailSectionBlocks(
     {
       id: 'gift_assurance',
       order: 6,
-      titleZh: '06 礼盒印章保障',
-      subtitleZh: '满幅开箱仪式感 · 三重售后背书',
+      titleZh: '06 礼盒开箱与保障',
+      subtitleZh: '满幅礼盒仪式感 · 三重信任卡与品牌落款',
       slotKey: 'PHOTO_GIFT',
       status: 'done',
-      html: `<section class="dp-sec dp-gift" data-module="gift_assurance" data-title="06 礼盒印章保障">
+      html: `<section class="dp-sec dp-gift" data-module="gift_assurance" data-title="06 礼盒开箱与保障">
   <div class="dp-gift-photo">
     <img class="dp-img" src="{{PHOTO_GIFT}}" alt="${escHtml(brief.productName)} 礼盒包装" />
   </div>
   <div class="dp-gift-body">
-    <div class="dp-kicker" style="color:var(--accent);">UNBOXING &amp; GUARANTEE / 开箱礼遇</div>
+    <div class="dp-kicker-dark">${escHtml(chrome.unboxingKicker)}</div>
     <h2 class="serif dp-gift-title">${escHtml(copy.giftHeadline)}</h2>
     <p class="dp-gift-sub">${escHtml(copy.giftSubhead)}</p>
     <div class="dp-trust-row">
@@ -996,8 +1328,11 @@ export function renderDetailSectionBlocks(
         .join('\n      ')}
     </div>
     <div class="dp-colophon">
-      <span class="serif">${escHtml(theme.brandName)} · ${escHtml(theme.tagline)}</span>
-      <span class="serif dp-seal-mini">${escHtml(copy.sealChars)}</span>
+      <div class="dp-brand-logo-wrap">
+        ${showFooterLogo ? `<img class="dp-brand-logo-footer" src="${theme.brandLogoDataUrl}" alt="${escHtml(theme.brandEnglishName || theme.brandName)}" />` : ''}
+        <span class="serif">${escHtml(colophonBrandText)}</span>
+      </div>
+      ${theme.isOriental ? `<span class="serif dp-seal-mini">${escHtml(copy.sealChars)}</span>` : `<span class="dp-kicker-dark">OFFICIAL FLAGSHIP</span>`}
     </div>
   </div>
 </section>`,
@@ -1010,9 +1345,10 @@ export function composeFullDetailHtml(
   title: string,
   globalCss: string,
   sections: DetailPageSectionBlock[],
+  targetLangCode: ContentLanguageCode = 'zh',
 ): string {
   return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${escHtml(targetLangCode)}">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=750, initial-scale=1.0" />
@@ -1025,6 +1361,614 @@ ${sections.map((s) => s.html).join('\n')}
 </html>`;
 }
 
+interface BespokeSectionPlan {
+  id: string;
+  titleZh: string;
+  subtitleZh: string;
+  slotKey?: DetailPagePhotoSlot['slotKey'] | null;
+  colorMode: 'photo_full' | 'dark_luxury' | 'gallery_light' | 'pure_white' | 'tint_editorial';
+  layoutBlueprintEn: string;
+  targetCopy: {
+    kicker?: string;
+    headline: string;
+    subhead?: string;
+    bodyPoints?: string[];
+    priceOrBadge?: string;
+    captionOrNote?: string;
+  };
+}
+
+interface BespokeDetailBlueprint {
+  conceptTitleZh: string;
+  designRationaleZh: string;
+  visualDirectionEn: string;
+  themePalette?: {
+    paperBg?: string;
+    darkBlockBg?: string;
+    tintBg?: string;
+    accentHex?: string;
+  };
+  sections: BespokeSectionPlan[];
+}
+
+function mergeBespokePaletteWithWcagGuard(
+  base: BrandPosterTheme,
+  aiPalette?: BespokeDetailBlueprint['themePalette'],
+): BrandPosterTheme {
+  if (!aiPalette) return base;
+  const validHex = (s?: string) => (s && /^#[0-9a-fA-F]{6}$/.test(s.trim()) ? s.trim() : null);
+
+  let paperBg = base.paperBg;
+  const candPaper = validHex(aiPalette.paperBg);
+  if (candPaper && relativeLuminance(candPaper) >= 0.78) {
+    paperBg = candPaper;
+  }
+
+  let tintBg = base.softTintBg;
+  const candTint = validHex(aiPalette.tintBg);
+  if (candTint && relativeLuminance(candTint) >= 0.68 && relativeLuminance(candTint) <= 0.96) {
+    tintBg = candTint;
+  }
+
+  let darkBlockBg = base.darkBlockBg;
+  const candDark = validHex(aiPalette.darkBlockBg);
+  if (candDark) {
+    const lum = relativeLuminance(candDark);
+    darkBlockBg = lum <= 0.12 ? candDark : mixHex(candDark, '#0F0F12', 0.78);
+  }
+
+  let accentOnDark = base.accentOnDark;
+  let accentOnLight = base.accentOnLight;
+  const candAccent = validHex(aiPalette.accentHex);
+  if (candAccent && isChromaticHex(candAccent)) {
+    const onDark =
+      contrastRatio(candAccent, darkBlockBg) >= 4.6
+        ? candAccent
+        : mixHex(candAccent, '#F8EFE2', 0.56);
+    accentOnDark = contrastRatio(onDark, darkBlockBg) >= 4.5 ? onDark : base.accentOnDark;
+
+    const onLight =
+      contrastRatio(candAccent, paperBg) >= 4.6
+        ? candAccent
+        : mixHex(candAccent, '#18181B', 0.45);
+    accentOnLight = contrastRatio(onLight, paperBg) >= 4.5 ? onLight : base.accentOnLight;
+  }
+
+  return {
+    ...base,
+    paperBg,
+    softTintBg: tintBg,
+    darkBlockBg,
+    accentOnDark,
+    accentOnLight,
+    accent: accentOnDark,
+  };
+}
+
+function sanitizeSafeSectionId(raw: string, order: number): string {
+  const slug = String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 28);
+  return slug || `bespoke_sec_${order}`;
+}
+
+function sanitizeBespokeSectionHtml(
+  rawText: string,
+  meta: {
+    id: string;
+    titleZh: string;
+    slotKey?: DetailPagePhotoSlot['slotKey'] | null;
+    brandLogoDataUrl?: string;
+  },
+): string | null {
+  let cleaned = stripHtmlFences(rawText).trim();
+  if (!cleaned) return null;
+
+  // Strip dangerous or external resource tags
+  cleaned = cleaned
+    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+    .replace(/<iframe\b[\s\S]*?<\/iframe>/gi, '')
+    .replace(/<(?:object|embed|link|meta)\b[^>]*>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript:/gi, '');
+
+  // If the LLM placed a <style> block immediately before <section>, pull it cleanly inside <section>
+  let leadingStyles = '';
+  const secStart = cleaned.search(/<section\b/i);
+  const secEnd = cleaned.toLowerCase().lastIndexOf('</section>');
+  if (secStart < 0 || secEnd < secStart) return null;
+
+  const beforeSec = cleaned.slice(0, secStart);
+  const styleMatches = beforeSec.match(/<style\b[\s\S]*?<\/style>/gi);
+  if (styleMatches) {
+    leadingStyles = styleMatches.join('\n');
+  }
+
+  let secHtml = cleaned.slice(secStart, secEnd + '</section>'.length);
+
+  // Replace optional lightweight {{BRAND_LOGO}} token with real data URL (or remove img if unavailable)
+  if (meta.brandLogoDataUrl) {
+    secHtml = secHtml.replaceAll('{{BRAND_LOGO}}', meta.brandLogoDataUrl);
+  } else {
+    secHtml = secHtml.replace(/<img[^>]*src=["']\{\{BRAND_LOGO\}\}["'][^>]*\/?>/gi, '');
+  }
+
+  // Strip any hallucinated external http(s):// image URLs (only {{PHOTO_*}} or data:image/ allowed!)
+  secHtml = secHtml.replace(
+    /(<img\b[^>]*\bsrc=["'])(https?:\/\/[^"']+)(["'])/gi,
+    (_m, pre, _url, post) => `${pre}${meta.slotKey ? `{{${meta.slotKey}}}` : ''}${post}`,
+  );
+
+  // Normalize outer <section ...> tag to guarantee id, class="dp-sec", data-module, data-title
+  const openTagMatch = secHtml.match(/^<section\b([^>]*)>/i);
+  if (!openTagMatch) return null;
+  const rawAttrs = openTagMatch[1] ?? '';
+  const existingClassMatch = rawAttrs.match(/\bclass=["']([^"']*)["']/i);
+  const classNames = new Set((existingClassMatch?.[1] ?? '').split(/\s+/).filter(Boolean));
+  classNames.add('dp-sec');
+  const existingStyleMatch = rawAttrs.match(/\bstyle=["']([^"']*)["']/i);
+  const inlineStyle = existingStyleMatch?.[1]?.trim() ?? '';
+
+  const normalizedOpenTag = `<section id="dp-${meta.id}" class="${Array.from(classNames).join(' ')}" data-module="${meta.id}" data-title="${escHtml(meta.titleZh)}"${inlineStyle ? ` style="${escHtml(inlineStyle)}"` : ''}>`;
+  secHtml = normalizedOpenTag + (leadingStyles ? `\n${leadingStyles}\n` : '') + secHtml.slice(openTagMatch[0].length);
+
+  // Ensure assigned photo slot placeholder is actually present
+  if (meta.slotKey && !secHtml.includes(`{{${meta.slotKey}}}`)) {
+    return null;
+  }
+
+  // Ensure meaningful HTML content (not empty stub)
+  if (secHtml.length < 180) return null;
+
+  return secHtml;
+}
+
+const VALID_PHOTO_SLOT_KEYS = new Set<DetailPagePhotoSlot['slotKey']>([
+  'PHOTO_HERO',
+  'PHOTO_MACRO',
+  'PHOTO_WEARING',
+  'PHOTO_SPEC',
+  'PHOTO_GIFT',
+]);
+
+async function planBespokeDetailBlueprint(
+  kabudaClient: KabudaClient,
+  params: {
+    brief: ProductAnalysisBrief;
+    theme: BrandPosterTheme;
+    channel: DetailChannelStyle;
+    intakeFields: DetailIntakeField[];
+    targetLangCode: ContentLanguageCode;
+    agentModel: string;
+    userInstruction?: string;
+    visualSampleUrls: string[];
+  },
+): Promise<{ blueprint: BespokeDetailBlueprint; costCny: number; latencySec: number } | null> {
+  if (!kabudaClient.isConfigured()) return null;
+
+  const { brief, theme, channel, intakeFields, targetLangCode, agentModel, userInstruction, visualSampleUrls } =
+    params;
+  const targetLangSpec = CONTENT_LANGUAGE_SPECS[targetLangCode] ?? CONTENT_LANGUAGE_SPECS.zh;
+  const verifiedFields = intakeFields.filter((f) => typeof f.value === 'string' && f.value.trim().length > 0);
+  const unprovidedFields = intakeFields
+    .filter((f) => !f.value || !f.value.trim())
+    .map((f) => f.labelZh);
+  const hasVerifiedDimensions = verifiedFields.some((f) =>
+    /dimensions|size|chainLength|weight|capacity/i.test(f.key),
+  );
+  const hasVerifiedMaterial = verifiedFields.some((f) =>
+    /material|ingredients|origin|specs/i.test(f.key),
+  );
+  const hasVerifiedPrice = verifiedFields.some((f) => /price/i.test(f.key));
+
+  const verifiedSummary =
+    verifiedFields.length > 0
+      ? verifiedFields.map((f) => `- [已核实真实参数] ${f.labelZh}: ${f.value.trim()}`).join('\n')
+      : '（商家本次未提供精确尺寸/材质/定价数字 —— 必须 100% 采用纯视觉美学、设计工艺观感与穿搭场景叙事，严禁编造任何毫米数、克重、材质纯度或价格！）';
+  const unprovidedClause =
+    unprovidedFields.length > 0
+      ? `\n⚠️【ZERO-FABRICATION COMPLIANCE RED LINE — 商家未提供的参数，严禁编造！】\n以下字段商家未填写：${unprovidedFields.join('、')}。\n- ${!hasVerifiedDimensions ? '未提供尺寸/克重：绝不生成带假毫米/厘米/克重数字的尺寸标尺屏！改策划为“立体轮廓比例/多角度实拍赏析/佩戴细节”屏（或仅提示“详见SKU规格表”）。' : '仅使用上方已核实的尺寸数据，不得自行编造额外未给出的数值。'}\n- ${!hasVerifiedMaterial ? '未提供材质/成分：绝不编造“925纯银 / 18K金 / 头层牛皮 / 某百分比成分”等未经证实的材质背书！仅描述肉眼可见的光泽、工艺细节、造型与质感。' : '仅使用上方已核实的材质/成分名称，不得夸大或编造。'}\n- ${!hasVerifiedPrice ? '未提供官方售价：首屏绝不捏造假价格牌（priceOrBadge 留空或改用品牌系列徽标如 ATELIER EDITION）。' : '首屏价签严格使用商家已核实的售价。'}\n`
+      : '';
+  const detailSoul = agentSoulStore.getDetailPageSoulPrompt();
+  const lockedDna =
+    brief.brandDna ?? studioMemoryStore.getSnapshot().storeProfile.defaultBrandDna ?? undefined;
+  const bannedWordsClause = lockedDna?.bannedCopyWordsZh?.trim()
+    ? `\nBANNED WORDS (NEVER USE): ${lockedDna.bannedCopyWordsZh.trim()}\n`
+    : '';
+  const langClause =
+    targetLangCode === 'zh'
+      ? 'All consumer-facing `targetCopy` fields MUST be written in concise, commercial Simplified Chinese (简体中文).'
+      : `CRITICAL LANGUAGE RULE: Target marketplace is ${targetLangSpec.labelZh} (${targetLangSpec.marketplaceHint}, currency ${targetLangSpec.currencySymbol}). ${targetLangSpec.promptInstructionEn} EVERY SINGLE field inside \`targetCopy\` (kicker, headline, subhead, bodyPoints, priceOrBadge, captionOrNote) MUST be 100% fluent native ${targetLangSpec.shortLabel} with ZERO Simplified Chinese characters! Only \`conceptTitleZh\`, \`designRationaleZh\`, \`titleZh\`, and \`subtitleZh\` stay in Chinese for the operator UI.`;
+
+  const systemContent = `You are a Principal 4A E-Commerce Art Director & Visual Strategist (Tmall Flagship / Rakuten / Amazon / Douyin Luxury Tier).
+${detailSoul}
+
+YOUR MISSION:
+Do NOT force this product into a generic fixed 6-screen template!
+Instead, FIRST look carefully at the attached product / main-photo image(s), the product category, Brand DNA, channel, and real measurements — then ACTIVELY THINK & INVENT a **100% bespoke 5-to-7-screen e-commerce detail page architecture** with genuinely tailored modules, storytelling rhythm, and custom layout choreography for THIS exact product!
+
+Examples of how you adapt proactively by category & photo vibe (DO NOT blindly copy — invent what fits THIS product best!):
+- Haute French/Modern Jewelry: Asymmetric museum gallery cover -> Architectural facet/light study -> Full-bleed hand/neck stacking & styling lookbook -> Skin-friendly metal & craftsmanship proof -> Architectural millimeter blueprint & ring/chain sizing -> Flagship gift unboxing & guarantee.
+- Oriental Jade / Lacquer Craft: Quiet negative-space scroll hero -> Poetic material provenance -> Macro texture appreciation -> Everyday Zen styling -> Real dimension & weight blueprint -> Heirloom gift box & care.
+- Skincare / Beauty: Editorial bottle cover -> Clinical active-ingredient ratio bar chart (pure data screen!) -> Texture & absorption macro -> AM/PM ritual steps & skin-type match -> Safety certification & full spec sheet.
+- Luxury Bags / Leather Goods: Editorial cover -> What-Fits-Inside visual capacity breakdown (phone/tablet/essentials!) -> Leather grain & hardware macro -> Multi-way carrying height lookbook -> Exact cm/weight blueprint -> Dust-bag & authenticity guarantee.
+- Tech / Gadgets / Home: Dramatic hardware hero -> Apple-style Bento core performance stat grid -> Acoustic/engineering craft close-up -> Real desk/travel lifestyle scene -> Full technical spec matrix -> What's in the box & warranty.
+
+AVAILABLE PHOTO SLOTS YOU CAN ASSIGN ACROSS YOUR SECTIONS (use at least 4 of them, each slot at most once; you may also include 1-2 pure typographic/Bento/data screens with \`slotKey: null\`):
+- "PHOTO_HERO" (Main flagship hero shot — ALWAYS assign to Section 1!)
+- "PHOTO_MACRO" (Extreme macro texture / craft / detail shot)
+- "PHOTO_WEARING" (Real human wearing / in-use lifestyle shot)
+- "PHOTO_SPEC" (Clean flat-lay / front scale shot for dimensions & specs)
+- "PHOTO_GIFT" (Gift box / packaging / unboxing presentation shot)
+
+OUTPUT ONLY VALID JSON (no markdown fences):
+{
+  "conceptTitleZh": "10-18字中文原创策展主题名（如：南法冷光画廊 · 现代轻奢珠宝 6 屏策展）",
+  "designRationaleZh": "2-3句大白话设计思路：说明你从主图色调/品类特征看到了什么，为什么决定拆成这几屏、每屏为什么用这种版式",
+  "visualDirectionEn": "Concise 4A design-system spec for cohesive HTML/CSS authoring across all sections (grid geometry, corner radius, borders/hairlines, display typography character, alternating dark/light pacing)",
+  "themePalette": {
+    "paperBg": "#FAF8F5 (light gallery paper, luminance >= 0.80)",
+    "darkBlockBg": "#1B1716 (deep refined brand-tinted dark block, NEVER glaring bright neon/blood-red!)",
+    "tintBg": "#F1ECE4 (subtle light surface tint)",
+    "accentHex": "#C89B62 (refined brand accent)"
+  },
+  "sections": [
+    {
+      "id": "unique_snake_case_slug",
+      "titleZh": "01 中文模块标题（8字内）",
+      "subtitleZh": "简短说明这一屏的原创版式与转化目的（16字内）",
+      "slotKey": "PHOTO_HERO | PHOTO_MACRO | PHOTO_WEARING | PHOTO_SPEC | PHOTO_GIFT | null",
+      "colorMode": "photo_full | dark_luxury | gallery_light | pure_white | tint_editorial",
+      "layoutBlueprintEn": "EXACT bespoke visual layout choreography for THIS screen (35-65 words): specify exact composition (e.g., full-bleed hero with bottom editorial lockup, 2-col asymmetric bento stat grid, top-photo + 3-col numbered anatomy strip, split header + dual-contrast SVG dimension blueprint, horizontal 3-card ritual timeline, etc.). Make adjacent screens visually DISTINCT!",
+      "targetCopy": {
+        "kicker": "Short uppercase or bilingual section eyebrow in target language",
+        "headline": "Punchy commercial headline in target language",
+        "subhead": "Concise 1-2 sentence value subhead in target language",
+        "bodyPoints": ["Structured data points / bullet items / spec pairs ('Label: Value') / tags / ritual steps / trust promises in target language"],
+        "priceOrBadge": "Optional price (e.g. ¥12,500) or short edition badge",
+        "captionOrNote": "Optional care note / measurement tolerance / photo caption in target language"
+      }
+    }
+  ]
+}`;
+
+  const userText = `产品名称：${brief.productName}
+行业品类：${brief.industryLabel || brief.category}
+外观视觉观察（仅看图初判，若下方无商家核实材质，严禁把金属纯度/具体成分当作事实印刷）：${brief.gemstoneSummary}
+锁定品牌 DNA：「${theme.brandName}」${theme.brandEnglishName ? `(${theme.brandEnglishName})` : ''} · 定位「${theme.tagline}」· 调性「${theme.copyTone}」· 品牌色系参考(浅底 ${theme.paperBg} / 深底 ${theme.darkBlockBg} / 暗底点缀 ${theme.accentOnDark} / 浅底点缀 ${theme.accentOnLight}) · 文化属性：${theme.isOriental ? '东方/新中式美学' : '现代/欧美/通用商业美学'}
+${theme.customDirectiveZh ? `品牌专属要求：${theme.customDirectiveZh}\n` : ''}渠道风格：${channel === 'douyin_xhs' ? '抖音/小红书（节奏更明快、高冲击、痛点前置）' : '淘宝/天猫/旗舰店（深度美学叙事 + 信任背书 + 实测转化）'}
+商家已核实的真实参数（只有这里列出的数字/材质/价格才允许写进详情页！）：
+${verifiedSummary}${unprovidedClause}
+${userInstruction?.trim() ? `商家额外指示：${userInstruction.trim()}\n` : ''}${bannedWordsClause}
+${langClause}
+
+请先仔细看我附上的产品/主图实拍画面，主动构思最适合这款产品与主图气质的 5–7 屏原创详情页蓝图（不要套死板固定模板！且严格遵守零杜撰红线，未核实参数绝不编造！），输出纯 JSON。`;
+
+  const userContent: string | ChatContentPart[] =
+    visualSampleUrls.length > 0
+      ? [
+          { type: 'text', text: userText },
+          ...visualSampleUrls.slice(0, 2).map((url) => ({
+            type: 'image_url' as const,
+            image_url: { url },
+          })),
+        ]
+      : userText;
+
+  let res;
+  try {
+    res = await kabudaClient.chatCompletion({
+      model: agentModel,
+      maxTokens: 5600,
+      temperature: 0.45,
+      timeoutMs: 48_000,
+      messages: [
+        { role: 'system', content: systemContent },
+        { role: 'user', content: userContent },
+      ],
+    });
+  } catch (err) {
+    if (agentModel !== 'gem-3.8-flash') {
+      res = await kabudaClient.chatCompletion({
+        model: 'gem-3.8-flash',
+        maxTokens: 4800,
+        temperature: 0.45,
+        timeoutMs: 30_000,
+        messages: [
+          { role: 'system', content: systemContent },
+          { role: 'user', content: userContent },
+        ],
+      });
+    } else {
+      throw err;
+    }
+  }
+
+  const parsed = JSON.parse(stripJsonFences(res.text)) as Partial<BespokeDetailBlueprint>;
+  if (!Array.isArray(parsed.sections) || parsed.sections.length < 4) {
+    return null;
+  }
+
+  // Normalize IDs, unique slugs, valid slotKeys, and ensure PHOTO_HERO is mounted on screen 1
+  const usedIds = new Set<string>();
+  const usedSlots = new Set<DetailPagePhotoSlot['slotKey']>();
+  const normalizedSections: BespokeSectionPlan[] = parsed.sections.slice(0, 7).map((sec, idx) => {
+    let id = sanitizeSafeSectionId(sec.id || `sec_${idx + 1}`, idx + 1);
+    while (usedIds.has(id)) {
+      id = `${id}_${idx + 1}`;
+    }
+    usedIds.add(id);
+
+    let slotKey: DetailPagePhotoSlot['slotKey'] | null =
+      sec.slotKey && VALID_PHOTO_SLOT_KEYS.has(sec.slotKey) ? sec.slotKey : null;
+    if (idx === 0) slotKey = 'PHOTO_HERO';
+    if (slotKey && usedSlots.has(slotKey)) {
+      slotKey = null;
+    }
+    if (slotKey) usedSlots.add(slotKey);
+
+    const colorMode: BespokeSectionPlan['colorMode'] =
+      sec.colorMode === 'photo_full' ||
+      sec.colorMode === 'dark_luxury' ||
+      sec.colorMode === 'gallery_light' ||
+      sec.colorMode === 'pure_white' ||
+      sec.colorMode === 'tint_editorial'
+        ? sec.colorMode
+        : idx === 0
+          ? 'photo_full'
+          : idx % 2 === 1
+            ? 'dark_luxury'
+            : 'gallery_light';
+
+    return {
+      id,
+      titleZh: String(sec.titleZh || `0${idx + 1} 详情模块`).slice(0, 22),
+      subtitleZh: String(sec.subtitleZh || 'AI 原创视觉版式').slice(0, 32),
+      slotKey,
+      colorMode,
+      layoutBlueprintEn: String(
+        sec.layoutBlueprintEn ||
+          'Editorial 750px e-commerce section with clean visual hierarchy and balanced negative space.',
+      ),
+      targetCopy: {
+        kicker: sec.targetCopy?.kicker ? String(sec.targetCopy.kicker) : undefined,
+        headline: String(sec.targetCopy?.headline || brief.productName),
+        subhead: sec.targetCopy?.subhead ? String(sec.targetCopy.subhead) : undefined,
+        bodyPoints: Array.isArray(sec.targetCopy?.bodyPoints)
+          ? sec.targetCopy.bodyPoints.map((x) => String(x)).filter(Boolean)
+          : [],
+        priceOrBadge: sec.targetCopy?.priceOrBadge ? String(sec.targetCopy.priceOrBadge) : undefined,
+        captionOrNote: sec.targetCopy?.captionOrNote ? String(sec.targetCopy.captionOrNote) : undefined,
+      },
+    };
+  });
+
+  // Guarantee unused available studio photos get thoughtfully assigned if there are empty slots beyond 1 pure data screen
+  const remainingSlots: DetailPagePhotoSlot['slotKey'][] = (
+    ['PHOTO_MACRO', 'PHOTO_WEARING', 'PHOTO_SPEC', 'PHOTO_GIFT'] as const
+  ).filter((k) => !usedSlots.has(k));
+  const emptyCandidates = normalizedSections.filter((s, idx) => idx > 0 && !s.slotKey);
+  while (remainingSlots.length > 0 && emptyCandidates.length > 1) {
+    const targetSec = emptyCandidates.pop()!;
+    targetSec.slotKey = remainingSlots.shift()!;
+  }
+
+  return {
+    blueprint: {
+      conceptTitleZh: String(parsed.conceptTitleZh || `${theme.brandName} · AI 原创视觉策展`).slice(0, 42),
+      designRationaleZh: String(
+        parsed.designRationaleZh ||
+          `结合「${brief.productName}」的品类特点与主图实拍光影，自主规划了 ${normalizedSections.length} 屏差异化版式与明暗转化节奏。`,
+      ).slice(0, 240),
+      visualDirectionEn: String(
+        parsed.visualDirectionEn ||
+          'Luxury editorial 750px mobile storefront with alternating dark/light rhythm, crisp hairline borders, serif display headlines, and high-contrast WCAG legibility.',
+      ),
+      themePalette: parsed.themePalette,
+      sections: normalizedSections,
+    },
+    costCny: res.costCny,
+    latencySec: res.latencySec,
+  };
+}
+
+async function authorBespokeSectionHtml(
+  kabudaClient: KabudaClient,
+  params: {
+    section: BespokeSectionPlan;
+    order: number;
+    total: number;
+    prevTitle?: string;
+    nextTitle?: string;
+    blueprint: BespokeDetailBlueprint;
+    brief: ProductAnalysisBrief;
+    theme: BrandPosterTheme;
+    intakeFields: DetailIntakeField[];
+    targetLangCode: ContentLanguageCode;
+    agentModel: string;
+  },
+): Promise<{ html: string; costCny: number; latencySec: number } | null> {
+  const {
+    section,
+    order,
+    total,
+    prevTitle,
+    nextTitle,
+    blueprint,
+    brief,
+    theme,
+    intakeFields,
+    targetLangCode,
+    agentModel,
+  } = params;
+  const targetLangSpec = CONTENT_LANGUAGE_SPECS[targetLangCode] ?? CONTENT_LANGUAGE_SPECS.zh;
+  const detailSoul = agentSoulStore.getDetailPageSoulPrompt();
+  const showLogoHere = Boolean(
+    theme.brandLogoDataUrl &&
+      ((order === 1 &&
+        (theme.logoPlacement === 'corner_subtle' || theme.logoPlacement === 'all_main_subtle')) ||
+        (order === total && theme.logoPlacement !== 'none')),
+  );
+
+  const langGuard =
+    targetLangCode === 'zh'
+      ? 'Write ALL visible copy in crisp, refined Simplified Chinese (简体中文).'
+      : `STRICT TARGET LANGUAGE: ${targetLangSpec.labelZh} (${targetLangSpec.shortLabel}, currency ${targetLangSpec.currencySymbol}). EVERY SINGLE visible word, kicker, badge, SVG text, metric label, and footnote inside the HTML MUST be 100% native ${targetLangSpec.shortLabel} — ZERO Simplified Chinese characters allowed anywhere!`;
+
+  const systemPrompt = `You are a Principal 4A E-Commerce Front-End Art Director authoring ONE bespoke, magazine-grade 750px mobile storefront \`<section>\` in pure HTML + scoped CSS (+ optional crisp inline SVG graphics/icons/rulers/charts).
+
+${detailSoul}
+
+COHESIVE SHARED VISUAL SYSTEM FOR THIS ENTIRE DETAIL PAGE:
+- Concept: ${blueprint.conceptTitleZh}
+- Design System Direction: ${blueprint.visualDirectionEn}
+- Brand Heritage: ${theme.brandEnglishName || theme.brandName} (${theme.isOriental ? 'Oriental / New-Chinese aesthetic — restrained vertical accents or seal stamps allowed if tasteful' : 'Modern / Western / International aesthetic — clean horizontal editorial typography ONLY, NO Chinese seal stamps or vertical calligraphy!'})
+- Already-defined global CSS variables in :root (USE THESE SO EVERY SCREEN HAS GUARANTEED WCAG >= 4.5:1 CONTRAST!):
+  - \`var(--paper-bg)\` = ${theme.paperBg} (gallery light background)
+  - \`var(--tint-bg)\` = ${theme.softTintBg} (soft warm/cool light tint card)
+  - \`var(--dark-bg)\` = ${theme.darkBlockBg} (deep refined brand-tinted dark background)
+  - \`var(--ink)\` = ${theme.primaryInk} (primary dark text on LIGHT backgrounds)
+  - \`var(--muted)\` = ${theme.mutedInk} (secondary dark text on LIGHT backgrounds)
+  - \`var(--accent-light)\` = ${theme.accentOnLight} (high-contrast brand accent on LIGHT backgrounds)
+  - \`var(--dark-ink)\` = ${theme.darkBlockInk} (luminous primary text on DARK backgrounds)
+  - \`var(--dark-muted)\` = ${theme.darkMutedInk} (readable secondary text on DARK backgrounds)
+  - \`var(--accent-dark)\` = ${theme.accentOnDark} (luminous gold/brand accent on DARK backgrounds)
+  - \`var(--hairline)\` = rgba(24,24,27,0.12) | \`var(--hairline-dark)\` = rgba(250,247,242,0.16)
+  - Utility class \`.serif\` switches to the editorial display serif font for ${targetLangSpec.shortLabel}.
+
+STRICT ENGINEERING CONTRACT:
+1. Output ONLY ONE self-contained \`<section id="dp-${section.id}" class="dp-sec" data-module="${section.id}" data-title="${escHtml(section.titleZh)}">\` containing a scoped \`<style>\` block inside it followed by clean semantic HTML. NO \`<!DOCTYPE>\`, NO \`<html>\`, NO \`<body>\`, NO \`<script>\`, NO markdown code fences, NO explanation text.
+2. Prefix EVERY single CSS selector inside your \`<style>\` with \`#dp-${section.id}\` so styles NEVER leak to neighboring screens!
+3. Width MUST be strictly \`750px; position: relative; overflow: hidden; box-sizing: border-box;\`. Keep height tight and purposeful (typically 520px–1120px — zero giant empty voids!).
+4. ${
+    section.slotKey
+      ? `THIS SECTION OWNS STUDIO PHOTO \`{{${section.slotKey}}}\` — you MUST render \`<img src="{{${section.slotKey}}}" alt="${escHtml(brief.productName)}" ... />\` cleanly with \`object-fit: cover; display: block;\` (full-bleed OR gallery-framed with crisp proportions). NEVER invent external URLs, NEVER put text over the center focal product, and NEVER draw random misaligned callout dots on top of the product!`
+      : 'THIS IS A PURE TYPOGRAPHIC / DATA / BENTO / INFOGRAPHIC SCREEN (NO photo slot assigned) — make it visually stunning using architectural CSS grids, Bento metric cards, typographic hierarchy, and/or crisp inline SVG visual charts/icons/diagrams!'
+  }
+5. ${
+    showLogoHere
+      ? 'OFFICIAL BRAND LOGO AVAILABLE: You may render `<img src="{{BRAND_LOGO}}" alt="Brand Logo" style="max-height:36px;max-width:156px;object-fit:contain;" />` cleanly in the top masthead or bottom colophon (NEVER covering the product).'
+      : 'Do NOT render any `{{BRAND_LOGO}}` image tag.'
+  }
+6. TYPOGRAPHY & CONTRAST PERFECTION:
+   - Use \`word-break: keep-all; overflow-wrap: anywhere;\` on headlines and compact labels so words never split awkwardly or leave a 1-character orphan line!
+   - NEVER use dark text on dark surfaces or white text on light surfaces!
+   - If you place an overlay pill/ruler over a photo (e.g., on a dimension blueprint screen), use dual-contrast styling (background: rgba(18,18,20,0.88); color: #FFFFFF; border: 1px solid rgba(255,255,255,0.28); and white ruler strokes with box-shadow: 0 1px 4px rgba(0,0,0,0.65)) so it is 100% legible over BOTH dark and light photos!
+7. ZERO-FABRICATION COMPLIANCE: NEVER invent unverified millimeter/cm dimensions, gram weights, metal purity (like 925 silver / 18K gold), chemical percentages, or prices that are NOT explicitly provided in Merchant Verified Real Specs or Content Brief!
+8. ${langGuard}`;
+
+  const verifiedSpecsText = intakeFields
+    .filter((f) => typeof f.value === 'string' && f.value.trim().length > 0)
+    .map((f) => `${f.labelZh}: ${f.value.trim()}`)
+    .join(' | ');
+
+  const userPrompt = `Design Screen ${order} of ${total}: "${section.titleZh}" (${section.subtitleZh})
+Neighboring rhythm: Previous screen = ${prevTitle || '(Top of page)'} | Next screen = ${nextTitle || '(Bottom footer)'}
+Color mode for this screen: ${section.colorMode}
+Bespoke Layout Choreography (implement this with genuine 4A editorial artistry — NOT a boring generic box!):
+${section.layoutBlueprintEn}
+
+Product Context: ${brief.productName} (${brief.industryLabel || brief.category})
+Merchant Verified Real Specs (ONLY factual numbers/materials allowed): ${verifiedSpecsText || 'NONE PROVIDED — DO NOT FABRICATE ANY DIMENSIONS, WEIGHTS, MATERIAL PURITY, OR PRICES!'}
+Content Brief for This Screen (render all key messages faithfully in native ${targetLangSpec.shortLabel}):
+${JSON.stringify(section.targetCopy, null, 2)}
+
+Output ONLY the raw \`<section id="dp-${section.id}" ...>...</section>\` HTML now.`;
+
+  const runModel = async (modelId: string, timeoutMs: number) =>
+    kabudaClient.chatCompletion({
+      model: modelId,
+      maxTokens: 3400,
+      temperature: 0.45,
+      timeoutMs,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+    });
+
+  let costCny = 0;
+  const t0 = performance.now();
+  try {
+    const res1 = await runModel(agentModel, 42_000);
+    costCny += res1.costCny;
+    const valid1 = sanitizeBespokeSectionHtml(res1.text, {
+      id: section.id,
+      titleZh: section.titleZh,
+      slotKey: section.slotKey,
+      brandLogoDataUrl: showLogoHere ? theme.brandLogoDataUrl : undefined,
+    });
+    if (valid1) {
+      return {
+        html: valid1,
+        costCny,
+        latencySec: Number(((performance.now() - t0) / 1000).toFixed(2)),
+      };
+    }
+  } catch {
+    // fall through to fast backup model
+  }
+
+  // Automatic 1-shot self-healing retry on gem-3.8-flash
+  try {
+    const res2 = await runModel('gem-3.8-flash', 26_000);
+    costCny += res2.costCny;
+    const valid2 = sanitizeBespokeSectionHtml(res2.text, {
+      id: section.id,
+      titleZh: section.titleZh,
+      slotKey: section.slotKey,
+      brandLogoDataUrl: showLogoHere ? theme.brandLogoDataUrl : undefined,
+    });
+    if (valid2) {
+      return {
+        html: valid2,
+        costCny,
+        latencySec: Number(((performance.now() - t0) / 1000).toFixed(2)),
+      };
+    }
+  } catch {
+    // caller handles graceful fallback
+  }
+  return null;
+}
+
+function buildEmergencyBespokeFallbackSection(
+  sec: BespokeSectionPlan,
+  brief: ProductAnalysisBrief,
+): string {
+  const isDark = sec.colorMode === 'dark_luxury' || sec.colorMode === 'photo_full';
+  const bg = isDark ? 'var(--dark-bg)' : sec.colorMode === 'pure_white' ? '#FFFFFF' : 'var(--paper-bg)';
+  const fg = isDark ? 'var(--dark-ink)' : 'var(--ink)';
+  const muted = isDark ? 'var(--dark-muted)' : 'var(--muted)';
+  const acc = isDark ? 'var(--accent-dark)' : 'var(--accent-light)';
+  const pts = (sec.targetCopy.bodyPoints ?? []).slice(0, 4);
+  return `<section id="dp-${sec.id}" class="dp-sec" data-module="${sec.id}" data-title="${escHtml(sec.titleZh)}" style="background:${bg};color:${fg};padding:52px 44px;">
+  ${sec.targetCopy.kicker ? `<div style="font-size:12px;letter-spacing:3px;color:${acc};font-weight:700;text-transform:uppercase;">${escHtml(sec.targetCopy.kicker)}</div>` : ''}
+  <h2 class="serif" style="font-size:36px;font-weight:700;line-height:1.25;margin-top:10px;word-break:keep-all;">${escHtml(sec.targetCopy.headline)}</h2>
+  ${sec.targetCopy.subhead ? `<p style="font-size:17px;line-height:1.65;color:${muted};margin-top:12px;">${escHtml(sec.targetCopy.subhead)}</p>` : ''}
+  ${sec.slotKey ? `<div style="margin-top:26px;width:100%;height:560px;overflow:hidden;border-radius:6px;"><img class="dp-img" src="{{${sec.slotKey}}}" alt="${escHtml(brief.productName)}" /></div>` : ''}
+  ${
+    pts.length > 0
+      ? `<div style="margin-top:24px;display:grid;grid-template-columns:repeat(${Math.min(pts.length, 3)},1fr);gap:14px;">${pts
+          .map(
+            (p) =>
+              `<div style="padding:16px;border:1px solid ${isDark ? 'var(--hairline-dark)' : 'var(--hairline)'};font-size:14.5px;line-height:1.55;color:${fg};">${escHtml(p)}</div>`,
+          )
+          .join('')}</div>`
+      : ''
+  }
+</section>`;
+}
+
+/**
+ * Generates the complete Autonomous Bespoke E-Commerce Detail Page with real-time SSE visual assembly:
+ *  Stage 1: Vision Art Director (guided by SOUL.md) inspects the actual product & main-photo style and invents a
+ *           bespoke 5–7 screen creative architecture & layout choreography (NO rigid cookie-cutter template!).
+ *  Stage 2: Concurrently prepares/reuses the 5 studio photos AND authors genuinely bespoke scoped HTML/CSS for
+ *           every single screen in parallel, streaming each screen live to the visual stage!
+ */
 export async function generateDetailPageStream(
   kabudaClient: KabudaClient,
   params: GenerateDetailPageStreamParams,
@@ -1037,54 +1981,30 @@ export async function generateDetailPageStream(
   const extraAssets = params.extraAssets ?? [];
   const imageModel = params.imageModel || 'banana-3';
   const agentModel = params.agentModel || 'gem-4-neon';
-  const theme = resolveBrandPosterTheme(brief);
+  const baseTheme = resolveBrandPosterTheme(brief);
+  const lockedDnaForLang =
+    brief.brandDna ?? studioMemoryStore.getSnapshot().storeProfile.defaultBrandDna ?? undefined;
+  const resolvedTargetLang: ContentLanguageCode =
+    brief.targetLanguage ??
+    lockedDnaForLang?.defaultLanguage ??
+    studioMemoryStore.getSnapshot().storeProfile.defaultLanguage ??
+    'zh';
   const lightingSpec =
     STUDIO_LIGHTING_PRESETS[lightingPreset] ?? STUDIO_LIGHTING_PRESETS.natural_raking;
-  const globalCss = buildDetailPosterGlobalCss(theme);
 
   const log = (text: string) =>
     emitter.send('log', { time: new Date().toLocaleTimeString('zh-CN', { hour12: false }), text });
 
   emitter.send('stage', {
     stage: 'plan',
-    label: `① 正在按「${theme.brandName}」品牌 DNA 企划 6 屏满幅海报结构...`,
-    progress: 12,
+    label: `① AI 视觉总监（SOUL.md）正在审视商品与主图风格，独立构思专属详情页策划方案...`,
+    progress: 10,
   });
   log(
-    `渠道模式：${channel === 'douyin_xhs' ? '抖音/小红书前三屏视觉暴击' : '淘宝/天猫深度品牌叙事'} · 光影「${lightingSpec.labelZh}」`,
+    `启动原创策展模式（拒绝套固定模板）· 品牌「${baseTheme.brandName}」· 渠道「${channel === 'douyin_xhs' ? '抖音/小红书' : '淘宝/天猫旗舰'}」· 光影「${lightingSpec.labelZh}」`,
   );
 
   const photos = buildDetailPhotoSlots(brief);
-  const modules = DEFAULT_MODULES;
-  const skeletonSections: DetailPageSectionBlock[] = modules.map((m, idx) => ({
-    id: m.id,
-    order: idx + 1,
-    titleZh: m.titleZh,
-    subtitleZh: m.subtitleZh,
-    slotKey:
-      m.id === 'kv_banner'
-        ? 'PHOTO_HERO'
-        : m.id === 'craft_callout'
-          ? 'PHOTO_MACRO'
-          : m.id === 'lookbook_scene'
-            ? 'PHOTO_WEARING'
-            : m.id === 'dimension_spec'
-              ? 'PHOTO_SPEC'
-              : m.id === 'gift_assurance'
-                ? 'PHOTO_GIFT'
-                : undefined,
-    html: '',
-    status: 'pending',
-  }));
-
-  emitter.send('plan_ready', {
-    modules,
-    photos,
-    sections: skeletonSections,
-    globalCss,
-    lightingPreset,
-    channel,
-  });
 
   // Check if merchant supplied real extra assets (SIZE_CHART -> PHOTO_SPEC, DETAIL_CERT -> PHOTO_MACRO, GIFT_BOX -> PHOTO_GIFT)
   const assetBySlot: Partial<Record<DetailPagePhotoSlot['slotKey'], string>> = {};
@@ -1095,153 +2015,6 @@ export async function generateDetailPageStream(
     if (a.slotKey === 'GIFT_BOX') assetBySlot.PHOTO_GIFT = a.imageUrl;
   }
 
-  let totalCostCny = 0;
-
-  // STAGE 2A: Run structured 4A e-commerce copy & callout JSON planner IN PARALLEL with photo preparation (~10-15s!)
-  const copyPromise = (async (): Promise<StructuredPosterCopy> => {
-    const fallback = buildFallbackPosterCopy(brief, intakeFields, channel);
-    if (!kabudaClient.isConfigured()) return fallback;
-    try {
-      log(`Agent (${agentModel}) 正在撰写真实转化文案、微距引线标注点与尺寸标尺数据...`);
-      const intakeSummary = intakeFields.map((f) => `- ${f.labelZh}: ${f.value}`).join('\n');
-      const messages = [
-        {
-          role: 'system' as const,
-          content: `You are a Chief E-Commerce Creative Director for luxury Chinese Taobao/Tmall/Douyin storefronts (观夏 To Summer / Songmont / HEFANG aesthetic).
-Given the product brief, locked Brand DNA, and merchant's REAL reverse-collected measurements, output ONLY valid JSON matching this exact structure (concise, punchy, commercial poster copy — NEVER verbose blog/article paragraphs!):
-{
-  "heroEyebrow": "品牌英文或短前缀 · 品类（16字内）",
-  "heroVerticalPoetry": "6-10字竖排杂志诗意短句，如 器物有灵 · 颈间宋韵",
-  "heroHeadline": "6-10字极具视觉张力的封面大标题",
-  "heroSubhead": "18-28字精准核心利益点副标题",
-  "heroTags": ["4-7字卖点签1", "卖点签2", "卖点签3"],
-  "priceDisplay": "如 ¥368",
-  "manifestoWatermarkEn": "2-3个大写英文装饰词，如 ORIENTAL LACQUER",
-  "manifestoTitle": "8-14字撞色屏主主张标题",
-  "manifestoQuote": "26-44字高溢价情绪价值金句",
-  "sellingPoints": [
-    { "title": "6-10字卖点标题", "metric": "英文或数字短签如 CRAFT 01", "desc": "18-32字直击下单理由的短句" },
-    { "title": "...", "metric": "...", "desc": "..." },
-    { "title": "...", "metric": "...", "desc": "..." }
-  ],
-  "craftEyebrow": "MACRO ANATOMY / 工艺解剖",
-  "craftTitle": "8-14字工艺大标题",
-  "craftLead": "16-28字工艺导语",
-  "calloutPins": [
-    { "label": "5-9字图上标注点1", "sub": "6-12字质感短注", "xPct": 30, "yPct": 32, "align": "left" },
-    { "label": "5-9字图上标注点2", "sub": "6-12字质感短注", "xPct": 70, "yPct": 52, "align": "right" },
-    { "label": "5-9字图上标注点3", "sub": "6-12字质感短注", "xPct": 32, "yPct": 74, "align": "left" }
-  ],
-  "craftMetrics": [
-    { "label": "材质工艺", "value": "12-22字精炼材质总结" },
-    { "label": "规格参考", "value": "12-22字精炼尺寸重量总结" }
-  ],
-  "lookbookTitle": "8-12字场景穿搭主标题",
-  "lookbookVerticalLine": "6-10字竖排氛围短句",
-  "lookbookStory": "28-46字真实穿搭/使用体验描述，消除尺码与搭配顾虑",
-  "occasions": [
-    { "tag": "01 日常通勤", "tip": "10-16字搭配建议" },
-    { "tag": "02 雅集/约会", "tip": "10-16字搭配建议" },
-    { "tag": "03 礼宴/送礼", "tip": "10-16字搭配建议" }
-  ],
-  "dimensionTitle": "实测尺寸与商品参数",
-  "rulerTopLabel": "来自商家实测的主尺寸短标，如 主珠约 18mm",
-  "rulerSideLabel": "来自商家实测的长度/重量短标，如 链长约 68cm",
-  "rulerNote": "手工测量细微误差说明（24字内）",
-  "specRows": [
-    { "label": "参数名", "value": "参数值" }
-  ],
-  "careNote": "30-46字专业保养或使用贴士",
-  "giftHeadline": "8-12字礼盒开箱标题",
-  "giftSubhead": "20-34字送礼与开箱体验副标",
-  "trustStamps": [
-    { "title": "4字保障1", "sub": "8-12字说明" },
-    { "title": "4字保障2", "sub": "8-12字说明" },
-    { "title": "4字保障3", "sub": "8-12字说明" }
-  ],
-  "sealChars": "2字东方印章落款，如 雅韵 / 甄选"
-}`,
-        },
-        {
-          role: 'user' as const,
-          content: `品牌 DNA：「${theme.brandName}」（调性：${theme.copyTone}）
-目标渠道：${channel === 'douyin_xhs' ? '抖音/小红书（前三屏直击卖点、短平快、高情绪冲击）' : '淘宝/天猫（深度美学叙事 + 工艺信任 + 实测转化）'}
-商品名称：${brief.productName}（行业：${brief.industryLabel || brief.category}）
-核心材质：${brief.metalLabel}
-细节特征：${brief.gemstoneSummary}
-建议价：${brief.suggestedPrice || '¥368'}
-商家反向提供的真实参数（必须如实写入 specRows 与尺寸标尺！）：
-${intakeSummary}
-${params.userInstruction?.trim() ? `商家额外要求：${params.userInstruction.trim()}` : ''}
-
-只输出纯 JSON。`,
-        },
-      ];
-
-      let res;
-      try {
-        res = await kabudaClient.chatCompletion({
-          model: agentModel,
-          maxTokens: 5200,
-          temperature: 0.35,
-          timeoutMs: 42_000,
-          messages,
-        });
-      } catch (primaryErr) {
-        if (agentModel !== 'gem-3.8-flash') {
-          log(`主模型响应偏慢，自动切高速线路 (gem-3.8-flash) 继续企划文案...`);
-          res = await kabudaClient.chatCompletion({
-            model: 'gem-3.8-flash',
-            maxTokens: 4200,
-            temperature: 0.35,
-            timeoutMs: 25_000,
-            messages,
-          });
-        } else {
-          throw primaryErr;
-        }
-      }
-      totalCostCny += res.costCny;
-      const parsed = JSON.parse(stripJsonFences(res.text)) as Partial<StructuredPosterCopy>;
-      log(`转化文案与标注坐标企划完成（${res.latencySec}s）`);
-      return {
-        ...fallback,
-        ...parsed,
-        heroTags: Array.isArray(parsed.heroTags) && parsed.heroTags.length ? parsed.heroTags : fallback.heroTags,
-        sellingPoints:
-          Array.isArray(parsed.sellingPoints) && parsed.sellingPoints.length
-            ? parsed.sellingPoints
-            : fallback.sellingPoints,
-        calloutPins:
-          Array.isArray(parsed.calloutPins) && parsed.calloutPins.length
-            ? parsed.calloutPins
-            : fallback.calloutPins,
-        craftMetrics:
-          Array.isArray(parsed.craftMetrics) && parsed.craftMetrics.length
-            ? parsed.craftMetrics
-            : fallback.craftMetrics,
-        occasions:
-          Array.isArray(parsed.occasions) && parsed.occasions.length ? parsed.occasions : fallback.occasions,
-        specRows:
-          Array.isArray(parsed.specRows) && parsed.specRows.length ? parsed.specRows : fallback.specRows,
-        trustStamps:
-          Array.isArray(parsed.trustStamps) && parsed.trustStamps.length
-            ? parsed.trustStamps
-            : fallback.trustStamps,
-      };
-    } catch (err) {
-      log(`文案企划快速切入内置品牌模板：${err instanceof Error ? err.message : String(err)}`);
-      return fallback;
-    }
-  })();
-
-  // STAGE 2B: Shoot or reuse the 5 commercial studio photos concurrently
-  emitter.send('stage', {
-    stage: 'photos',
-    label: `② 正在按「${lightingSpec.labelZh}」筹备 5 张影棚商业底图并同步搭建海报...`,
-    progress: 26,
-  });
-
   const rawProductRefs = (
     brief.referenceImageUrls && brief.referenceImageUrls.length > 0
       ? brief.referenceImageUrls
@@ -1250,146 +2023,370 @@ ${params.userInstruction?.trim() ? `商家额外要求：${params.userInstructio
     .filter((u): u is string => Boolean(u && !u.trim().startsWith('data:image/svg+xml')))
     .slice(0, 5);
 
-  const needAnyShoot = photos.some(
-    (s) => !assetBySlot[s.slotKey] && !params.reusedPhotos?.[s.slotKey],
-  );
-  const uploadedRefs =
-    needAnyShoot && rawProductRefs.length > 0 && kabudaClient.isConfigured()
-      ? await Promise.all(
-          rawProductRefs.map((u, idx) => kabudaClient.uploadMedia(u, `detail_ref_${idx}.jpg`)),
-        )
-      : [];
+  // Prepare 1–2 visual anchor images so the Vision Art Director literally SEES the main photo tone & product!
+  const visionAnchorInputs = [
+    params.reusedPhotos?.PHOTO_HERO,
+    params.reusedPhotos?.PHOTO_MACRO,
+    rawProductRefs[0],
+  ].filter((u): u is string => Boolean(u && !u.trim().startsWith('data:image/svg+xml')));
 
-  const wearingIdx =
-    typeof brief.wearingReferenceIndex === 'number' &&
-    brief.wearingReferenceIndex >= 0 &&
-    brief.wearingReferenceIndex < uploadedRefs.length
-      ? brief.wearingReferenceIndex
-      : null;
+  const dedupedVisionInputs = Array.from(new Set(visionAnchorInputs)).slice(0, 2);
+  let totalCostCny = 0;
 
-  let completedPhotos = 0;
-
-  await Promise.all(
-    photos.map(async (slot) => {
-      const merchantSupplied = assetBySlot[slot.slotKey];
-      const reusedUrl = merchantSupplied || params.reusedPhotos?.[slot.slotKey];
-      if (reusedUrl && !reusedUrl.startsWith('data:image/svg+xml')) {
-        slot.status = 'done';
-        slot.imageUrl = reusedUrl;
-        slot.latencySec = 0;
-        slot.costCny = 0;
-        completedPhotos += 1;
+  // STAGE 1 + STAGE 2A IN PARALLEL:
+  // (A) Vision Art Director plans bespoke screen count, storytelling arc, palette & per-screen layout blueprints
+  // (B) Studio photo slots reuse existing main photos or shoot any missing 2K photos concurrently!
+  const blueprintPromise = (async () => {
+    if (!kabudaClient.isConfigured()) return null;
+    try {
+      const uploadedVisionSamples = await Promise.all(
+        dedupedVisionInputs.map((u, i) =>
+          kabudaClient.uploadMedia(u, `detail_vision_anchor_${i}.jpg`).catch(() => u),
+        ),
+      );
+      log(
+        `AI 美工总监 (${agentModel}) 已读取 SOUL.md 并接入 ${uploadedVisionSamples.length} 张主图实拍画面，正在原创策展专属结构与版式...`,
+      );
+      const planned = await planBespokeDetailBlueprint(kabudaClient, {
+        brief,
+        theme: baseTheme,
+        channel,
+        intakeFields,
+        targetLangCode: resolvedTargetLang,
+        agentModel,
+        userInstruction: params.userInstruction,
+        visualSampleUrls: uploadedVisionSamples,
+      });
+      if (planned) {
+        totalCostCny += planned.costCny;
         log(
-          merchantSupplied
-            ? `已接入你补传的真实素材：${slot.labelZh}`
-            : `已接入高清主图底图：${slot.labelZh}`,
+          `原创策展完成（${planned.latencySec}s）：「${planned.blueprint.conceptTitleZh}」· 共自主策划 ${planned.blueprint.sections.length} 屏`,
         );
-        emitter.send('photo_update', {
-          slotKey: slot.slotKey,
-          status: 'done',
-          imageUrl: reusedUrl,
-          latencySec: 0,
-          costCny: 0,
-        });
-        return;
+        log(`设计思路：${planned.blueprint.designRationaleZh}`);
       }
+      return planned?.blueprint ?? null;
+    } catch (err) {
+      log(
+        `原创策展降级至兜底结构：${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
+  })();
 
-      slot.status = 'generating';
-      emitter.send('photo_update', { slotKey: slot.slotKey, status: 'generating' });
-      log(`影棚开拍 2K 底图：${slot.labelZh}`);
+  const photosPromise = (async () => {
+    const needAnyShoot = photos.some(
+      (s) => !assetBySlot[s.slotKey] && !params.reusedPhotos?.[s.slotKey],
+    );
+    const uploadedRefs =
+      needAnyShoot && rawProductRefs.length > 0 && kabudaClient.isConfigured()
+        ? await Promise.all(
+            rawProductRefs.map((u, idx) => kabudaClient.uploadMedia(u, `detail_ref_${idx}.jpg`)),
+          )
+        : [];
 
-      try {
-        let slotRefs = uploadedRefs;
-        if (slot.slotKey === 'PHOTO_WEARING' && wearingIdx !== null) {
-          slotRefs = [
-            uploadedRefs[wearingIdx]!,
-            ...uploadedRefs.filter((_, i) => i !== wearingIdx).slice(0, 2),
-          ];
+    const lockedBrandDnaForPhotos =
+      brief.brandDna ?? studioMemoryStore.getSnapshot().storeProfile.defaultBrandDna ?? undefined;
+    const [uploadedBrandModelPhotoUrl, uploadedBrandGiftPhotoUrl] =
+      needAnyShoot && kabudaClient.isConfigured()
+        ? await Promise.all([
+            lockedBrandDnaForPhotos?.modelReferenceUrl
+              ? kabudaClient
+                  .uploadMedia(
+                    workspaceAssetStore.resolveImageInput(lockedBrandDnaForPhotos.modelReferenceUrl),
+                    'detail_brand_model.jpg',
+                  )
+                  .catch(() => null)
+              : Promise.resolve(null),
+            lockedBrandDnaForPhotos?.packagingReferenceUrl
+              ? kabudaClient
+                  .uploadMedia(
+                    workspaceAssetStore.resolveImageInput(
+                      lockedBrandDnaForPhotos.packagingReferenceUrl,
+                    ),
+                    'detail_brand_packaging.jpg',
+                  )
+                  .catch(() => null)
+              : Promise.resolve(null),
+          ])
+        : [null, null];
+
+    const wearingIdx =
+      typeof brief.wearingReferenceIndex === 'number' &&
+      brief.wearingReferenceIndex >= 0 &&
+      brief.wearingReferenceIndex < uploadedRefs.length
+        ? brief.wearingReferenceIndex
+        : null;
+
+    let completedPhotos = 0;
+
+    await Promise.all(
+      photos.map(async (slot) => {
+        const merchantSupplied = assetBySlot[slot.slotKey];
+        const reusedUrl = merchantSupplied || params.reusedPhotos?.[slot.slotKey];
+        if (reusedUrl && !reusedUrl.startsWith('data:image/svg+xml')) {
+          slot.status = 'done';
+          slot.imageUrl = reusedUrl;
+          slot.latencySec = 0;
+          slot.costCny = 0;
+          completedPhotos += 1;
+          log(
+            merchantSupplied
+              ? `已接入你补传的真实素材：${slot.labelZh}`
+              : `已接入高清主图底图：${slot.labelZh}`,
+          );
+          emitter.send('photo_update', {
+            slotKey: slot.slotKey,
+            status: 'done',
+            imageUrl: reusedUrl,
+            latencySec: 0,
+            costCny: 0,
+          });
+          return;
         }
-        const photoRes = await kabudaClient.generateCommercialPhoto({
-          model: imageModel,
-          prompt: slot.promptEn,
-          resolution: '2K',
-          aspectRatio: slot.aspectRatio,
-          refImageDataUrls: slotRefs.length > 0 ? slotRefs : undefined,
-          lightingPreset,
-        });
-        slot.status = 'done';
-        slot.imageUrl = photoRes.imageUrl;
-        slot.latencySec = photoRes.latencySec;
-        slot.costCny = photoRes.costCny;
-        totalCostCny += photoRes.costCny;
-        completedPhotos += 1;
-        log(`底图显影完成：${slot.labelZh}（${photoRes.latencySec}s）`);
-        emitter.send('photo_update', {
-          slotKey: slot.slotKey,
-          status: 'done',
-          imageUrl: photoRes.imageUrl,
-          latencySec: photoRes.latencySec,
-          costCny: photoRes.costCny,
-        });
-        emitter.send('stage', {
-          stage: 'photos',
-          label: `② 影棚底图显影进度 ${completedPhotos}/${photos.length}...`,
-          progress: 26 + Math.round((completedPhotos / photos.length) * 38),
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        slot.status = 'done';
-        slot.imageUrl = rawProductRefs[0] || brief.productCutoutUrl;
-        slot.errorMsg = msg;
-        completedPhotos += 1;
-        emitter.send('photo_update', {
-          slotKey: slot.slotKey,
-          status: 'done',
-          imageUrl: slot.imageUrl,
-          errorMsg: msg,
-        });
-      }
-    }),
-  );
 
-  // STAGE 3: Live Visual Assembly — emit each of the 6 full-bleed poster modules sequentially so the user WATCHES the detail page build itself!
-  const posterCopy = await copyPromise;
-  const builtSections = renderDetailSectionBlocks(brief, posterCopy, theme);
+        slot.status = 'generating';
+        emitter.send('photo_update', { slotKey: slot.slotKey, status: 'generating' });
+        log(`影棚开拍 2K 底图：${slot.labelZh}`);
+
+        try {
+          let slotRefs = uploadedRefs;
+          let slotPrompt = `${slot.promptEn} ${agentSoulStore.getMainPhotoSoulDirectiveEn()}`;
+          if (slot.slotKey === 'PHOTO_WEARING') {
+            if (wearingIdx !== null) {
+              slotRefs = [
+                uploadedRefs[wearingIdx]!,
+                ...uploadedRefs.filter((_, i) => i !== wearingIdx).slice(0, 2),
+              ];
+            }
+            if (uploadedBrandModelPhotoUrl) {
+              slotRefs = [...slotRefs.slice(0, 3), uploadedBrandModelPhotoUrl];
+              slotPrompt = `${slotPrompt} BRAND EXCLUSIVE MODEL LOCK: Match the model aesthetic, styling & skin tone of the LAST reference image while preserving 100% authentic product scale.`;
+            } else if (lockedBrandDnaForPhotos?.modelStyleNoteZh?.trim()) {
+              slotPrompt = `${slotPrompt} Brand model direction: ${lockedBrandDnaForPhotos.modelStyleNoteZh.trim()}.`;
+            }
+          } else if (slot.slotKey === 'PHOTO_GIFT') {
+            if (uploadedBrandGiftPhotoUrl) {
+              slotRefs = [...slotRefs.slice(0, 3), uploadedBrandGiftPhotoUrl];
+              slotPrompt = `${slotPrompt} BRAND EXCLUSIVE PACKAGING LOCK: Present the EXACT product inside/beside the real brand packaging box shown in the LAST reference image.`;
+            } else if (lockedBrandDnaForPhotos?.packagingStyleNoteZh?.trim()) {
+              slotPrompt = `${slotPrompt} Brand packaging direction: ${lockedBrandDnaForPhotos.packagingStyleNoteZh.trim()}.`;
+            }
+          }
+          const photoRes = await kabudaClient.generateCommercialPhoto({
+            model: imageModel,
+            prompt: slotPrompt,
+            resolution: '2K',
+            aspectRatio: slot.aspectRatio,
+            refImageDataUrls: slotRefs.length > 0 ? slotRefs : undefined,
+            lightingPreset,
+          });
+          slot.status = 'done';
+          slot.imageUrl = photoRes.imageUrl;
+          slot.latencySec = photoRes.latencySec;
+          slot.costCny = photoRes.costCny;
+          totalCostCny += photoRes.costCny;
+          completedPhotos += 1;
+          log(`底图显影完成：${slot.labelZh}（${photoRes.latencySec}s）`);
+          emitter.send('photo_update', {
+            slotKey: slot.slotKey,
+            status: 'done',
+            imageUrl: photoRes.imageUrl,
+            latencySec: photoRes.latencySec,
+            costCny: photoRes.costCny,
+          });
+          emitter.send('stage', {
+            stage: 'photos',
+            label: `② 影棚底图显影进度 ${completedPhotos}/${photos.length}...`,
+            progress: 24 + Math.round((completedPhotos / photos.length) * 24),
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          slot.status = 'done';
+          slot.imageUrl = rawProductRefs[0] || brief.productCutoutUrl;
+          slot.errorMsg = msg;
+          completedPhotos += 1;
+          emitter.send('photo_update', {
+            slotKey: slot.slotKey,
+            status: 'done',
+            imageUrl: slot.imageUrl,
+            errorMsg: msg,
+          });
+        }
+      }),
+    );
+  })();
+
+  // Wait for the AI's bespoke blueprint FIRST so we can immediately unveil its original structure on canvas!
+  const blueprint = await blueprintPromise;
+
+  // Offline/Mock fallback when gateway is unconfigured or blueprint failed
+  if (!blueprint) {
+    await photosPromise;
+    const globalCss = buildDetailPosterGlobalCss(baseTheme, resolvedTargetLang);
+    const fallbackCopy = buildFallbackPosterCopy(brief, intakeFields, channel);
+    const builtSections = renderDetailSectionBlocks(
+      brief,
+      fallbackCopy,
+      baseTheme,
+      resolvedTargetLang,
+    );
+    const modules = DEFAULT_MODULES;
+    emitter.send('plan_ready', {
+      modules,
+      photos,
+      sections: builtSections.map((s) => ({ ...s, html: '', status: 'pending' })),
+      globalCss,
+      lightingPreset,
+      channel,
+    });
+    for (let i = 0; i < builtSections.length; i += 1) {
+      const sec = builtSections[i]!;
+      emitter.send('section_ready', {
+        section: sec,
+        progress: 70 + Math.round(((i + 1) / builtSections.length) * 28),
+      });
+    }
+    const finalHtml = composeFullDetailHtml(
+      brief.productName,
+      globalCss,
+      builtSections,
+      resolvedTargetLang,
+    );
+    const totalLatencySec = Number(((performance.now() - t0) / 1000).toFixed(2));
+    emitter.send('done', {
+      html: finalHtml,
+      globalCss,
+      sections: builtSections,
+      channel,
+      intakeFields,
+      photos,
+      modules,
+      lightingPreset,
+      totalCostCny: Number(totalCostCny.toFixed(4)),
+      totalLatencySec,
+    });
+    return;
+  }
+
+  // Merge AI's bespoke photo-harmonized palette through our mathematical WCAG contrast guard!
+  const theme = mergeBespokePaletteWithWcagGuard(baseTheme, blueprint.themePalette);
+  const globalCss = buildDetailPosterGlobalCss(theme, resolvedTargetLang);
+  const creativeConcept: DetailCreativeConcept = {
+    conceptTitleZh: blueprint.conceptTitleZh,
+    designRationaleZh: blueprint.designRationaleZh,
+    visualDirectionEn: blueprint.visualDirectionEn,
+    sectionCount: blueprint.sections.length,
+    authoredByAi: true,
+  };
+
+  const modules: DetailPageModuleMeta[] = blueprint.sections.map((s) => ({
+    id: s.id,
+    titleZh: s.titleZh,
+    subtitleZh: s.subtitleZh,
+  }));
+  const skeletonSections: DetailPageSectionBlock[] = blueprint.sections.map((s, idx) => ({
+    id: s.id,
+    order: idx + 1,
+    titleZh: s.titleZh,
+    subtitleZh: s.subtitleZh,
+    slotKey: s.slotKey ?? undefined,
+    html: '',
+    status: 'building',
+  }));
+
+  emitter.send('plan_ready', {
+    modules,
+    photos,
+    sections: skeletonSections,
+    globalCss,
+    creativeConcept,
+    lightingPreset,
+    channel,
+  });
 
   emitter.send('stage', {
     stage: 'html',
-    label: '③ 正在按品牌 DNA 逐屏精装 6 大满幅商业海报...',
-    progress: 70,
+    label: `③ AI 美工正在并发原创设计 ${blueprint.sections.length} 屏专属版式（${blueprint.conceptTitleZh}）...`,
+    progress: 52,
   });
 
-  for (let i = 0; i < builtSections.length; i += 1) {
-    const sec = builtSections[i]!;
-    emitter.send('section_building', {
-      sectionId: sec.id,
-      titleZh: sec.titleZh,
-      order: sec.order,
-    });
-    log(`正在精装拼接：${sec.titleZh}...`);
-    await new Promise((r) => setTimeout(r, 420));
-    emitter.send('section_ready', {
-      section: sec,
-      progress: 72 + Math.round(((i + 1) / builtSections.length) * 26),
-    });
-  }
+  // STAGE 2B: Author ALL 5–7 bespoke HTML/CSS sections CONCURRENTLY in parallel with remaining photo shots!
+  let authoredCount = 0;
+  const builtSections: DetailPageSectionBlock[] = new Array(blueprint.sections.length);
 
-  const finalHtml = composeFullDetailHtml(brief.productName, globalCss, builtSections);
+  const authorAllPromise = Promise.all(
+    blueprint.sections.map(async (secPlan, idx) => {
+      emitter.send('section_building', {
+        sectionId: secPlan.id,
+        titleZh: secPlan.titleZh,
+        order: idx + 1,
+      });
+
+      const authored = await authorBespokeSectionHtml(kabudaClient, {
+        section: secPlan,
+        order: idx + 1,
+        total: blueprint.sections.length,
+        prevTitle: idx > 0 ? blueprint.sections[idx - 1]?.titleZh : undefined,
+        nextTitle:
+          idx + 1 < blueprint.sections.length ? blueprint.sections[idx + 1]?.titleZh : undefined,
+        blueprint,
+        brief,
+        theme,
+        intakeFields,
+        targetLangCode: resolvedTargetLang,
+        agentModel,
+      });
+
+      if (authored) {
+        totalCostCny += authored.costCny;
+        log(`原创版式完稿：${secPlan.titleZh}（${authored.latencySec}s）`);
+      } else {
+        log(`版式安全兜底：${secPlan.titleZh}`);
+      }
+
+      const block: DetailPageSectionBlock = {
+        id: secPlan.id,
+        order: idx + 1,
+        titleZh: secPlan.titleZh,
+        subtitleZh: secPlan.subtitleZh,
+        slotKey: secPlan.slotKey ?? undefined,
+        html: authored?.html ?? buildEmergencyBespokeFallbackSection(secPlan, brief),
+        status: 'done',
+      };
+      builtSections[idx] = block;
+      authoredCount += 1;
+
+      emitter.send('section_ready', {
+        section: block,
+        progress: 54 + Math.round((authoredCount / blueprint.sections.length) * 42),
+      });
+    }),
+  );
+
+  await Promise.all([photosPromise, authorAllPromise]);
+
+  const finalHtml = composeFullDetailHtml(
+    brief.productName,
+    globalCss,
+    builtSections,
+    resolvedTargetLang,
+  );
   const totalLatencySec = Number(((performance.now() - t0) / 1000).toFixed(2));
   const roundedCost = Number(totalCostCny.toFixed(4));
   console.log(
-    `[detailPageEngine] assembled 6 poster sections in ${totalLatencySec}s | channel=${channel} | cost=¥${roundedCost}`,
+    `[detailPageEngine] AI authored ${builtSections.length} BESPOKE sections ("${blueprint.conceptTitleZh}") in ${totalLatencySec}s | channel=${channel} | cost=¥${roundedCost}`,
   );
 
   emitter.send('stage', {
     stage: 'done',
-    label: `全部 6 屏商业详情页搭建完成（${totalLatencySec}s · 点击任意一屏即可让 Agent 定点修改）`,
+    label: `AI 美工原创 ${builtSections.length} 屏详情页搭建完成（${totalLatencySec}s · ${blueprint.conceptTitleZh}）`,
     progress: 100,
   });
   emitter.send('done', {
     html: finalHtml,
     globalCss,
     sections: builtSections,
+    creativeConcept,
     channel,
     intakeFields,
     photos,
@@ -1498,10 +2495,13 @@ ${hitList || '  （该区域内主要是背景或底图留白区，可根据用�
   }
 
   if (!onlyReshoot && kabudaClient.isConfigured()) {
+    const detailSoulBlock = agentSoulStore.getDetailPageSoulPrompt();
     const messages = [
       {
         role: 'system' as const,
         content: `You are a Principal 4A E-Commerce Visual Designer editing ONLY ONE single \`<section>\` module of a 750px luxury mobile detail page.
+${detailSoulBlock}
+
 CRITICAL RULES:
 1. Keep the outer \`<section class="..." data-module="${section.id}" data-title="${section.titleZh}">...</section>\` wrapper and exact 750px width.
 2. Preserve any existing \`{{PHOTO_HERO}}\`, \`{{PHOTO_MACRO}}\`, \`{{PHOTO_WEARING}}\`, \`{{PHOTO_SPEC}}\`, \`{{PHOTO_GIFT}}\` image placeholders intact!
@@ -1599,6 +2599,7 @@ export async function refineDetailPageHtml(
       {
         role: 'system',
         content: `You are an expert 4A e-commerce HTML/CSS detail page designer.
+${agentSoulStore.getDetailPageSoulPrompt()}
 Apply the merchant's modification to this 750px full-bleed mobile detail page HTML.
 Preserve ALL \`{{PHOTO_HERO}}\`, \`{{PHOTO_MACRO}}\`, \`{{PHOTO_WEARING}}\`, \`{{PHOTO_SPEC}}\`, \`{{PHOTO_GIFT}}\` tokens and \`<section data-module="..." data-title="...">\` attributes.
 Output ONLY complete HTML starting with \`<!DOCTYPE html>\` (no markdown fences).`,

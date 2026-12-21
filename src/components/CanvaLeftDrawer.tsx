@@ -16,7 +16,7 @@ import {
 import { useStudioStore } from '../store/studioStore';
 import {
   ECOMMERCE_PLATFORM_SPECS,
-  SUITE_ROLE_SPECS,
+  getSuiteRoleSpec,
   VISUAL_STYLE_SPECS,
   type CanvaLeftTab,
   type EcommercePlatform,
@@ -575,7 +575,7 @@ export const CanvaLeftDrawer: React.FC<CanvaLeftDrawerProps> = ({
                   {syncedPages.map((page, idx) => {
                     const isCurrent = idx === activePageIndex;
                     const role = page.suiteRole ?? 'custom';
-                    const roleSpec = SUITE_ROLE_SPECS[role] ?? SUITE_ROLE_SPECS.custom;
+                    const roleSpec = getSuiteRoleSpec(role);
                     const title = page.pageTitle ?? `${idx + 1}. ${roleSpec.shortTitleZh}`;
 
                     return (

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Camera,
   CheckCircle2,
   ChevronDown,
@@ -7,6 +8,7 @@ import {
   Code2,
   Crosshair,
   Download,
+  Globe,
   ImagePlus,
   Layers,
   Loader2,
@@ -21,13 +23,18 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  CONTENT_LANGUAGE_SPECS,
   STUDIO_LIGHTING_PRESETS,
+  type ContentLanguageCode,
+  type DetailCreativeConcept,
+  type DetailIntakeField,
   type DetailPagePhotoSlot,
   type DetailPageProjectState,
   type DetailPageSectionBlock,
   type DetailPinpointTarget,
   type StudioLightingPreset,
 } from '../types/document';
+import { useStudioStore } from '../store/studioStore';
 
 export interface DetailStreamProgress {
   active: boolean;
@@ -39,6 +46,7 @@ export interface DetailStreamProgress {
   liveGlobalCss: string;
   livePhotos: DetailPagePhotoSlot[];
   liveSections: DetailPageSectionBlock[];
+  liveCreativeConcept?: DetailCreativeConcept | null;
   buildingSectionId?: string | null;
 }
 
@@ -68,11 +76,16 @@ interface DetailPageWorkshopProps {
   ) => void;
   onQuickSendTargetEdit: (target: DetailPinpointTarget, instruction: string) => Promise<void>;
   onTriggerAgentIntake: () => void;
-  onStartGenerate: (options: { reuseMainPhotos: boolean; userInstruction?: string }) => Promise<void>;
+  onStartGenerate: (options: {
+    reuseMainPhotos: boolean;
+    userInstruction?: string;
+    intakeFields?: DetailIntakeField[];
+  }) => Promise<void>;
   onUpdateHtmlManual: (nextHtml: string) => void;
   onReshootPhotoSlot: (slotKey: DetailPagePhotoSlot['slotKey'], instruction?: string) => Promise<void>;
   onReplacePhotoSlotLocal: (slotKey: DetailPagePhotoSlot['slotKey'], file: File) => Promise<void>;
   onExportPng: (mode: 'long' | 'slices') => Promise<void>;
+  onBackToSuiteGrid?: () => void;
 }
 
 const LIGHTING_ORDER: StudioLightingPreset[] = [
@@ -272,12 +285,14 @@ ${body}
     if (cls.indexOf('dp-masthead') >= 0) return '品牌眉标';
     if (cls.indexOf('dp-price-stamp') >= 0 || (el.closest && el.closest('.dp-price-stamp'))) return '价格铭牌';
     if (cls.indexOf('dp-seal') >= 0) return '品牌印章';
-    if (cls.indexOf('dp-kicker') >= 0) return '英文导语签';
+    if (cls.indexOf('dp-kicker') >= 0) return '栏目导语签';
+    if (cls.indexOf('dp-hero-edition') >= 0) return '系列角标';
     if (cls.indexOf('dp-man-title') >= 0 || cls.indexOf('dp-h2') >= 0 || cls.indexOf('dp-gift-title') >= 0 || tag === 'h2') return '板块主标题';
-    if (cls.indexOf('dp-man-quote') >= 0 || cls.indexOf('dp-lead') >= 0 || cls.indexOf('dp-gift-sub') >= 0 || cls.indexOf('dp-look-note') >= 0) return '叙事正文';
-    if (cls.indexOf('dp-val-row') >= 0 || (el.closest && el.closest('.dp-val-row') && tag === 'h3')) return '核心卖点';
+    if (cls.indexOf('dp-man-quote') >= 0 || cls.indexOf('dp-lead') >= 0 || cls.indexOf('dp-gift-sub') >= 0 || cls.indexOf('dp-look-note') >= 0 || cls.indexOf('dp-look-story-top') >= 0) return '叙事正文';
+    if (cls.indexOf('dp-val-row') >= 0 || cls.indexOf('dp-val-card') >= 0 || (el.closest && (el.closest('.dp-val-row') || el.closest('.dp-val-card')) && tag === 'h3')) return '核心卖点';
     if (cls.indexOf('dp-val-badge') >= 0) return '卖点角标';
-    if (cls.indexOf('dp-pin') >= 0 || (el.closest && el.closest('.dp-pin-card'))) return '微距引线标注';
+    if (cls.indexOf('dp-pin') >= 0 || cls.indexOf('dp-anatomy-item') >= 0 || (el.closest && (el.closest('.dp-pin-card') || el.closest('.dp-anatomy-item')))) return '工艺拆解项';
+    if (cls.indexOf('dp-look-caption-pill') >= 0) return '佩戴氛围金句';
     if (cls.indexOf('dp-ruler-pill') >= 0) return '尺寸标尺文字';
     if (cls.indexOf('dp-ruler-note') >= 0) return '误差说明文字';
     if (cls.indexOf('dp-spec-cell') >= 0 || (el.closest && el.closest('.dp-spec-cell'))) return '商品规格参数';
@@ -629,17 +644,17 @@ const PosterSectionFrame: React.FC<{
   onReplaceFile,
 }) => {
   const [rawHeight, setRawHeight] = useState(() =>
-    section.id === 'kv_banner'
-      ? 1020
-      : section.id === 'craft_callout'
-        ? 1110
-        : section.id === 'lookbook_scene'
-          ? 988
-          : section.id === 'dimension_spec'
-            ? 1420
-            : section.id === 'gift_assurance'
-              ? 940
-              : 830,
+    section.slotKey === 'PHOTO_HERO' || section.order === 1
+      ? 980
+      : section.slotKey === 'PHOTO_MACRO'
+        ? 1040
+        : section.slotKey === 'PHOTO_WEARING'
+          ? 1020
+          : section.slotKey === 'PHOTO_SPEC'
+            ? 1000
+            : section.slotKey === 'PHOTO_GIFT'
+              ? 920
+              : 660,
   );
   const [inlineEditingActive, setInlineEditingActive] = useState(false);
   const [dragBox, setDragBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -1171,9 +1186,12 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
   onReshootPhotoSlot,
   onReplacePhotoSlotLocal,
   onExportPng,
+  onBackToSuiteGrid,
 }) => {
   const [showCodeDrawer, setShowCodeDrawer] = useState(false);
   const [interactMode, setInteractMode] = useState<DetailInteractMode>('pick');
+  const productBrief = useStudioStore((s) => s.productBrief);
+  const patchProductBrief = useStudioStore((s) => s.patchProductBrief);
   const [visibleSectionId, setVisibleSectionId] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -1250,6 +1268,16 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
     return (
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8">
         <div className="mx-auto max-w-[920px] space-y-6">
+          {onBackToSuiteGrid && (
+            <button
+              type="button"
+              onClick={onBackToSuiteGrid}
+              className="inline-flex h-8.5 items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-white px-3.5 text-[13px] font-medium text-[#18181b] shadow-2xs transition-colors hover:border-[#18181b]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>返回本品套图</span>
+            </button>
+          )}
           <div className="rounded-3xl border border-[#e5e7eb] bg-white p-7 shadow-[0_12px_36px_rgba(24,24,27,0.04)]">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-[#eff6ff] px-3 py-1 text-[12.5px] font-semibold text-[#1d4ed8]">
               <Sparkles className="h-3.5 w-3.5" />
@@ -1307,18 +1335,18 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
                 className="flex h-11 items-center gap-2 rounded-full bg-[#18181b] px-6 text-[14px] font-semibold text-white shadow-sm transition-all hover:bg-[#27272a] disabled:opacity-45"
               >
                 <Sparkles className="h-4 w-4 text-[#60a5fa]" />
-                <span>{hasProductBrief ? '补充尺寸与素材，开始搭建详情页' : '请先在主图页或助理中上传商品照片'}</span>
+                <span>{hasProductBrief ? '先核对真实尺寸/材质，再原创策划详情页（推荐）' : '请先在主图页或助理中上传商品照片'}</span>
               </button>
 
               {hasReusableMainPhotos && (
                 <button
                   type="button"
                   disabled={!hasProductBrief}
-                  onClick={() => void onStartGenerate({ reuseMainPhotos: true })}
+                  onClick={() => void onStartGenerate({ reuseMainPhotos: true, intakeFields: [] })}
                   className="flex h-11 items-center gap-1.5 rounded-full border border-[#d6d2c6] bg-[#f8f9fb] px-5 text-[13.5px] font-semibold text-[#18181b] hover:border-[#18181b] hover:bg-white disabled:opacity-45"
                 >
                   <Zap className="h-3.5 w-3.5 text-[#2563eb]" />
-                  <span>直接复用主图一键搭建</span>
+                  <span>暂缺参数 · 纯视觉美学搭建（绝不瞎编数字）</span>
                 </button>
               )}
             </div>
@@ -1346,6 +1374,16 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
       {/* Clean Minimal Top Studio Bar: Pick Element / Marquee Region + Lighting + Export */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5e7eb] bg-white px-4 py-2">
         <div className="flex flex-wrap items-center gap-2">
+          {onBackToSuiteGrid && (
+            <button
+              type="button"
+              onClick={onBackToSuiteGrid}
+              className="flex h-8 items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 text-[13px] font-medium text-[#18181b] transition-colors hover:border-[#18181b] hover:bg-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>返回套图</span>
+            </button>
+          )}
           {/* Interactive Mode Switch: Point & Click / Double-Click Text vs Drag Marquee Box */}
           <div className="flex items-center rounded-full border border-[#e5e7eb] bg-[#f8f9fb] p-0.5">
             <button
@@ -1376,6 +1414,27 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
               <SquareDashed className="h-3.5 w-3.5" />
               <span>框选区域</span>
             </button>
+          </div>
+
+          <div className="flex items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2.5 py-1">
+            <Globe className="h-3.5 w-3.5 text-[#2563eb]" />
+            <select
+              aria-label="详情页目标出海语言"
+              value={productBrief?.targetLanguage ?? 'zh'}
+              disabled={isGenerating}
+              onChange={(e) =>
+                patchProductBrief({
+                  targetLanguage: e.target.value as ContentLanguageCode,
+                })
+              }
+              className="bg-transparent text-[13px] font-medium text-[#18181b] outline-none"
+            >
+              {(Object.keys(CONTENT_LANGUAGE_SPECS) as ContentLanguageCode[]).map((code) => (
+                <option key={code} value={code}>
+                  {CONTENT_LANGUAGE_SPECS[code].shortLabel}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2.5 py-1">
@@ -1417,7 +1476,7 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
             ) : (
               <Layers className="h-3.5 w-3.5" />
             )}
-            <span>导出 6 屏切片</span>
+            <span>导出 {activeSections.length || 6} 屏切片</span>
           </button>
 
           <button
@@ -1566,6 +1625,30 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
                     : '上下滑动浏览全页 · 双击任意文字直接改 · 单击元素交给 Agent 精准改'}
               </span>
             </div>
+
+            {/* AI Art Director Bespoke Creative Direction Banner */}
+            {(streamState.liveCreativeConcept || detailPage?.creativeConcept) && (() => {
+              const concept = streamState.liveCreativeConcept || detailPage?.creativeConcept!;
+              return (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="mb-3 w-[451px] rounded-2xl border border-[#dbeafe] bg-white/95 px-4 py-3 shadow-[0_6px_20px_rgba(37,99,235,0.06)]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[13px] font-bold text-[#18181b]">
+                      <Sparkles className="h-3.5 w-3.5 text-[#2563eb]" />
+                      <span className="truncate">{concept.conceptTitleZh}</span>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-[#eff6ff] px-2 py-0.5 text-[11px] font-semibold text-[#1d4ed8]">
+                      AI 原创策展 · {activeSections.length || concept.sectionCount || 6} 屏
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#475569]">
+                    {concept.designRationaleZh}
+                  </p>
+                </div>
+              );
+            })()}
 
             {/* Mobile Bezel Frame Containing Seamless Edge-to-Edge Poster Modules */}
             <div

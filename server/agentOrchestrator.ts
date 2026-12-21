@@ -22,6 +22,7 @@ import type {
 import { extractFirstUrlFromMessage } from './browserSearchAgent';
 import type { StudioCommand } from '../src/types/commands';
 import {
+  DEFAULT_SUITE_ROLES,
   ECOMMERCE_PLATFORM_SPECS,
   VISUAL_STYLE_SPECS,
   type AdjustmentData,
@@ -1442,6 +1443,41 @@ function extractBriefPatchFromMessage(message: string): Partial<ProductAnalysisB
     }
   }
 
+  // Suite role selection / exclusion ("不要礼盒氛围", "去掉卖点海报", "只要主图和上身")
+  const rolePatterns: Array<{ role: SuiteRole; re: RegExp; numRe: RegExp }> = [
+    { role: 'hero_cover', re: /主图封面|封面图|首图/, numRe: /第?\s*[0〇]?1\s*张?/ },
+    { role: 'macro_detail', re: /微距|细节特写|工艺特写/, numRe: /第?\s*[0〇]?2\s*张?/ },
+    { role: 'model_wearing', re: /佩戴|上身|模特/, numRe: /第?\s*[0〇]?3\s*张?/ },
+    { role: 'gift_scene', re: /礼盒|氛围|送礼|礼赠/, numRe: /第?\s*[0〇]?4\s*张?/ },
+    { role: 'promo_poster', re: /卖点海报|海报|卖点图/, numRe: /第?\s*[0〇]?5\s*张?/ },
+  ];
+  const wantsExcludeRole = /(?:不要|不需要|去掉|删掉|删除|剔除|别生成|别出|跳过|移除|取消)/.test(
+    message,
+  );
+  const wantsOnlyRoles = /(?:只要|只需要|只生成|只保留|仅保留|仅生成|就出)/.test(message);
+
+  if (wantsExcludeRole || wantsOnlyRoles) {
+    const matchedRoles = rolePatterns
+      .filter(({ re, numRe }) => re.test(message) || numRe.test(message))
+      .map((item) => item.role);
+    if (matchedRoles.length > 0) {
+      if (wantsOnlyRoles && !wantsExcludeRole) {
+        patch.selectedRoles = matchedRoles;
+      } else if (wantsExcludeRole) {
+        const remaining = DEFAULT_SUITE_ROLES.filter((r) => !matchedRoles.includes(r));
+        if (remaining.length > 0) {
+          patch.selectedRoles = remaining;
+        }
+      }
+    }
+  }
+
+  if (/(?:不要文字|不要加字|去文字|去掉文字|纯净无字|无字主图|清除文字|别加字)/.test(message)) {
+    patch.includeOverlayText = false;
+  } else if (/(?:加上卖点文案|叠加文案|海报加字|显示文案)/.test(message)) {
+    patch.includeOverlayText = true;
+  }
+
   return patch;
 }
 
@@ -1527,12 +1563,19 @@ export function planConversationalChatLocally(req: AgentChatRequest): {
     const platformLabel = ECOMMERCE_PLATFORM_SPECS[mergedPlatform].labelZh;
     const styleLabel = VISUAL_STYLE_SPECS[mergedStyle].labelZh;
 
+    const mergedRoles =
+      briefPatch.selectedRoles && briefPatch.selectedRoles.length > 0
+        ? briefPatch.selectedRoles
+        : req.productBrief?.selectedRoles && req.productBrief.selectedRoles.length > 0
+          ? req.productBrief.selectedRoles
+          : DEFAULT_SUITE_ROLES;
+
     return {
-      reply: `好的！正在按 **${platformLabel} · ${styleLabel}** 为您重新生成整套 5 张电商图...`,
+      reply: `好的！正在按 **${platformLabel} · ${styleLabel}** 为您生成已选的 ${mergedRoles.length} 张纯净商业电商图...`,
       commands: [],
       triggerSuiteGeneration: true,
       ...(hasBriefPatch ? { briefPatch } : {}),
-      quickReplies: buildContextualQuickReplies({ triggeredSuite: true, totalPages: 5 }),
+      quickReplies: buildContextualQuickReplies({ triggeredSuite: true, totalPages: mergedRoles.length }),
     };
   }
 
@@ -2071,6 +2114,29 @@ export function planConversationalChatLocally(req: AgentChatRequest): {
     }
     if (briefPatch.suggestedPrice) patchSummary.push(`价格 **${briefPatch.suggestedPrice}**`);
     if (briefPatch.suggestedHeadline) patchSummary.push(`标题 **「${briefPatch.suggestedHeadline}」**`);
+    if (briefPatch.selectedRoles && briefPatch.selectedRoles.length > 0) {
+      const roleLabels: Partial<Record<SuiteRole, string>> = {
+        hero_cover: '01 主图封面',
+        macro_detail: '02 细节/工艺特写',
+        model_wearing: '03 佩戴/使用场景',
+        gift_scene: '04 礼盒/氛围场景',
+        promo_poster: '05 核心卖点大片',
+        white_bg_clean: '06 纯白底标准图',
+        size_scale: '07 尺寸/大小参照',
+        multi_angle: '08 多角度三视图',
+        flat_lay_styling: '09 穿搭/桌面平拍',
+        ingredient_texture: '10 材质/成分解构',
+        lifestyle_outdoor: '11 户外自然光实拍',
+        comparison_effect: '12 工艺/质感亮点图',
+        custom: '自定义镜头',
+      };
+      patchSummary.push(
+        `已选套图（${briefPatch.selectedRoles.length}张）：${briefPatch.selectedRoles.map((r) => roleLabels[r] ?? r).join('、')}`,
+      );
+    }
+    if (briefPatch.includeOverlayText === false) {
+      patchSummary.push('纯净无字主图模式');
+    }
     if (briefPatch.metalLabel) patchSummary.push(`贵金属 **${briefPatch.metalLabel}**`);
 
     return {
@@ -2142,6 +2208,10 @@ const CANVA_CHAT_SYSTEM_PROMPT = `你是 Kabuda Lumina 全行业 AI 电商与视
      "keepBrowserOpen": boolean (用户明确说打开浏览器给我看/操作我的浏览器时设为 true)
    }
 
+8. 【调整套图张数 / 去掉不需要的某张图（极其重要）】当用户说“不要礼盒氛围”、“去掉第5张卖点海报”、“只要主图和上身图”等调整套图组合时，在 briefPatch.selectedRoles 中输出用户最终想保留的 role 数组（可选值："hero_cover"|"macro_detail"|"model_wearing"|"gift_scene"|"promo_poster"，至少保留 1 个），且 triggerSuiteGeneration 保持 false（除非用户明确说马上生成）。
+9. 【纯图无文字遮挡】主图默认都是纯净无字摄影图，绝不在图上加遮挡文字；如果用户说“不要文字遮挡/纯图不要字”，设置 briefPatch.includeOverlayText = false。
+10. 【严禁覆盖用户已选的品牌 DNA 模板】如果 productBrief.brandDna 已存在（例如「建筑琥珀 · 极简实验室」等），说明用户已锁定品牌视觉模板，除非用户明确发来新品牌链接或说要换另一个品牌，否则严禁输出会覆盖模板的 browserTask (extractBrandDna) 或擅自更改 styleId！
+
 输出纯 JSON 结构：
 {
   "reply": "1句极简自然的大白话中文回复（不要啰嗦引导语）",
@@ -2155,6 +2225,8 @@ const CANVA_CHAT_SYSTEM_PROMPT = `你是 Kabuda Lumina 全行业 AI 电商与视
   "briefPatch": {
     "platform"?: "taobao_1_1" | "xiaohongshu_3_4" | "amazon_white" | "douyin_9_16",
     "styleId"?: "obsidian_luxury" | "cartier_warm" | "natural_morning" | "oriental_jade",
+    "selectedRoles"?: ("hero_cover" | "macro_detail" | "model_wearing" | "gift_scene" | "promo_poster")[],
+    "includeOverlayText"?: boolean,
     "suggestedHeadline"?: string,
     "suggestedSubhead"?: string,
     "suggestedPrice"?: string
@@ -2195,6 +2267,18 @@ function sanitizeBriefPatch(raw: unknown): Partial<ProductAnalysisBrief> | undef
   }
   if (typeof obj.suggestedPrice === 'string' && obj.suggestedPrice.trim()) {
     patch.suggestedPrice = obj.suggestedPrice.trim();
+  }
+  if (Array.isArray(obj.selectedRoles)) {
+    const validRoleSet = new Set<SuiteRole>(DEFAULT_SUITE_ROLES);
+    const cleaned = obj.selectedRoles
+      .map((r) => String(r))
+      .filter((r): r is SuiteRole => validRoleSet.has(r as SuiteRole));
+    if (cleaned.length > 0) {
+      patch.selectedRoles = [...new Set(cleaned)];
+    }
+  }
+  if (typeof obj.includeOverlayText === 'boolean') {
+    patch.includeOverlayText = obj.includeOverlayText;
   }
   const mm = asFiniteNumber(obj.estimatedSizeMm);
   if (mm !== undefined && mm >= 3 && mm <= 180) {

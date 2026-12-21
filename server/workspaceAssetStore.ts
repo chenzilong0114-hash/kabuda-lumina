@@ -360,7 +360,15 @@ class WorkspaceAssetStore {
   public resolveImageInput(input: string): string {
     const trimmed = input.trim();
     if (!trimmed) return '';
-    if (trimmed.startsWith('data:image/') || /^https?:\/\//i.test(trimmed)) {
+    if (trimmed.startsWith('data:image/')) {
+      return trimmed;
+    }
+    const localApiMatch = trimmed.match(/\/api\/workspace-assets\/(ast_[a-z0-9_]+)\/file/i);
+    if (localApiMatch?.[1]) {
+      const dataUrl = this.readAssetAsDataUrl(localApiMatch[1]);
+      if (dataUrl) return dataUrl;
+    }
+    if (/^https?:\/\//i.test(trimmed)) {
       return trimmed;
     }
     if (trimmed.startsWith('ast_')) {

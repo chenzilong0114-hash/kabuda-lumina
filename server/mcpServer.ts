@@ -26,6 +26,18 @@ import type {
   SuiteRole,
   VisualStyleId,
 } from '../src/types/document';
+import {
+  buildDirector3DPrompt,
+  buildDirector3DTitleZh,
+  createDefaultDirector3DSettings,
+  normalizeLens,
+  type Director3DAperture,
+  type Director3DCameraBody,
+  type Director3DFilmProfile,
+  type Director3DMode,
+  type Director3DSettings,
+} from '../src/services/director3dPrompt';
+import { agentSoulStore } from './agentSoulStore';
 import type { LuminaAgentHarness } from './agentHarness';
 import { generateDetailPageStream, exportDetailPageToPng } from './detailPageEngine';
 import type { KabudaClient } from './kabudaClient';
@@ -36,10 +48,10 @@ import { workspaceAssetStore } from './workspaceAssetStore';
 const MCP_PROTOCOL_VERSION = '2025-03-26';
 const SERVER_INFO = {
   name: 'kabuda-lumina',
-  version: '1.2.1',
+  version: '1.3.0',
 };
 
-export const KABUDA_LUMINA_MCP_RULES = `# Kabuda Lumina MCP 操作与飞书/智能体联调规范 (v1.2.1)
+export const KABUDA_LUMINA_MCP_RULES = `# Kabuda Lumina MCP 操作与飞书/智能体联调规范 (v1.3.0)
 
 1. **核心定位（AI 视觉创作与资产载体）**
    - Kabuda Lumina 既支持自由单图/多图瀑布流创作（类似 Google Flow），也支持全行业电商 5 张主图套图与 6 屏满幅详情页。
@@ -136,6 +148,7 @@ export function createLuminaMcpRouter(options: CreateMcpRouterOptions): Router {
         const bal = await kabudaClient.getBalance().catch(() => null);
         const info = options.getServerInfo();
         const assets = workspaceAssetStore.listAssets({ limit: 300 });
+        const soul = agentSoulStore.getSnapshot();
         return {
           ok: true,
           service: 'kabuda-lumina',
@@ -143,6 +156,8 @@ export function createLuminaMcpRouter(options: CreateMcpRouterOptions): Router {
           mcpUrl: info.mcpUrl,
           apiBaseUrl: info.apiBaseUrl,
           assetsDirectory: workspaceAssetStore.getAssetsDirectory(),
+          soulFilePath: soul.filePath,
+          soulRoleTitleZh: soul.roleTitleZh,
           totalAssets: assets.length,
           kabudaGateway: {
             configured: status.configured,
@@ -165,6 +180,55 @@ export function createLuminaMcpRouter(options: CreateMcpRouterOptions): Router {
         additionalProperties: false,
       },
       execute: async () => KABUDA_LUMINA_MCP_RULES,
+    },
+    {
+      name: 'get_agent_soul',
+      description:
+        '读取 Kabuda Lumina 持久化美工灵魂档案 SOUL.md（~/.kabuda-lumina/SOUL.md），包含资深 4A 电商美工总监在主图拍摄、详情页 6 屏排版与 AI 对话上的完整审美与转化宪法。',
+      inputSchema: {
+        type: 'object',
+        properties: {},
+        additionalProperties: false,
+      },
+      execute: async () => ({
+        ok: true,
+        soul: agentSoulStore.getSnapshot(),
+      }),
+    },
+    {
+      name: 'update_agent_soul',
+      description:
+        '追加一条店铺专属美工规则或更新本机 SOUL.md（~/.kabuda-lumina/SOUL.md），保存后主图拍摄、详情页排版与 AI 对话立即全局生效。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          appendRule: {
+            type: 'string',
+            description: '向 SOUL.md 末尾店铺专属准则追加一条规则（推荐，保留原宪法结构）',
+          },
+          content: {
+            type: 'string',
+            description: '可选：完整覆写 SOUL.md 的 Markdown 全文',
+          },
+          resetToDefault: {
+            type: 'boolean',
+            description: '设为 true 时恢复内置 4A 电商美工总监默认版 SOUL.md',
+          },
+        },
+        additionalProperties: false,
+      },
+      execute: async (args) => {
+        if (args.resetToDefault === true) {
+          return { ok: true, soul: agentSoulStore.resetToDefault() };
+        }
+        if (typeof args.appendRule === 'string' && args.appendRule.trim()) {
+          return { ok: true, soul: agentSoulStore.appendCustomRule(args.appendRule.trim()) };
+        }
+        if (typeof args.content === 'string' && args.content.trim()) {
+          return { ok: true, soul: agentSoulStore.updateSoul(args.content) };
+        }
+        return { ok: true, soul: agentSoulStore.getSnapshot() };
+      },
     },
     {
       name: 'list_models',
@@ -877,6 +941,171 @@ export function createLuminaMcpRouter(options: CreateMcpRouterOptions): Router {
           tags: Array.isArray(args.tags) ? args.tags.map(String) : ['MCP记忆'],
         });
         return { ok: true, entry };
+      },
+    },
+    {
+      name: 'director_3d_shoot',
+      description:
+        '使用 Kabuda Lumina 3D 导演台对已有图片进行物理级 3D 重打光（主光+轮廓光方位角/俯仰角/亮度/色温）或 3D 换机位（水平环绕/俯仰/拍摄距离/镜头焦段），或机位+打光联动生成新成片，自动落盘并返回本机路径与公网直链。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sourceImage: {
+            type: 'string',
+            description: '源图片的 assetId（如 ast_...）、本机绝对路径、HTTP URL 或 data URL',
+          },
+          mode: {
+            type: 'string',
+            enum: ['lighting', 'camera', 'both'],
+            description: '模式：lighting（仅3D重打光）/ camera（仅3D换机位）/ both（机位+打光联动）',
+          },
+          lightAzimuth: { type: 'number', description: '主光水平角 -180..180（0=正面，-90=左，90=右，-180=背光）' },
+          lightElevation: { type: 'number', description: '主光俯仰角 -90..90' },
+          lightBrightness: { type: 'number', description: '主光强度 0..100' },
+          lightColor: { type: 'string', description: '主光颜色 Hex（如 #fff2dc）' },
+          rimLight: { type: 'boolean', description: '是否启用独立轮廓背光' },
+          rimAzimuth: { type: 'number', description: '轮廓光水平角 -180..180' },
+          rimElevation: { type: 'number', description: '轮廓光俯仰角 -90..90' },
+          rimColor: { type: 'string', description: '轮廓光颜色 Hex（如 #72a7ff）' },
+          cameraAzimuth: { type: 'number', description: '相机水平环绕角 -180..180' },
+          cameraElevation: { type: 'number', description: '相机垂直俯仰角 -80..80' },
+          cameraDistance: { type: 'number', description: '拍摄距离 2..10（默认 4.8，越小越近景）' },
+          lens: {
+            type: 'string',
+            enum: ['wide24', 'street35', 'standard50', 'portrait85', 'macro105'],
+            description: '镜头焦段 24/35/50/85/105mm',
+          },
+          cameraBody: {
+            type: 'string',
+            enum: ['hasselblad_x2d', 'phaseone_iq4', 'leica_sl3', 'sony_a7rv', 'arri_alexa35', 'fuji_gfx100'],
+            description: '相机机身（如 hasselblad_x2d / leica_sl3 / arri_alexa35）',
+          },
+          aperture: {
+            type: 'string',
+            enum: ['f1.4', 'f2.0', 'f2.8', 'f5.6', 'f11'],
+            description: '光圈景深',
+          },
+          filmProfile: {
+            type: 'string',
+            enum: ['studio_true', 'kodak_portra', 'fuji_classic', 'leica_editorial', 'cinema_clean'],
+            description: '色彩科学 / 胶片风格',
+          },
+          smartDesc: { type: 'string', description: '可选额外光影/氛围描述' },
+          aspectRatio: { type: 'string', enum: ['1:1', '3:4', '4:3', '9:16', '16:9'] },
+          resolution: { type: 'string', enum: ['1K', '2K', '4K'] },
+          model: { type: 'string', description: '生图模型，默认 banana-3' },
+          returnPublicUrl: { type: 'boolean' },
+        },
+        required: ['sourceImage'],
+      },
+      execute: async (args) => {
+        const rawSource = String(args.sourceImage ?? '').trim();
+        const resolved =
+          (rawSource.startsWith('ast_') ? workspaceAssetStore.readAssetAsDataUrl(rawSource) : null) ||
+          workspaceAssetStore.resolveImageInput(rawSource);
+        if (!resolved) {
+          throw new Error(`找不到源图片：${rawSource}`);
+        }
+        const defaults = createDefaultDirector3DSettings();
+        const mode: Director3DMode =
+          args.mode === 'camera' || args.mode === 'both' ? args.mode : 'lighting';
+        const lensVal = normalizeLens(typeof args.lens === 'string' ? args.lens : undefined);
+        const bodyVal: Director3DCameraBody =
+          typeof args.cameraBody === 'string' &&
+          ['hasselblad_x2d', 'phaseone_iq4', 'leica_sl3', 'sony_a7rv', 'arri_alexa35', 'fuji_gfx100'].includes(
+            args.cameraBody,
+          )
+            ? (args.cameraBody as Director3DCameraBody)
+            : 'hasselblad_x2d';
+        const apertureVal: Director3DAperture =
+          typeof args.aperture === 'string' &&
+          ['f1.4', 'f2.0', 'f2.8', 'f5.6', 'f11'].includes(args.aperture)
+            ? (args.aperture as Director3DAperture)
+            : 'f2.8';
+        const filmVal: Director3DFilmProfile =
+          typeof args.filmProfile === 'string' &&
+          ['studio_true', 'kodak_portra', 'fuji_classic', 'leica_editorial', 'cinema_clean'].includes(
+            args.filmProfile,
+          )
+            ? (args.filmProfile as Director3DFilmProfile)
+            : 'studio_true';
+        const resVal: '1K' | '2K' | '4K' =
+          args.resolution === '1K' || args.resolution === '4K' ? args.resolution : '2K';
+        const settings: Director3DSettings = {
+          ...defaults,
+          mode,
+          lighting: {
+            ...defaults.lighting,
+            ...(typeof args.lightAzimuth === 'number' ? { azimuth: args.lightAzimuth } : {}),
+            ...(typeof args.lightElevation === 'number' ? { elevation: args.lightElevation } : {}),
+            ...(typeof args.lightBrightness === 'number' ? { brightness: args.lightBrightness } : {}),
+            ...(typeof args.lightColor === 'string' && args.lightColor ? { lightColor: args.lightColor } : {}),
+            ...(typeof args.rimLight === 'boolean' ? { rimLight: args.rimLight } : {}),
+            ...(typeof args.rimAzimuth === 'number' ? { rimAzimuth: args.rimAzimuth } : {}),
+            ...(typeof args.rimElevation === 'number' ? { rimElevation: args.rimElevation } : {}),
+            ...(typeof args.rimColor === 'string' && args.rimColor ? { rimColor: args.rimColor } : {}),
+          },
+          camera: {
+            ...defaults.camera,
+            ...(typeof args.cameraAzimuth === 'number' ? { azimuth: args.cameraAzimuth } : {}),
+            ...(typeof args.cameraElevation === 'number' ? { elevation: args.cameraElevation } : {}),
+            ...(typeof args.cameraDistance === 'number' ? { distance: args.cameraDistance } : {}),
+            lens: lensVal,
+          },
+          gear: {
+            cameraBody: bodyVal,
+            aperture: apertureVal,
+            filmProfile: filmVal,
+          },
+          smartDesc: typeof args.smartDesc === 'string' ? args.smartDesc : '',
+          model: typeof args.model === 'string' && args.model.trim() ? args.model.trim() : 'banana-3',
+          resolution: resVal,
+        };
+        const aspectRatio = typeof args.aspectRatio === 'string' ? args.aspectRatio : '3:4';
+        const promptUsed = buildDirector3DPrompt(settings);
+        const gen = await kabudaClient.generateFlowImages({
+          prompt: promptUsed,
+          model: settings.model,
+          aspectRatio,
+          resolution: settings.resolution,
+          count: 1,
+          transparent: false,
+          lightingPreset: 'none',
+          refImageDataUrls: [resolved],
+        });
+        const img = gen.images[0];
+        if (!img?.imageUrl) throw new Error('3D 导演台生成失败');
+        let publicImageUrl: string | undefined;
+        if (args.returnPublicUrl !== false) {
+          publicImageUrl = await kabudaClient
+            .uploadMedia(img.imageUrl, `director3d_${Date.now()}.png`)
+            .catch(() => undefined);
+        }
+        const saved = workspaceAssetStore.saveImageAsset({
+          imageDataUrl: img.imageUrl,
+          title: buildDirector3DTitleZh(settings),
+          prompt: settings.smartDesc || `MCP 3D 导演台 (${mode})`,
+          model: gen.model,
+          aspectRatio,
+          resolution: settings.resolution,
+          source: 'mcp',
+          callerLabel: 'MCP · 3D 导演台',
+          kind: 'flow_single',
+          costCny: gen.costCny,
+          latencySec: gen.latencySec,
+          publicImageUrl,
+          tags: ['MCP', '3D 导演台'],
+        });
+        return {
+          ok: true,
+          assetId: saved.id,
+          localFilePath: saved.localFilePath,
+          localUrl: saved.filePathUrl,
+          publicImageUrl: saved.publicImageUrl,
+          model: gen.model,
+          costCny: gen.costCny,
+          latencySec: gen.latencySec,
+        };
       },
     },
     {

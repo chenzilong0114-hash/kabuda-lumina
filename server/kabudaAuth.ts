@@ -367,7 +367,7 @@ interface NewApiEnvelope<T> {
   data?: T;
 }
 
-function requestNewApiJson<T>(input: {
+async function requestNewApiJson<T>(input: {
   origin: string;
   apiPath: string;
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -396,56 +396,102 @@ function requestNewApiJson<T>(input: {
     headers['New-Api-User'] = String(input.userId);
   }
 
-  return new Promise<T>((resolve, reject) => {
-    const req = (isHttps ? https : http).request(
-      fullUrl,
-      {
-        method: input.method ?? 'GET',
-        headers,
-        agent: isHttps
-          ? new https.Agent({ rejectUnauthorized: false })
-          : new http.Agent(),
-        timeout: input.timeoutMs ?? 25_000,
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer) => chunks.push(chunk));
-        res.on('end', () => {
-          const text = Buffer.concat(chunks).toString('utf8');
-          const status = res.statusCode ?? 502;
-          let parsed: NewApiEnvelope<T> | undefined;
-          try {
-            parsed = JSON.parse(text) as NewApiEnvelope<T>;
-          } catch {
-            reject(
-              new Error(
-                status >= 200 && status < 300
-                  ? 'Kabuda AI 网关返回格式异常'
-                  : `Kabuda AI 请求失败 (HTTP ${status})`,
-              ),
-            );
-            return;
-          }
-          if (status < 200 || status >= 300 || parsed?.success === false) {
-            reject(
-              new Error(parsed?.message || `Kabuda AI 请求失败 (HTTP ${status})`),
-            );
-            return;
-          }
-          resolve((parsed?.data ?? parsed) as T);
-        });
-      },
-    );
+  const maxRetries = 3;
+  const backoffsMs = [400, 1000, 2000];
+  let lastError: Error | null = null;
 
-    req.on('timeout', () => {
-      req.destroy(new Error('连接 Kabuda AI 网关超时，请检查网络后重试'));
-    });
-    req.on('error', (err) => {
-      reject(new Error(`无法连接 Kabuda AI 网关：${err.message}`));
-    });
-    if (payload) req.write(payload);
-    req.end();
-  });
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const agent = isHttps
+      ? new https.Agent({
+          rejectUnauthorized: false,
+          keepAlive: false,
+          maxCachedSessions: 0,
+          ...(attempt === maxRetries ? { minVersion: 'TLSv1.2', maxVersion: 'TLSv1.2' } : {}),
+        })
+      : new http.Agent({ keepAlive: false });
+
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        const req = (isHttps ? https : http).request(
+          fullUrl,
+          {
+            method: input.method ?? 'GET',
+            headers,
+            agent,
+            timeout: input.timeoutMs ?? 25_000,
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk: Buffer) => chunks.push(chunk));
+            res.on('end', () => {
+              const text = Buffer.concat(chunks).toString('utf8');
+              const status = res.statusCode ?? 502;
+              let parsed: NewApiEnvelope<T> | undefined;
+              try {
+                parsed = JSON.parse(text) as NewApiEnvelope<T>;
+              } catch {
+                reject(
+                  new Error(
+                    status >= 200 && status < 300
+                      ? 'Kabuda AI 网关返回格式异常'
+                      : `Kabuda AI 请求失败 (HTTP ${status})`,
+                  ),
+                );
+                return;
+              }
+              if (status < 200 || status >= 300 || parsed?.success === false) {
+                reject(
+                  new Error(parsed?.message || `Kabuda AI 请求失败 (HTTP ${status})`),
+                );
+                return;
+              }
+              resolve((parsed?.data ?? parsed) as T);
+            });
+          },
+        );
+
+        req.on('timeout', () => {
+          req.destroy(new Error('连接 Kabuda AI 网关超时，请检查网络后重试'));
+        });
+        req.on('error', (err) => {
+          (err as Error & { __socketError?: boolean }).__socketError = true;
+          reject(err);
+        });
+        if (payload) req.write(payload);
+        req.end();
+      });
+    } catch (err) {
+      const rawErr = err instanceof Error ? err : new Error(String(err));
+      const isSocketErr = Boolean((rawErr as Error & { __socketError?: boolean }).__socketError);
+      const isTlsOrPreConnect =
+        isSocketErr &&
+        /Client network socket disconnected before secure TLS connection was established|TLS handshake|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|socket hang up|ERR_TLS_|ERR_SSL_/i.test(
+          `${(rawErr as NodeJS.ErrnoException).code ?? ''} ${rawErr.message}`,
+        );
+      if (isTlsOrPreConnect && attempt < maxRetries) {
+        lastError = rawErr;
+        await new Promise((r) => setTimeout(r, backoffsMs[attempt] ?? 1200));
+        continue;
+      }
+      if (isTlsOrPreConnect) {
+        throw new Error(
+          `网络加密握手被中断（已自动重试 ${maxRetries} 次）。如果你开启了小火箭 / Clash / VPN，建议将 ${fullUrl.hostname} 设为「直连」后重试。（${rawErr.message}）`,
+        );
+      }
+      if (isSocketErr) {
+        throw new Error(`无法连接 Kabuda AI 网关：${rawErr.message}`);
+      }
+      throw rawErr;
+    } finally {
+      try {
+        agent.destroy();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  throw lastError ?? new Error('无法连接 Kabuda AI 网关');
 }
 
 export async function verifyKabudaApiKey(

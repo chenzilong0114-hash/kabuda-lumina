@@ -12,16 +12,30 @@ export type UiEdition = 'canva' | 'pro';
 export type CanvaLeftTab = 'templates' | 'text' | 'uploads' | 'pages' | null;
 
 /** Center canvas presentation mode in Kabuda Lumina. */
-export type CanvaViewMode = 'flow_waterfall' | 'suite_grid' | 'single' | 'detail_html';
+export type CanvaViewMode =
+  | 'flow_waterfall'
+  | 'suite_grid'
+  | 'single'
+  | 'detail_html'
+  | 'projects_assets';
 
-/** Canonical e-commerce 5-page jewelry suite roles (+ 'custom' user-added page). */
-export type SuiteRole =
+/** Built-in canonical + extended e-commerce suite shot roles. */
+export type BuiltinSuiteRole =
   | 'hero_cover'
   | 'macro_detail'
   | 'model_wearing'
   | 'gift_scene'
   | 'promo_poster'
-  | 'custom';
+  | 'white_bg_clean'
+  | 'size_scale'
+  | 'multi_angle'
+  | 'flat_lay_styling'
+  | 'ingredient_texture'
+  | 'lifestyle_outdoor'
+  | 'comparison_effect';
+
+/** Canonical + extended e-commerce suite roles (plus unlimited user custom shots). */
+export type SuiteRole = BuiltinSuiteRole | 'custom' | `custom_${string}`;
 
 /** Target e-commerce platform & aspect-ratio specification. */
 export type EcommercePlatform =
@@ -385,6 +399,34 @@ export interface BrandDnaProfile {
   };
   /** 5) Brand Guardrails — Prohibited Visual Elements */
   prohibitedElementsEn: string;
+  /** === Brand DNA 2.0: Full Visual Production SOP & Bound Brand Assets === */
+  /** 6) Bound Exclusive Brand Visual Assets (saved to local asset vault, auto-injected per shot!) */
+  modelReferenceUrl?: string;
+  modelStyleNoteZh?: string;
+  packagingReferenceUrl?: string;
+  packagingStyleNoteZh?: string;
+  styleReferenceUrl?: string;
+  brandLogoUrl?: string;
+  logoPlacement?: 'none' | 'corner_subtle' | 'packaging_only' | 'all_main_subtle';
+  /** 7) Standard Main-Photo Shot Blueprint & Per-Shot Custom Directives */
+  defaultShotRoles?: SuiteRole[];
+  shotStyleNotes?: Partial<Record<SuiteRole, string>>;
+  /** 8) Default Target Platform, Studio Lighting, Cross-Border Language & Zero-Text Rule */
+  defaultPlatform?: EcommercePlatform;
+  defaultLightingPreset?: StudioLightingPreset;
+  defaultLanguage?: ContentLanguageCode;
+  defaultIncludeOverlayText?: boolean;
+  /** 9) Detail Page Channel & Full-Package Automation */
+  autoIncludeDetailPage?: boolean;
+  defaultDetailChannel?: DetailChannelStyle;
+  /** 10) Extra Commercial Guardrails: Camera/Film Tone, Subject Scale Ratio, Brand Metadata & Custom Directives */
+  brandEnglishName?: string;
+  brandSloganZh?: string;
+  targetAudienceZh?: string;
+  customDirectiveZh?: string;
+  cameraStyleNoteZh?: string;
+  compositionRuleZh?: string;
+  bannedCopyWordsZh?: string;
   isCustomExtracted?: boolean;
   referenceThumbUrl?: string;
 }
@@ -522,10 +564,19 @@ export interface DetailPinpointTarget {
   overlapsPhoto?: boolean;
 }
 
+export interface DetailCreativeConcept {
+  conceptTitleZh: string;
+  designRationaleZh: string;
+  visualDirectionEn?: string;
+  sectionCount?: number;
+  authoredByAi?: boolean;
+}
+
 export interface DetailPageProjectState {
   html: string;
   globalCss?: string;
   sections?: DetailPageSectionBlock[];
+  creativeConcept?: DetailCreativeConcept;
   channel?: DetailChannelStyle;
   intakeFields?: DetailIntakeField[];
   photos: DetailPagePhotoSlot[];
@@ -535,6 +586,111 @@ export interface DetailPageProjectState {
   totalCostCny?: number;
   totalLatencySec?: number;
 }
+
+export type ContentLanguageCode =
+  | 'zh'
+  | 'zh-TW'
+  | 'en'
+  | 'ja'
+  | 'ko'
+  | 'es'
+  | 'de'
+  | 'fr'
+  | 'th';
+
+export interface ContentLanguageSpec {
+  code: ContentLanguageCode;
+  labelZh: string;
+  shortLabel: string;
+  marketplaceHint: string;
+  currencySymbol: string;
+  promptInstructionEn: string;
+  fontFamily: string;
+}
+
+export const CONTENT_LANGUAGE_SPECS: Record<ContentLanguageCode, ContentLanguageSpec> = {
+  zh: {
+    code: 'zh',
+    labelZh: '简体中文（淘宝 / 抖音 / 小红书）',
+    shortLabel: '简体中文',
+    marketplaceHint: '淘宝 / 天猫 / 抖音 / 小红书',
+    currencySymbol: '¥',
+    promptInstructionEn: 'Write all headlines, subheads, selling points, and detail copy in natural, elevated Simplified Chinese (简体中文) suitable for Tmall/Taobao/Xiaohongshu flagship stores.',
+    fontFamily: '"PingFang SC", "Noto Sans SC", "Inter", sans-serif',
+  },
+  en: {
+    code: 'en',
+    labelZh: 'English（Amazon / TikTok Shop 美英区）',
+    shortLabel: 'English',
+    marketplaceHint: 'Amazon US/UK · TikTok Shop',
+    currencySymbol: '$',
+    promptInstructionEn: 'Write ALL headlines, subheads, product names, selling points, spec labels, and A+/TikTok detail copy in native, crisp, conversion-focused American/British English (NO Chinese characters anywhere in the output copy). Use USD ($) pricing where appropriate.',
+    fontFamily: '"Inter", "SF Pro Display", -apple-system, sans-serif',
+  },
+  'zh-TW': {
+    code: 'zh-TW',
+    labelZh: '繁體中文（蝦皮 / 港澳台）',
+    shortLabel: '繁體中文',
+    marketplaceHint: 'Shopee 台灣 / 港澳',
+    currencySymbol: 'NT$',
+    promptInstructionEn: 'Write ALL copy in natural, refined Traditional Chinese (繁體中文) tailored for Taiwan / Hong Kong e-commerce shoppers.',
+    fontFamily: '"PingFang TC", "Noto Sans TC", sans-serif',
+  },
+  ja: {
+    code: 'ja',
+    labelZh: '日本語（Amazon JP / 楽天）',
+    shortLabel: '日本語',
+    marketplaceHint: 'Amazon JP / Rakuten',
+    currencySymbol: '¥',
+    promptInstructionEn: 'Write ALL headlines, product copy, bullet points, and spec labels in polite, refined native Japanese (日本語) suitable for Amazon Japan and Rakuten flagship listings (ZERO Simplified Chinese characters).',
+    fontFamily: '"Hiragino Sans", "Noto Sans JP", sans-serif',
+  },
+  ko: {
+    code: 'ko',
+    labelZh: '한국어（Coupang / Naver）',
+    shortLabel: '한국어',
+    marketplaceHint: 'Coupang / Naver',
+    currencySymbol: '₩',
+    promptInstructionEn: 'Write ALL headlines, selling points, and detail copy in natural, modern Korean (한국어) tailored for Coupang and Korean boutique brands.',
+    fontFamily: '"Apple SD Gothic Neo", "Noto Sans KR", sans-serif',
+  },
+  es: {
+    code: 'es',
+    labelZh: 'Español（Amazon ES / TikTok 西语区）',
+    shortLabel: 'Español',
+    marketplaceHint: 'Amazon ES / LatAm / TikTok',
+    currencySymbol: '€',
+    promptInstructionEn: 'Write ALL headlines, bullet points, and detail copy in fluent, compelling Spanish (Español) for European & LatAm e-commerce.',
+    fontFamily: '"Inter", -apple-system, sans-serif',
+  },
+  de: {
+    code: 'de',
+    labelZh: 'Deutsch（Amazon DE 德国站）',
+    shortLabel: 'Deutsch',
+    marketplaceHint: 'Amazon DE / EU',
+    currencySymbol: '€',
+    promptInstructionEn: 'Write ALL headlines, specs, and detail copy in precise, trustworthy native German (Deutsch) tailored for Amazon Germany buyers.',
+    fontFamily: '"Inter", -apple-system, sans-serif',
+  },
+  fr: {
+    code: 'fr',
+    labelZh: 'Français（Amazon FR 法国站）',
+    shortLabel: 'Français',
+    marketplaceHint: 'Amazon FR / EU',
+    currencySymbol: '€',
+    promptInstructionEn: 'Write ALL headlines, editorial copy, and detail specs in elegant, idiomatic French (Français) suitable for French boutique/Amazon FR shoppers.',
+    fontFamily: '"Inter", Georgia, serif',
+  },
+  th: {
+    code: 'th',
+    labelZh: 'ภาษาไทย（TikTok TH / Shopee 泰国）',
+    shortLabel: 'ไทย',
+    marketplaceHint: 'TikTok Shop TH / Shopee',
+    currencySymbol: '฿',
+    promptInstructionEn: 'Write ALL headlines, selling points, and detail copy in natural, friendly commercial Thai (ภาษาไทย) for TikTok Shop Thailand and Shopee Thailand.',
+    fontFamily: '"Thonburi", "Noto Sans Thai", sans-serif',
+  },
+};
 
 export interface ProductAnalysisBrief {
   /** Recognized or user-edited jewelry product title (e.g., "18K 黄金四爪星耀钻戒"). */
@@ -597,6 +753,10 @@ export interface ProductAnalysisBrief {
   lightingPreset?: StudioLightingPreset;
   /** Optional locked store Brand DNA KV profile applied across copy, scene & typography. */
   brandDna?: BrandDnaProfile;
+  /** Whether to overlay editable typography on promo_poster (defaults to false = pure unobstructed photography). */
+  includeOverlayText?: boolean;
+  /** Target marketplace content language (default 'zh'; supports Amazon/TikTok English, Japanese, Korean, European & SEA languages). */
+  targetLanguage?: ContentLanguageCode;
 }
 
 export type AgentChatMessageKind =
@@ -691,6 +851,9 @@ export interface StudioStoreProfile {
   defaultBudgetCny: number;
   targetAudienceZh: string;
   visualToneZh: string;
+  defaultBrandDna?: BrandDnaProfile | null;
+  savedBrandDnas?: BrandDnaProfile[];
+  defaultLanguage?: ContentLanguageCode;
 }
 
 export interface StudioMemoryEntry {
@@ -725,6 +888,15 @@ export interface StudioMemorySnapshot {
   storeProfile: StudioStoreProfile;
   entries: StudioMemoryEntry[];
   episodes: StudioSkuEpisode[];
+}
+
+export interface AgentSoulSnapshot {
+  filePath: string;
+  content: string;
+  updatedAt: number;
+  roleTitleZh: string;
+  isCustomized: boolean;
+  boundPipelines: Array<'agent_chat' | 'main_suite' | 'detail_page'>;
 }
 
 export interface HarnessRunView {
@@ -801,8 +973,20 @@ export interface BrowserResearchPayload {
 export interface SuiteProgressItem {
   role: SuiteRole;
   title: string;
-  status: 'pending' | 'running' | 'done';
+  status: 'pending' | 'running' | 'done' | 'failed';
   pageIndex: number;
+}
+
+export interface AgentToolCallTrace {
+  id: string;
+  name: string;
+  labelZh: string;
+  status: 'running' | 'success' | 'error' | 'interrupted';
+  argsSummary?: string;
+  summaryZh?: string;
+  args?: Record<string, unknown>;
+  resultSummary?: string;
+  costCny?: number;
 }
 
 export interface AgentChatMessage {
@@ -812,10 +996,18 @@ export interface AgentChatMessage {
   timestamp: number;
   kind?: AgentChatMessageKind;
   quickReplies?: string[];
+  toolCalls?: AgentToolCallTrace[];
+  generatedImages?: Array<{
+    imageUrl: string;
+    labelZh: string;
+    prompt: string;
+    aspectRatio?: string;
+    assetId?: string;
+  }>;
   progressItems?: Array<{
     role: SuiteRole;
     title: string;
-    status: 'pending' | 'running' | 'done';
+    status: 'pending' | 'running' | 'done' | 'failed';
     pageIndex: number;
   }>;
   appliedCommandsSummary?: string[];
@@ -1005,12 +1197,27 @@ export const DEFAULT_RELIGHT_CONFIG: RelightConfig = {
  * Wave 4 — Canonical Suite Roles, E-Commerce Platforms & Visual Style Specs
  * ============================================================================ */
 
-export const DEFAULT_SUITE_ROLES: SuiteRole[] = [
+export const DEFAULT_SUITE_ROLES: BuiltinSuiteRole[] = [
   'hero_cover',
   'macro_detail',
   'model_wearing',
   'gift_scene',
   'promo_poster',
+];
+
+export const EXTENDED_SUITE_ROLES: BuiltinSuiteRole[] = [
+  'white_bg_clean',
+  'size_scale',
+  'multi_angle',
+  'flat_lay_styling',
+  'ingredient_texture',
+  'lifestyle_outdoor',
+  'comparison_effect',
+];
+
+export const ALL_PRESET_SUITE_ROLES: BuiltinSuiteRole[] = [
+  ...DEFAULT_SUITE_ROLES,
+  ...EXTENDED_SUITE_ROLES,
 ];
 
 export interface SuiteRoleSpec {
@@ -1020,58 +1227,127 @@ export interface SuiteRoleSpec {
   shortTitleZh: string;
   descriptionZh: string;
   defaultRelightPreset: Exclude<BuiltinRelightPresetName, 'custom'>;
+  isCore?: boolean;
 }
 
-export const SUITE_ROLE_SPECS: Record<SuiteRole, SuiteRoleSpec> = {
+export const SUITE_ROLE_SPECS: Record<BuiltinSuiteRole | 'custom', SuiteRoleSpec> = {
   hero_cover: {
     role: 'hero_cover',
     orderLabel: '01',
     titleZh: '01 主图封面',
     shortTitleZh: '主图封面',
-    descriptionZh: '高点击静物主图 · 居中主视觉与品牌标题',
+    descriptionZh: '高点击静物首图 · 锁定品牌 DNA 主视觉',
     defaultRelightPreset: 'black_card_metal',
+    isCore: true,
   },
   macro_detail: {
     role: 'macro_detail',
     orderLabel: '02',
-    titleZh: '02 微距工艺',
-    shortTitleZh: '微距工艺',
-    descriptionZh: '微距镜头特写 · 放大材质肌理与手工细节',
+    titleZh: '02 细节/工艺特写',
+    shortTitleZh: '细节特写',
+    descriptionZh: '100mm 微距特写 · 放大材质肌理与手工做工',
     defaultRelightPreset: 'diamond_glint',
+    isCore: true,
   },
   model_wearing: {
     role: 'model_wearing',
     orderLabel: '03',
-    titleZh: '03 佩戴上身',
-    shortTitleZh: '佩戴上身',
-    descriptionZh: '真人穿搭佩戴效果 · 支持拆出商品手动调大小',
+    titleZh: '03 佩戴/使用场景',
+    shortTitleZh: '佩戴使用',
+    descriptionZh: '真人佩戴或手持使用 · 100% 锁定真实比例',
     defaultRelightPreset: 'editorial_warm',
+    isCore: true,
   },
   gift_scene: {
     role: 'gift_scene',
     orderLabel: '04',
-    titleZh: '04 礼盒氛围',
+    titleZh: '04 礼盒/氛围场景',
     shortTitleZh: '礼盒氛围',
-    descriptionZh: '高定首饰盒陈列 · 凸显送礼与收藏质感',
+    descriptionZh: '开箱仪式与高定陈列 · 凸显送礼与收藏感',
     defaultRelightPreset: 'editorial_warm',
+    isCore: true,
   },
   promo_poster: {
     role: 'promo_poster',
     orderLabel: '05',
-    titleZh: '05 卖点海报',
-    shortTitleZh: '卖点海报',
-    descriptionZh: '核心卖点清单 + 价格角标 · 双击文字直接改',
+    titleZh: '05 核心卖点大片',
+    shortTitleZh: '卖点大片',
+    descriptionZh: '高转化卖点陈列大片 · 默认纯净无遮挡',
     defaultRelightPreset: 'studio_softbox',
+    isCore: true,
+  },
+  white_bg_clean: {
+    role: 'white_bg_clean',
+    orderLabel: '06',
+    titleZh: '06 纯白底标准图',
+    shortTitleZh: '纯白底图',
+    descriptionZh: 'Amazon / 天猫合规纯白底棚拍 + 真实接触阴影',
+    defaultRelightPreset: 'studio_softbox',
+  },
+  size_scale: {
+    role: 'size_scale',
+    orderLabel: '07',
+    titleZh: '07 尺寸/大小参照',
+    shortTitleZh: '尺寸参照',
+    descriptionZh: '自然手握或参照比例展示 · 降低尺寸误解退货',
+    defaultRelightPreset: 'studio_softbox',
+  },
+  multi_angle: {
+    role: 'multi_angle',
+    orderLabel: '08',
+    titleZh: '08 多角度三视图',
+    shortTitleZh: '多角度图',
+    descriptionZh: '正面 / 侧面 / 45° 立体多视角展示结构细节',
+    defaultRelightPreset: 'museum_cool',
+  },
+  flat_lay_styling: {
+    role: 'flat_lay_styling',
+    orderLabel: '09',
+    titleZh: '09 穿搭/桌面平拍',
+    shortTitleZh: '平拍搭配',
+    descriptionZh: '小红书 / TikTok 高赞俯拍 OOTD 搭配氛围',
+    defaultRelightPreset: 'editorial_warm',
+  },
+  ingredient_texture: {
+    role: 'ingredient_texture',
+    orderLabel: '10',
+    titleZh: '10 材质/成分解构',
+    shortTitleZh: '材质解构',
+    descriptionZh: '原料意象、水滴质感、面料或天然矿石肌理烘托',
+    defaultRelightPreset: 'diamond_glint',
+  },
+  lifestyle_outdoor: {
+    role: 'lifestyle_outdoor',
+    orderLabel: '11',
+    titleZh: '11 户外自然光实拍',
+    shortTitleZh: '户外自然光',
+    descriptionZh: '窗边阳光 / 街头自然光随拍 · 真实松弛种草感',
+    defaultRelightPreset: 'editorial_warm',
+  },
+  comparison_effect: {
+    role: 'comparison_effect',
+    orderLabel: '12',
+    titleZh: '12 工艺/质感亮点图',
+    shortTitleZh: '质感亮点',
+    descriptionZh: '突出核心工艺结构、层次细节或双视角对比',
+    defaultRelightPreset: 'black_card_metal',
   },
   custom: {
     role: 'custom',
     orderLabel: '+',
-    titleZh: '自定义画布页',
-    shortTitleZh: '自定义页',
-    descriptionZh: '自由排版与创意扩展页',
+    titleZh: '自定义镜头',
+    shortTitleZh: '自定义镜头',
+    descriptionZh: '按你的自定义画面描述与品牌 DNA 拍摄',
     defaultRelightPreset: 'studio_softbox',
   },
 };
+
+export function getSuiteRoleSpec(role: SuiteRole): SuiteRoleSpec {
+  if (role in SUITE_ROLE_SPECS) {
+    return SUITE_ROLE_SPECS[role as keyof typeof SUITE_ROLE_SPECS];
+  }
+  return SUITE_ROLE_SPECS.custom;
+}
 
 export interface EcommercePlatformSpec {
   id: EcommercePlatform;

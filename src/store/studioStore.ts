@@ -44,8 +44,8 @@ import {
   DEFAULT_RELIGHT_CONFIG,
   DEFAULT_SUITE_ROLES,
   DEFAULT_TRIZONE_CONFIG,
+  getSuiteRoleSpec,
   RELIGHT_PRESETS,
-  SUITE_ROLE_SPECS,
 } from '../types/document';
 import type {
   AgentDocumentSnapshot,
@@ -890,9 +890,9 @@ export const useStudioStore = create<StudioState>()(
         const orderPrefix = String(nextIndex + 1).padStart(2, '0');
         const targetRole: SuiteRole = options?.suiteRole ?? 'custom';
         const roleLabel =
-          targetRole === 'custom'
+          targetRole === 'custom' || targetRole.startsWith('custom_')
             ? `${orderPrefix} 自定义页`
-            : SUITE_ROLE_SPECS[targetRole].titleZh;
+            : getSuiteRoleSpec(targetRole).titleZh;
         const pageTitle = options?.pageTitle ?? roleLabel;
         const cloneCurrent = options?.cloneCurrent !== false;
 
@@ -1947,9 +1947,9 @@ export const useStudioStore = create<StudioState>()(
             documentId: doc.id,
             pageTitle:
               doc.pageTitle ??
-              (role === 'custom'
+              (role === 'custom' || role.startsWith('custom_')
                 ? `${String(idx + 1).padStart(2, '0')} 自定义页`
-                : SUITE_ROLE_SPECS[role].titleZh),
+                : getSuiteRoleSpec(role).titleZh),
             suiteRole: role,
             width: doc.width,
             height: doc.height,

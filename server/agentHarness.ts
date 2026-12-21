@@ -37,12 +37,14 @@ import { exportDetailPageToPng, generateDetailPageStream } from './detailPageEng
 import { getLuminaDataRoot } from './kabudaAuth';
 import type { KabudaClient } from './kabudaClient';
 import { estimateModelCostCny } from './modelRouter';
+import { agentSoulStore } from './agentSoulStore';
 import { studioMemoryStore } from './studioMemoryStore';
 import { workspaceAssetStore, type WorkspaceAssetRecord } from './workspaceAssetStore';
 
 export interface HarnessWorkspaceContextInput {
   productBrief?: ProductAnalysisBrief | null;
   referenceImageUrls?: string[];
+  styleReferenceImageUrl?: string;
   activeBrandDna?: BrandDnaProfile | null;
   lightingPreset?: StudioLightingPreset;
   selectedImageModel?: string;
@@ -133,6 +135,7 @@ interface InternalHarnessRun {
   agentModel: string;
   lightingPreset: StudioLightingPreset;
   referenceImageUrls: string[];
+  styleReferenceImageUrl?: string;
   brandDna: BrandDnaProfile | null;
   productBrief: ProductAnalysisBrief | null;
   flowAssets: Array<WorkspaceAssetRecord & { localUrl: string; filePathUrl: string }>;
@@ -454,7 +457,15 @@ export class LuminaAgentHarness {
       agentModel: ctx.selectedAgentModel?.trim() || 'gem-4-neon',
       lightingPreset: ctx.lightingPreset ?? storeProfile.defaultLighting ?? 'natural_raking',
       referenceImageUrls: resolvedRefs,
-      brandDna: ctx.activeBrandDna ?? ctx.productBrief?.brandDna ?? null,
+      styleReferenceImageUrl:
+        (ctx.styleReferenceImageUrl && workspaceAssetStore.resolveImageInput(ctx.styleReferenceImageUrl)) ||
+        ctx.productBrief?.styleReferenceImageUrl ||
+        undefined,
+      brandDna:
+        ctx.activeBrandDna ??
+        ctx.productBrief?.brandDna ??
+        storeProfile.defaultBrandDna ??
+        null,
       productBrief: ctx.productBrief ? { ...ctx.productBrief } : null,
       flowAssets: [],
       suitePages: [],
@@ -598,11 +609,18 @@ export class LuminaAgentHarness {
     const hasBrief = Boolean(run.productBrief);
 
     // Deterministic structural planner boosted by LLM prompt engineering for rich parameters
-    const wantsBrandResearch =
+    const explicitBrandSwitchRequest =
       Boolean(url) ||
-      /(?:拆解|参考|学习|对标|搜|查一下|提取).{0,16}(?:风格|品牌|DNA|店铺|淘宝|天猫|小红书|观夏|松下|苹果|卡地亚|宋朝|极简|KV)/i.test(
+      /(?:拆解|提取|换一个|改用|重新生成|对标).{0,16}(?:新品牌|别的品牌|品牌\s*DNA|链接|店铺|淘宝|天猫|小红书|观夏|松下|苹果|卡地亚)/i.test(
         goal,
       );
+    // CRITICAL: If user ALREADY selected/locked a Brand DNA (e.g. 建筑琥珀), NEVER auto-trigger research_brand_dna to overwrite it unless they explicitly gave a URL or asked to switch brands!
+    const wantsBrandResearch = !run.brandDna
+      ? Boolean(url) ||
+        /(?:拆解|参考|学习|对标|搜|查一下|提取).{0,16}(?:风格|品牌|DNA|店铺|淘宝|天猫|小红书|观夏|松下|苹果|卡地亚|宋朝|极简|KV)/i.test(
+          goal,
+        )
+      : explicitBrandSwitchRequest;
     const wantsDetailPage = /详情页|长图|6\s*屏|六屏|详情切片/i.test(goal);
     const wantsSuite =
       /套图|主图|全套|电商图|5\s*张|五张|上身图|佩戴图|卖点海报/i.test(goal) ||
@@ -623,7 +641,11 @@ export class LuminaAgentHarness {
           messages: [
             {
               role: 'system',
-              content: `你是 Kabuda Lumina 全自动电商视觉任务规划器。把用户的视觉创作/电商全链路需求拆解成严格有序的可执行步骤 JSON。
+              content: `${agentSoulStore.getAgentSoulPrompt()}
+
+---
+
+你是 Kabuda Lumina 全自动电商视觉任务规划器。把用户的视觉创作/电商全链路需求拆解成严格有序的可执行步骤 JSON。
 可用工具名（只能使用以下枚举）：
 - research_brand_dna: 搜索对标品牌/链接并自动锁定品牌 DNA。args: { url?: string, query?: string }
 - ask_user_input: 仅当缺少必需商品实拍原图时用于暂停收集。args: { actionKind: "upload_product" | "confirm_answer", promptZh: string }
@@ -641,6 +663,11 @@ export class LuminaAgentHarness {
 3. 如果用户要求做商品电商套图或商品详情页，但当前 workspace 没有商品原图也没有 brief，必须在 analyze_product 之前先放一步 ask_user_input (actionKind: "upload_product") 让用户上传商品图后从断点续跑。
 4. generate_flow_images 的 prompt 请扩写成高品质中英双语商业摄影提示词；如果用户没指定张数，创意探索默认 count: 2（省预算又便于对比验收）。
 5. 预算敏感：当前用户预算上限 ¥${run.maxBudgetCny}。如果预算 <= ¥1.5 且做创意对比，优先选性价比模型 "gpt-image-2.6-sunburst-特价"（¥0.09/张）或控制 roles 数量在 3 张以内。
+${
+  run.brandDna
+    ? `6. 【品牌 DNA 铁律 — 严禁篡改模板】当前用户已明确锁定品牌 DNA「${run.brandDna.brandName}」（${run.brandDna.positioningTagline}；视觉锤：${run.brandDna.visualHammer.summaryZh}）。除非用户发来新链接或明确要求换另一个品牌，否则**绝对禁止**调用 research_brand_dna 或另起新模板！所有出图、套图和详情页必须 100% 遵循「${run.brandDna.brandName}」！`
+    : ''
+}
 ${run.memoryContextZh ? `\n${run.memoryContextZh}\n请务必在规划风格、比例与提示词时严格遵守上述本机长期电商记忆！` : ''}
 只输出严格 JSON：{ "steps": [ { "tool": "...", "titleZh": "...", "rationaleZh": "...", "args": {} } ] }`,
             },
@@ -677,8 +704,15 @@ ${run.memoryContextZh ? `\n${run.memoryContextZh}\n请务必在规划风格、�
             'export_detail_png',
             'ask_user_input',
           ]);
-          const sanitized = parsed.steps
+    const wantsNewProductAnalysis =
+      !hasBrief ||
+      /(?:换新商品|换个商品|新产品|重新识别商品|重新识品)/.test(goal);
+    const sanitized = parsed.steps
             .filter((s) => s && validTools.has(s.tool))
+            // Hard guard: never let LLM overwrite the user's already-locked Brand DNA unless they explicitly asked for a new brand/URL
+            .filter((s) => !(s.tool === 'research_brand_dna' && run.brandDna && !explicitBrandSwitchRequest))
+            // Hard guard: never re-analyze product when a product brief already exists (e.g. user only added an underlay!)
+            .filter((s) => !(s.tool === 'analyze_product' && hasBrief && !wantsNewProductAnalysis))
             .slice(0, 8)
             .map((s) => ({
               tool: s.tool,
@@ -1019,15 +1053,21 @@ ${run.memoryContextZh ? `\n${run.memoryContextZh}\n请务必在规划风格、�
         const model =
           typeof args.model === 'string' && args.model.trim() ? args.model.trim() : run.imageModel;
 
+        const underlayBoost = run.styleReferenceImageUrl
+          ? ' Scene/Lighting/Composition Underlay Reference: Strictly adopt the staging, surface materiality, composition, and lighting mood of the LAST reference image (underlay) while keeping 100% authentic product identity from the preceding product reference photo(s).'
+          : '';
+        const flowRefs = run.styleReferenceImageUrl
+          ? [...run.referenceImageUrls.slice(0, 5), run.styleReferenceImageUrl]
+          : run.referenceImageUrls;
         const gen = await this.kabudaClient.generateFlowImages({
-          prompt: `${promptBase}${dnaBoost}${memBoost}${extraNotes}`,
+          prompt: `${promptBase}${dnaBoost}${underlayBoost}${memBoost}${extraNotes}`,
           model,
           aspectRatio,
           resolution,
           count,
           transparent,
           lightingPreset: run.lightingPreset,
-          refImageDataUrls: run.referenceImageUrls.length > 0 ? run.referenceImageUrls : undefined,
+          refImageDataUrls: flowRefs.length > 0 ? flowRefs : undefined,
         });
 
         step.costCny = roundMoney(step.costCny + gen.costCny);
@@ -1271,6 +1311,7 @@ ${run.memoryContextZh ? `${run.memoryContextZh}\n请同时核查是否违背上�
           styleId,
           lightingPreset: run.lightingPreset,
           ...(run.brandDna ? { brandDna: run.brandDna } : {}),
+          ...(run.styleReferenceImageUrl ? { styleReferenceImageUrl: run.styleReferenceImageUrl } : {}),
           referenceImageUrls: run.referenceImageUrls,
         };
         run.productBrief = brief;

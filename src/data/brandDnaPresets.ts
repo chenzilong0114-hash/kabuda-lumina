@@ -1,6 +1,98 @@
 import type { BrandDnaProfile } from '../types/document';
 
+export const DEFAULT_BRAND_DNA_ID = 'dna_lumina_default_clean';
+
 export const MASTER_BRAND_DNA_PRESETS: BrandDnaProfile[] = [
+  {
+    id: DEFAULT_BRAND_DNA_ID,
+    brandName: '默认品牌 DNA · 极简商业质感',
+    positioningTagline: '全品类通用默认 KV 基因：暖米洞石柔光 · 克制干净留白 · 纯净无字遮挡',
+    palette: {
+      surfaceHex: '#F3F0EA',
+      primaryTextHex: '#18181B',
+      secondaryTextHex: '#52525B',
+      accentBgHex: '#18181B',
+      accentTextHex: '#FFFFFF',
+    },
+    typography: {
+      headingFontFamily: '"PingFang SC", "Inter", sans-serif',
+      headingWeight: 600,
+      letterSpacing: 2,
+      layoutAlign: 'left',
+      negativeSpaceRuleZh: '纯净无文字遮挡构图 · 商业画册级呼吸留白',
+    },
+    visualHammer: {
+      summaryZh: '温润米白洞石与柔雾微水泥台面 · 自然侧逆光真实接触阴影 · 还原商品真实比例与材质',
+      scenePromptDirectiveEn:
+        'Clean modern flagship e-commerce commercial photography aesthetic: refined warm-ivory travertine and matte alabaster plaster surfaces, calm understated luxury composition, generous uncluttered breathing space, faithful real-world product scale and authentic material texture',
+      lightingSignatureEn:
+        'soft natural directional studio raking light with crisp realistic contact shadows and zero plastic artificial glare',
+    },
+    copyTone: {
+      toneZh: '干净克制、突出真实材质与设计细节，拒绝浮夸促销叫卖感',
+    },
+    prohibitedElementsEn:
+      'STRICTLY NO floating text, NO Chinese/English typography overlays, NO price badges, NO neon colors, NO cluttered props, NO cheap red promotional stickers',
+    defaultShotRoles: ['hero_cover', 'macro_detail', 'model_wearing', 'gift_scene', 'promo_poster'],
+    defaultPlatform: 'xiaohongshu_3_4',
+    defaultLightingPreset: 'natural_raking',
+    defaultLanguage: 'zh',
+    defaultIncludeOverlayText: false,
+    autoIncludeDetailPage: true,
+    defaultDetailChannel: 'taobao_tmall',
+    logoPlacement: 'none',
+    modelStyleNoteZh: '自然优雅的现代质感模特，服装低饱和纯色不抢商品风头，严格保持商品真实物理大小',
+    packagingStyleNoteZh: '浅米色哑光肌理礼盒搭配克制丝带与柔和接触影，避免花哨廉价装饰',
+    cameraStyleNoteZh: '哈苏中画幅 80mm 商业静物 + 100mm 工艺微距，真实接触影，拒绝塑料平光',
+    compositionRuleZh: '主体居中占画面 58%~65%，四周保留 35% 干净呼吸留白',
+    bannedCopyWordsZh: '最、第一、国家级、顶级、绝对、根治、全网最低',
+    referenceThumbUrl: '/guides/showcase_jewelry.jpg',
+  },
+  {
+    id: 'dna_marble_silk_jewelry',
+    brandName: '云石真丝 · 高奢珠宝',
+    positioningTagline: '对标高定珠宝画册：冰裂白玉石台面 + 柔褶香槟真丝 · 120mm 柔润珠光微距',
+    palette: {
+      surfaceHex: '#F5F0E8',
+      primaryTextHex: '#231F1B',
+      secondaryTextHex: '#6B6258',
+      accentBgHex: '#231F1B',
+      accentTextHex: '#F9F5EE',
+    },
+    typography: {
+      headingFontFamily: '"Songti SC", "Didot", "Noto Serif SC", Georgia, serif',
+      headingWeight: 600,
+      letterSpacing: 3,
+      layoutAlign: 'center',
+      negativeSpaceRuleZh: '柔光丝绸与云石呼吸留白 · 高奢珠宝纯净无字构图',
+    },
+    visualHammer: {
+      summaryZh: '冰裂纹白玉石底座与柔褶香槟色真丝绸缎 · 120mm 浅景深奶油虚化 · 温润珠光与贵金属火彩',
+      scenePromptDirectiveEn:
+        'Haute joaillerie editorial KV aesthetic: sculpted translucent white jade & veined Calacatta marble stone plinth draped with luminous champagne-ivory silk satin folds (#F5F0E8, #E7DAC7), refined luxury gallery composition, dreamy 120mm shallow depth-of-field bokeh, radiant pearl & precious metal sheen',
+      lightingSignatureEn:
+        'soft luminous diffused studio silk-box key light with gentle specular rim highlights and delicate organic silk shadows, zero harsh plastic glare',
+    },
+    copyTone: {
+      toneZh: '优雅隽永、强调天然材质光华与贴肤佩戴气质，克制如高奢珠宝年鉴',
+    },
+    prohibitedElementsEn:
+      'STRICTLY NO floating text, NO price tags, NO neon colors, NO dark cluttered backgrounds, NO cheap promotional stickers',
+    defaultShotRoles: ['hero_cover', 'macro_detail', 'model_wearing', 'gift_scene', 'promo_poster'],
+    defaultPlatform: 'xiaohongshu_3_4',
+    defaultLightingPreset: 'luxury_softbox',
+    defaultLanguage: 'zh',
+    defaultIncludeOverlayText: false,
+    autoIncludeDetailPage: true,
+    defaultDetailChannel: 'douyin_xhs',
+    logoPlacement: 'packaging_only',
+    modelStyleNoteZh: '优雅清冷气质女性，身穿极简米白真丝或亚麻无领上衣，锁骨与修长手指特写，绝不夸大饰品尺寸',
+    packagingStyleNoteZh: '象牙白细腻皮纹翻盖珠宝礼盒 + 绒面内托 + 柔和香槟真丝绸带',
+    cameraStyleNoteZh: '120mm 高奢珠宝微距浅景深，突出珍珠虹彩与贵金属细腻光泽',
+    compositionRuleZh: '主体精巧占画面 52%~60%，留出柔美丝绸褶皱与玉石留白',
+    bannedCopyWordsZh: '最、第一、国家级、顶级、绝对、全网最低',
+    referenceThumbUrl: '/guides/showcase_jewelry.jpg',
+  },
   {
     id: 'dna_songmont_earth',
     brandName: '山野松弛 · 大地生活流',
@@ -126,12 +218,74 @@ export const MASTER_BRAND_DNA_PRESETS: BrandDnaProfile[] = [
     },
     prohibitedElementsEn:
       'NO vintage grunge, NO messy cables or clutter, NO cheap sci-fi neon glow',
+    defaultShotRoles: ['hero_cover', 'macro_detail', 'multi_angle', 'size_scale', 'promo_poster'],
+    defaultPlatform: 'taobao_1_1',
+    defaultLightingPreset: 'crisp_editorial',
+    defaultLanguage: 'zh',
+    defaultIncludeOverlayText: false,
+    autoIncludeDetailPage: true,
+    defaultDetailChannel: 'taobao_tmall',
+    logoPlacement: 'none',
+    cameraStyleNoteZh: '工业设计棚拍 85mm 锐利景深，精准勾勒金属倒角与表面微磨砂肌理',
+    compositionRuleZh: '中心对称工业旗舰构图，主体占 62% 左右，背景干净无杂物',
     referenceThumbUrl: '/guides/showcase_audio.jpg',
+  },
+  {
+    id: 'dna_amazon_global_clean',
+    brandName: '跨境欧美 · Amazon & TikTok 标准',
+    positioningTagline: '对标欧美 DTC 爆款：合规纯白底首图 + 尺寸手握参照 + 欧美阳光自然生活流（默认英文）',
+    palette: {
+      surfaceHex: '#F7F7F8',
+      primaryTextHex: '#111827',
+      secondaryTextHex: '#4B5563',
+      accentBgHex: '#111827',
+      accentTextHex: '#FFFFFF',
+    },
+    typography: {
+      headingFontFamily: '"Inter", "SF Pro Display", -apple-system, sans-serif',
+      headingWeight: 700,
+      letterSpacing: 0.5,
+      layoutAlign: 'left',
+      negativeSpaceRuleZh: 'Amazon 合规 85% 主体白底 + 欧美干净信息留白网格',
+    },
+    visualHammer: {
+      summaryZh: '纯白合规棚拍 + 欧美明亮现代家居与自然阳光实拍，真实高转化不浮夸',
+      scenePromptDirectiveEn:
+        'Clean modern US/EU DTC brand e-commerce photography aesthetic: sunlit Scandinavian-Californian interior neutral limestone and warm oak surfaces, crisp high-trust product clarity, authentic tactile realism built for Amazon US & TikTok Shop conversion',
+      lightingSignatureEn:
+        'bright airy natural California daylight with clean realistic contact shadows and true-to-life color accuracy',
+    },
+    copyTone: {
+      toneZh: '直接有力、突出核心材质与使用场景痛点，地道欧美英文表达（绝不夹杂中文）',
+    },
+    prohibitedElementsEn:
+      'STRICTLY NO Chinese characters anywhere, NO cluttered promo stickers, NO artificial neon glow, NO fake ruler text overlays',
+    defaultShotRoles: [
+      'white_bg_clean',
+      'hero_cover',
+      'macro_detail',
+      'size_scale',
+      'lifestyle_outdoor',
+    ],
+    defaultPlatform: 'amazon_white',
+    defaultLightingPreset: 'crisp_editorial',
+    defaultLanguage: 'en',
+    defaultIncludeOverlayText: false,
+    autoIncludeDetailPage: true,
+    defaultDetailChannel: 'taobao_tmall',
+    logoPlacement: 'packaging_only',
+    modelStyleNoteZh: '自然亲和的欧美现代生活风格模特，休闲极简穿搭，真实日光肌理',
+    packagingStyleNoteZh: '环保极简牛皮/哑白外盒与精致内衬，符合欧美 DTC 开箱审美',
+    cameraStyleNoteZh: '50mm/85mm 真实自然光商业实拍，清晰锐利、高信任感',
+    compositionRuleZh: '白底主图主体居中占 82%~85%，生活场景主体突出清晰不杂乱',
+    bannedCopyWordsZh: 'cure, guaranteed 100%, #1 best in world, FDA approved (unless certified)',
+    referenceThumbUrl: '/guides/showcase_skincare.jpg',
   },
 ];
 
 const STORAGE_KEY = 'lumina_custom_brand_dnas_v1';
 const ACTIVE_ID_KEY = 'lumina_active_brand_dna_id_v1';
+export const UNLOCKED_BRAND_DNA_SENTINEL = '__unlocked__';
 
 export function loadSavedCustomBrandDnas(): BrandDnaProfile[] {
   if (typeof window === 'undefined') return [];
@@ -167,8 +321,22 @@ export function saveActiveBrandDnaId(id: string | null): void {
   if (typeof window === 'undefined') return;
   try {
     if (id) window.localStorage.setItem(ACTIVE_ID_KEY, id);
-    else window.localStorage.removeItem(ACTIVE_ID_KEY);
+    else window.localStorage.setItem(ACTIVE_ID_KEY, UNLOCKED_BRAND_DNA_SENTINEL);
   } catch {
     // Ignore
   }
+}
+
+export function resolveInitialDefaultBrandDna(
+  customList: BrandDnaProfile[],
+): BrandDnaProfile | null {
+  const savedId = loadActiveBrandDnaId();
+  if (savedId === UNLOCKED_BRAND_DNA_SENTINEL) return null;
+  const all = [...customList, ...MASTER_BRAND_DNA_PRESETS];
+  if (savedId) {
+    const exact = all.find((d) => d.id === savedId);
+    if (exact) return exact;
+  }
+  // Automatically form a Default Brand DNA out of the box (prefer latest custom DNA, else universal clean default)
+  return customList[0] ?? MASTER_BRAND_DNA_PRESETS[0] ?? null;
 }

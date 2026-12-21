@@ -50,11 +50,13 @@ import type {
   SvgPromoStyle,
 } from '../src/services/apiClient';
 import {
+  CONTENT_LANGUAGE_SPECS,
   DEFAULT_SUITE_ROLES,
   STUDIO_LIGHTING_PRESETS,
   VISUAL_STYLE_SPECS,
   type BodyPartKind,
   type BrandDnaProfile,
+  type ContentLanguageCode,
   type EcommercePlatform,
   type JewelryCategory,
   type PreciousMetalPreset,
@@ -73,6 +75,9 @@ import {
   resolveGpt26PixelSize,
   routeModelForTask,
 } from './modelRouter';
+import { agentSoulStore } from './agentSoulStore';
+import { studioMemoryStore } from './studioMemoryStore';
+import { workspaceAssetStore } from './workspaceAssetStore';
 import {
   buildContextAwareMockProductAnalysis,
   buildMockSuiteBackdropItem,
@@ -116,6 +121,39 @@ export type ChatContentPart = ChatMessagePartText | ChatMessagePartImage;
 export interface ChatCompletionMessage {
   role: 'system' | 'user' | 'assistant';
   content: string | ChatContentPart[];
+}
+
+export interface OpenAIToolDefinition {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+}
+
+export interface OpenAIToolCallItem {
+  id: string;
+  type: 'function';
+  function: {
+    name: string;
+    arguments: string;
+  };
+}
+
+export type OpenAIToolChatMessage =
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string | ChatContentPart[] }
+  | { role: 'assistant'; content: string | null; tool_calls?: OpenAIToolCallItem[] }
+  | { role: 'tool'; tool_call_id: string; name?: string; content: string };
+
+export interface ChatCompletionWithToolsResult {
+  text: string;
+  toolCalls: OpenAIToolCallItem[];
+  finishReason: string;
+  model: string;
+  latencySec: number;
+  costCny: number;
 }
 
 export interface ChatCompletionResult {
@@ -672,7 +710,7 @@ export class KabudaClient {
   private origin: string;
   private readonly verifySsl: boolean;
   private readonly defaultTimeoutMs: number;
-  private readonly httpsAgent: https.Agent;
+  private httpsAgent: https.Agent;
   private readonly httpAgent: http.Agent;
   private readonly uploadCache = new Map<string, string>();
 
@@ -690,14 +728,33 @@ export class KabudaClient {
       config?.verifySsl ?? parseEnvBoolean(process.env.KABUDA_VERIFY_SSL, false);
     this.defaultTimeoutMs = Math.max(30_000, config?.timeoutMs ?? 180_000);
 
-    // Scoped HTTPS agent handles self-signed IP certificates on https://39.96.211.22 cleanly
-    this.httpsAgent = new https.Agent({
-      rejectUnauthorized: this.verifySsl,
-      keepAlive: true,
-    });
+    // Scoped HTTPS agent handles self-signed IP certificates & VPN/TUN packet tunnels cleanly
+    this.httpsAgent = this.createHttpsAgent();
     this.httpAgent = new http.Agent({
       keepAlive: true,
+      maxSockets: 8,
+      maxFreeSockets: 4,
     });
+  }
+
+  private createHttpsAgent(): https.Agent {
+    return new https.Agent({
+      rejectUnauthorized: this.verifySsl,
+      keepAlive: true,
+      keepAliveMsecs: 15_000,
+      maxSockets: 8,
+      maxFreeSockets: 4,
+      maxCachedSessions: 0,
+    });
+  }
+
+  private resetHttpsAgent(): void {
+    try {
+      this.httpsAgent.destroy();
+    } catch {
+      // ignore destroy errors
+    }
+    this.httpsAgent = this.createHttpsAgent();
   }
 
   public updateCredentials(next: {
@@ -735,7 +792,38 @@ export class KabudaClient {
 
   /* ---------------- Low-Level Scoped HTTP/HTTPS Transport ---------------- */
 
-  private requestRaw(
+  private static isTlsOrSocketDisconnectError(err: unknown): boolean {
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    return (
+      /Client network socket disconnected before secure TLS connection was established/i.test(msg) ||
+      /TLS handshake|ECONNRESET|EPIPE|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|socket hang up|ERR_TLS_|ERR_SSL_/i.test(
+        `${code} ${msg}`,
+      )
+    );
+  }
+
+  private static isStrictlyPreHandshakeError(err: unknown, handshakeCompleted: boolean): boolean {
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    if (
+      /Client network socket disconnected before secure TLS connection was established/i.test(msg) ||
+      /TLS handshake|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|ERR_TLS_|ERR_SSL_/i.test(
+        `${code} ${msg}`,
+      )
+    ) {
+      return true;
+    }
+    return !handshakeCompleted && /ECONNRESET|EPIPE|ETIMEDOUT|socket hang up/i.test(`${code} ${msg}`);
+  }
+
+  private requestRawOnce(
     targetUrl: string,
     options: {
       method: 'GET' | 'POST';
@@ -744,7 +832,8 @@ export class KabudaClient {
       timeoutMs?: number;
       includeAuth?: boolean;
     },
-    redirectDepth = 0,
+    redirectDepth: number,
+    overrideHttpsAgent?: https.Agent,
   ): Promise<RawHttpResponse> {
     const parsed = new URL(targetUrl);
     const isHttps = parsed.protocol === 'https:';
@@ -762,15 +851,17 @@ export class KabudaClient {
     }
 
     return new Promise<RawHttpResponse>((resolve, reject) => {
+      let handshakeCompleted = false;
       const req = transport.request(
         parsed,
         {
           method: options.method,
           headers,
-          agent: isHttps ? this.httpsAgent : this.httpAgent,
+          agent: isHttps ? (overrideHttpsAgent ?? this.httpsAgent) : this.httpAgent,
           timeout: timeoutMs,
         },
         (res) => {
+          handshakeCompleted = true;
           const status = res.statusCode ?? 0;
           const location = res.headers.location;
           if (
@@ -806,20 +897,127 @@ export class KabudaClient {
               body: Buffer.concat(chunks),
             });
           });
-          res.on('error', reject);
+          res.on('error', (err) => {
+            (err as Error & { __handshakeCompleted?: boolean }).__handshakeCompleted = true;
+            reject(err);
+          });
         },
       );
 
-      req.on('timeout', () => {
-        req.destroy(new Error(`Kabuda upstream timeout after ${timeoutMs}ms`));
+      req.on('socket', (socket) => {
+        if (req.reusedSocket) {
+          handshakeCompleted = true;
+          return;
+        }
+        if (isHttps) {
+          socket.once('secureConnect', () => {
+            handshakeCompleted = true;
+          });
+        } else {
+          socket.once('connect', () => {
+            handshakeCompleted = true;
+          });
+        }
       });
-      req.on('error', reject);
+
+      req.on('timeout', () => {
+        const timeoutErr = new Error(`Kabuda upstream timeout after ${timeoutMs}ms`);
+        (timeoutErr as Error & { __handshakeCompleted?: boolean }).__handshakeCompleted =
+          handshakeCompleted;
+        req.destroy(timeoutErr);
+      });
+      req.on('error', (err) => {
+        (err as Error & { __handshakeCompleted?: boolean }).__handshakeCompleted =
+          handshakeCompleted;
+        reject(err);
+      });
 
       if (options.body) {
         req.write(options.body);
       }
       req.end();
     });
+  }
+
+  private async requestRaw(
+    targetUrl: string,
+    options: {
+      method: 'GET' | 'POST';
+      headers?: Record<string, string>;
+      body?: Buffer;
+      timeoutMs?: number;
+      includeAuth?: boolean;
+    },
+    redirectDepth = 0,
+  ): Promise<RawHttpResponse> {
+    const parsed = new URL(targetUrl);
+    const isHttps = parsed.protocol === 'https:';
+    const isIdempotent =
+      options.method === 'GET' || /\/media\/upload(?:\?|$)/i.test(parsed.pathname);
+    const maxRetries = 3;
+    const backoffsMs = [450, 1200, 2400];
+    let lastErr: unknown;
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      let tempAgent: https.Agent | undefined;
+      // Non-idempotent paid POST calls (image gen / chat) always use a fresh non-pooled TLS socket
+      // so stale keep-alive sockets under VPN/TUN can never cause mid-flight disconnects or retry ambiguity.
+      if (isHttps && (!isIdempotent || attempt > 0)) {
+        tempAgent = new https.Agent({
+          rejectUnauthorized: this.verifySsl,
+          keepAlive: false,
+          maxCachedSessions: 0,
+          ...(attempt === maxRetries ? { minVersion: 'TLSv1.2', maxVersion: 'TLSv1.2' } : {}),
+        });
+      }
+
+      try {
+        return await this.requestRawOnce(targetUrl, options, redirectDepth, tempAgent);
+      } catch (err) {
+        lastErr = err;
+        const handshakeCompleted = Boolean(
+          typeof err === 'object' &&
+            err !== null &&
+            (err as { __handshakeCompleted?: boolean }).__handshakeCompleted,
+        );
+        const canRetry =
+          attempt < maxRetries &&
+          (KabudaClient.isStrictlyPreHandshakeError(err, handshakeCompleted) ||
+            (isIdempotent && KabudaClient.isTlsOrSocketDisconnectError(err)));
+
+        if (!canRetry) {
+          break;
+        }
+
+        if (isHttps && attempt === 0) {
+          this.resetHttpsAgent();
+        }
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        console.warn(
+          `[lumina-bff] TLS/socket retry ${attempt + 1}/${maxRetries} for ${options.method} ${parsed.host}${parsed.pathname}: ${rawMsg}`,
+        );
+        await new Promise((r) => setTimeout(r, backoffsMs[attempt] ?? 1500));
+      } finally {
+        if (tempAgent) {
+          try {
+            tempAgent.destroy();
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+
+    if (KabudaClient.isTlsOrSocketDisconnectError(lastErr)) {
+      const rawMsg = lastErr instanceof Error ? lastErr.message : String(lastErr);
+      throw new KabudaUpstreamError(
+        `网络加密握手被中断（已自动重试 ${maxRetries} 次）。如果你开启了小火箭 / Clash / VPN 代理，建议把 ${parsed.hostname} 设为「直连」或切换节点后重试。(${rawMsg})`,
+        502,
+        'KABUDA_TLS_DISCONNECTED',
+      );
+    }
+
+    throw lastErr;
   }
 
   private async requestJson<T>(
@@ -851,11 +1049,16 @@ export class KabudaClient {
 
     if (res.status < 200 || res.status >= 300) {
       const errObj = (parsed ?? {}) as { error?: { message?: string } | string; message?: string };
-      const msg =
+      const rawMsg =
         (typeof errObj.error === 'object' ? errObj.error?.message : errObj.error) ??
         errObj.message ??
         `Kabuda HTTP ${res.status} on ${url}`;
-      throw new KabudaUpstreamError(msg, res.status, `KABUDA_HTTP_${res.status}`, parsed);
+      const isQuotaErr = /quota\s+is\s+not\s+enough|insufficient[_\s-]?quota|余额不足/i.test(rawMsg);
+      const msg = isQuotaErr
+        ? 'Kabuda AI 算力余额不足，请点击右上角余额充值或兑换卡密后再试。'
+        : rawMsg;
+      const code = isQuotaErr ? 'KABUDA_INSUFFICIENT_QUOTA' : `KABUDA_HTTP_${res.status}`;
+      throw new KabudaUpstreamError(msg, res.status, code, parsed);
     }
 
     return parsed as T;
@@ -1187,6 +1390,71 @@ export class KabudaClient {
     const latencySec = Number(((performance.now() - t0) / 1000).toFixed(2));
     return {
       text,
+      model: params.model,
+      latencySec,
+      costCny: estimateModelCostCny(params.model, 1),
+    };
+  }
+
+  /**
+   * Native OpenAI Function Calling (`tools[]` + `tool_calls` + `role: 'tool'`)
+   * powering Kabuda Lumina's ToonFlow-style Free ReAct Agent.
+   */
+  public async chatCompletionWithTools(params: {
+    model: string;
+    messages: OpenAIToolChatMessage[];
+    tools: OpenAIToolDefinition[];
+    maxTokens?: number;
+    temperature?: number;
+    timeoutMs?: number;
+  }): Promise<ChatCompletionWithToolsResult> {
+    const t0 = performance.now();
+    const res = await this.requestJson<{
+      choices?: Array<{
+        finish_reason?: string;
+        message?: {
+          content?: string | Array<{ type?: string; text?: string }> | null;
+          tool_calls?: OpenAIToolCallItem[];
+        };
+      }>;
+    }>(
+      `${this.baseUrl}/chat/completions`,
+      'POST',
+      {
+        model: params.model,
+        messages: params.messages,
+        tools: params.tools,
+        tool_choice: 'auto',
+        max_tokens: params.maxTokens ?? 2048,
+        ...(params.temperature !== undefined ? { temperature: params.temperature } : {}),
+        stream: false,
+      },
+      params.timeoutMs ?? 90_000,
+    );
+
+    const choice = res.choices?.[0];
+    const rawContent = choice?.message?.content;
+    const text =
+      typeof rawContent === 'string'
+        ? rawContent
+        : Array.isArray(rawContent)
+          ? rawContent
+              .filter((p) => p.type === 'text' && typeof p.text === 'string')
+              .map((p) => p.text)
+              .join('\n')
+          : '';
+    const toolCalls = Array.isArray(choice?.message?.tool_calls)
+      ? choice.message.tool_calls.filter(
+          (tc): tc is OpenAIToolCallItem =>
+            Boolean(tc && typeof tc.id === 'string' && tc.function && typeof tc.function.name === 'string'),
+        )
+      : [];
+
+    const latencySec = Number(((performance.now() - t0) / 1000).toFixed(2));
+    return {
+      text,
+      toolCalls,
+      finishReason: choice?.finish_reason ?? (toolCalls.length > 0 ? 'tool_calls' : 'stop'),
       model: params.model,
       latencySec,
       costCny: estimateModelCostCny(params.model, 1),
@@ -2180,20 +2448,32 @@ export class KabudaClient {
       const hintLine = req.hintText?.trim()
         ? `用户补充提示/文件名：${req.hintText.trim()}\n`
         : '';
+      const targetLangCode: ContentLanguageCode =
+        req.targetLanguage ??
+        req.brandDna?.defaultLanguage ??
+        studioMemoryStore.getSnapshot().storeProfile.defaultLanguage ??
+        'zh';
+      const targetLangSpec = CONTENT_LANGUAGE_SPECS[targetLangCode] ?? CONTENT_LANGUAGE_SPECS.zh;
+      const targetLangLine =
+        targetLangCode === 'zh'
+          ? ''
+          : `【CRITICAL TARGET LANGUAGE — ${targetLangSpec.labelZh}】${targetLangSpec.promptInstructionEn} Output productName, suggestedHeadline, suggestedSubhead, suggestedPrice (with ${targetLangSpec.currencySymbol}), suggestedSellingPoints, and craftHighlights strictly in native ${targetLangSpec.shortLabel} (ZERO Simplified Chinese characters in those consumer-facing copy fields)! Only keep directorSummary & quickReplies in concise Chinese for the operator.\n`;
       const brandDnaLine = req.brandDna
-        ? `当前店铺已锁定【品牌 DNA / KV 规范】：品牌名「${req.brandDna.brandName}」，定位「${req.brandDna.positioningTagline}」，专属场景材质与光影视觉锤「${req.brandDna.visualHammer.scenePromptDirectiveEn} | ${req.brandDna.visualHammer.lightingSignatureEn}」，文案语调「${req.brandDna.copyTone.toneZh}」，视觉禁忌「${req.brandDna.prohibitedElementsEn}」。请确保所有文案语调与 5 张 recommendedRoleSpecs.scenePromptEn 严格符合该品牌 KV 基因！\n`
+        ? `当前店铺已锁定【品牌 DNA / KV 规范】：品牌名「${req.brandDna.brandName}」${req.brandDna.brandEnglishName ? `(${req.brandDna.brandEnglishName})` : ''}，定位「${req.brandDna.positioningTagline}」，专属场景材质与光影视觉锤「${req.brandDna.visualHammer.scenePromptDirectiveEn} | ${req.brandDna.visualHammer.lightingSignatureEn}」，文案语调「${req.brandDna.copyTone.toneZh}」，视觉禁忌「${req.brandDna.prohibitedElementsEn}」${req.brandDna.customDirectiveZh ? `，专属补充要求「${req.brandDna.customDirectiveZh}」` : ''}。请确保所有文案语调与 5 张 recommendedRoleSpecs.scenePromptEn 严格符合该品牌 KV 基因！\n`
         : '';
 
+      const soulMainDirective = agentSoulStore.getMainPhotoSoulDirectiveEn();
       const vlmModel = req.model?.trim() || 'gem-4-neon';
       const completion = await this.chatCompletion({
         model: vlmModel,
-        maxTokens: 4096,
+        maxTokens: 2600,
         temperature: 0.2,
-        timeoutMs: 45_000,
+        timeoutMs: 80_000,
         messages: [
           {
             role: 'system',
-            content: `You are the Chief All-Industry E-Commerce Visual Director Agent.
+            content: `You are the Chief All-Industry 4A E-Commerce Visual Director & Art Director Agent.
+${soulMainDirective}
 Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skincare/cosmetics, electronics/appliances, apparel/bags/shoes, food/tea/beverage, home goods, toys, or crafts — ignoring any messy human hands, arms, casual room backgrounds, or cluttered desks) and output ONLY valid JSON matching these exact fields:
 {
   "industryLabel": "所属行业与细分品类，如 时尚饰品 · 国风毛衣链 / 美妆护肤 · 修护精华液 / 数码家电 · 无线耳机 / 食品茶饮 · 精品礼盒",
@@ -2232,7 +2512,7 @@ Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skinca
               })),
               {
                 type: 'text',
-                text: `${hintLine}${brandDnaLine}共上传 ${rawRefs.length} 张同款商品实拍图。请自动识别所属行业与产品结构特征（忽略手掌/手臂/杂乱桌面或居家背景），为该品类量身规划 5 张高转化电商图类型并整理待确认需求，只输出纯 JSON。`,
+                text: `${hintLine}${targetLangLine}${brandDnaLine}共上传 ${rawRefs.length} 张同款商品实拍图。请自动识别所属行业与产品结构特征（忽略手掌/手臂/杂乱桌面或居家背景），为该品类量身规划 5 张高转化电商图类型并整理待确认需求，只输出纯 JSON。`,
               },
             ],
           },
@@ -2267,6 +2547,7 @@ Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skinca
       if (req.brandDna) {
         merged.brief.brandDna = req.brandDna;
       }
+      merged.brief.targetLanguage = targetLangCode;
       merged.brief.referenceImageUrls = rawRefs;
 
       return {
@@ -2280,6 +2561,12 @@ Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skinca
         latencySec: completion.latencySec,
       };
     } catch (err) {
+      if (
+        err instanceof KabudaUpstreamError &&
+        (err.code === 'KABUDA_INSUFFICIENT_QUOTA' || err.status === 401 || err.status === 403)
+      ) {
+        throw err;
+      }
       console.warn('[analyzeProduct] live fallback:', err instanceof Error ? err.message : err);
       const mock = buildContextAwareMockProductAnalysis(req);
       return {
@@ -2295,9 +2582,180 @@ Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skinca
     }
   }
 
+  /**
+   * Detects whether a brief's consumer-facing copy (`suggestedHeadline`, `suggestedSubhead`,
+   * `suggestedSellingPoints`) is still written in a different language than `targetLanguage`.
+   */
+  public needsBriefCopyLocalization(
+    brief: ProductAnalysisBrief,
+    targetLanguage: ContentLanguageCode,
+  ): boolean {
+    const sample = [
+      brief.suggestedHeadline,
+      brief.suggestedSubhead,
+      ...(brief.suggestedSellingPoints ?? []).slice(0, 2),
+    ]
+      .filter(Boolean)
+      .join(' ');
+    if (!sample.trim()) return false;
+    const hasHan = /[\u4e00-\u9fff]/.test(sample);
+    const hasKana = /[\u3040-\u30ff]/.test(sample);
+    const hasHangul = /[\uac00-\ud7af]/.test(sample);
+    const hasThai = /[\u0e00-\u0e7f]/.test(sample);
+
+    if (targetLanguage === 'ja') return !hasKana;
+    if (targetLanguage === 'ko') return !hasHangul;
+    if (targetLanguage === 'th') return !hasThai;
+    if (targetLanguage === 'en' || targetLanguage === 'es' || targetLanguage === 'de' || targetLanguage === 'fr') {
+      return hasHan || hasKana || hasHangul || hasThai;
+    }
+    if (targetLanguage === 'zh') {
+      return !hasHan || hasKana || hasHangul || hasThai;
+    }
+    if (targetLanguage === 'zh-TW') {
+      return hasKana || hasHangul || hasThai || !hasHan;
+    }
+    return false;
+  }
+
+  /**
+   * Translates and culturally localizes all consumer-facing brief copy (headline, subhead,
+   * selling points, craft highlights, price currency formatting) into `targetLanguage`.
+   */
+  public async localizeProductBrief(params: {
+    brief: ProductAnalysisBrief;
+    targetLanguage: ContentLanguageCode;
+    model?: string;
+  }): Promise<{ briefPatch: Partial<ProductAnalysisBrief>; costCny: number }> {
+    const { brief, targetLanguage } = params;
+    const langSpec = CONTENT_LANGUAGE_SPECS[targetLanguage] ?? CONTENT_LANGUAGE_SPECS.zh;
+    if (!this.isConfigured()) {
+      return { briefPatch: { targetLanguage }, costCny: 0 };
+    }
+    const dna =
+      brief.brandDna ?? studioMemoryStore.getSnapshot().storeProfile.defaultBrandDna ?? undefined;
+    const bannedClause = dna?.bannedCopyWordsZh?.trim()
+      ? ` NEVER use banned words: ${dna.bannedCopyWordsZh.trim()}.`
+      : '';
+    const brandClause = dna
+      ? ` Brand voice: ${dna.brandName}${dna.brandEnglishName ? ` (${dna.brandEnglishName})` : ''}, tone: ${dna.copyTone.toneZh}${dna.brandSloganZh ? `, slogan: ${dna.brandSloganZh}` : ''}.`
+      : '';
+
+    try {
+      const completion = await this.chatCompletion({
+        model: params.model?.trim() || 'gem-4-neon',
+        maxTokens: 900,
+        temperature: 0.25,
+        timeoutMs: 35_000,
+        messages: [
+          {
+            role: 'system',
+            content: `You are a native luxury e-commerce copywriter for ${langSpec.marketplaceHint}.
+${langSpec.promptInstructionEn}${brandClause}${bannedClause}
+Translate and culturally adapt the product marketing copy into natural, high-converting ${langSpec.shortLabel}.
+Output ONLY valid JSON with these exact keys:
+{
+  "suggestedHeadline": "concise punchy poster headline in target language",
+  "suggestedSubhead": "concise subheadline in target language",
+  "suggestedPrice": "formatted price in ${langSpec.currencySymbol} appropriate for ${langSpec.marketplaceHint}",
+  "suggestedSellingPoints": ["point 1", "point 2", "point 3"],
+  "craftHighlights": ["highlight 1", "highlight 2", "highlight 3"],
+  "metalLabel": "material summary in target language"
+}`,
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              productName: brief.productName,
+              industryLabel: brief.industryLabel ?? '',
+              metalLabel: brief.metalLabel,
+              gemstoneSummary: brief.gemstoneSummary,
+              suggestedHeadline: brief.suggestedHeadline,
+              suggestedSubhead: brief.suggestedSubhead,
+              suggestedPrice: brief.suggestedPrice,
+              suggestedSellingPoints: brief.suggestedSellingPoints,
+              craftHighlights: brief.craftHighlights,
+            }),
+          },
+        ],
+      });
+
+      const parsed = JSON.parse(stripCodeFences(completion.text)) as Record<string, unknown>;
+      const briefPatch: Partial<ProductAnalysisBrief> = {
+        targetLanguage,
+        ...(typeof parsed.suggestedHeadline === 'string' && parsed.suggestedHeadline.trim()
+          ? { suggestedHeadline: parsed.suggestedHeadline.trim() }
+          : {}),
+        ...(typeof parsed.suggestedSubhead === 'string' && parsed.suggestedSubhead.trim()
+          ? { suggestedSubhead: parsed.suggestedSubhead.trim() }
+          : {}),
+        ...(typeof parsed.suggestedPrice === 'string' && parsed.suggestedPrice.trim()
+          ? { suggestedPrice: parsed.suggestedPrice.trim() }
+          : {}),
+        ...(Array.isArray(parsed.suggestedSellingPoints) && parsed.suggestedSellingPoints.length > 0
+          ? {
+              suggestedSellingPoints: parsed.suggestedSellingPoints
+                .map((x) => String(x).trim())
+                .filter(Boolean)
+                .slice(0, 4),
+            }
+          : {}),
+        ...(Array.isArray(parsed.craftHighlights) && parsed.craftHighlights.length > 0
+          ? {
+              craftHighlights: parsed.craftHighlights
+                .map((x) => String(x).trim())
+                .filter(Boolean)
+                .slice(0, 4),
+            }
+          : {}),
+        ...(typeof parsed.metalLabel === 'string' && parsed.metalLabel.trim()
+          ? { metalLabel: parsed.metalLabel.trim() }
+          : {}),
+      };
+      return { briefPatch, costCny: completion.costCny };
+    } catch (err) {
+      console.warn(
+        '[localizeProductBrief] fallback:',
+        err instanceof Error ? err.message : err,
+      );
+      return { briefPatch: { targetLanguage }, costCny: 0 };
+    }
+  }
+
   public async generateSuite(req: GenerateSuiteRequest): Promise<GenerateSuiteResponse> {
     const t0 = performance.now();
-    const { brief } = req;
+    const dna =
+      req.brief.brandDna ??
+      studioMemoryStore.getSnapshot().storeProfile.defaultBrandDna ??
+      undefined;
+    const effectiveLang: ContentLanguageCode =
+      req.brief.targetLanguage ??
+      dna?.defaultLanguage ??
+      studioMemoryStore.getSnapshot().storeProfile.defaultLanguage ??
+      'zh';
+
+    let workingBrief: ProductAnalysisBrief = {
+      ...req.brief,
+      targetLanguage: effectiveLang,
+    };
+    let localizedBriefPatch: Partial<ProductAnalysisBrief> | undefined;
+    let localizationCostCny = 0;
+
+    // Auto-localize consumer copy (headline / subhead / selling points / price) whenever targetLanguage != copy language!
+    if (
+      this.isConfigured() &&
+      this.needsBriefCopyLocalization(workingBrief, effectiveLang)
+    ) {
+      const loc = await this.localizeProductBrief({
+        brief: workingBrief,
+        targetLanguage: effectiveLang,
+      });
+      localizedBriefPatch = loc.briefPatch;
+      localizationCostCny = loc.costCny;
+      workingBrief = { ...workingBrief, ...loc.briefPatch };
+    }
+
+    const brief = workingBrief;
     const roles: SuiteRole[] =
       Array.isArray(req.roles) && req.roles.length > 0
         ? req.roles
@@ -2332,6 +2790,7 @@ Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skinca
         platform: brief.platform,
         styleId: brief.styleId,
         pages,
+        ...(localizedBriefPatch ? { localizedBriefPatch } : {}),
         costCny: 0,
         latencySec: Number(Math.max(0.18, (performance.now() - t0) / 1000).toFixed(2)),
       };
@@ -2351,23 +2810,46 @@ Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skinca
           rasterRefCandidates.map((ref, idx) => this.uploadMedia(ref, `suite_ref_${idx}.png`)),
         )
       : [];
-    const uploadedUnderlayRefUrl =
-      useMultiRefIntegrated &&
-      brief.styleReferenceImageUrl &&
-      !brief.styleReferenceImageUrl.startsWith('data:image/svg+xml')
-        ? await this.uploadMedia(brief.styleReferenceImageUrl, 'suite_style_underlay.png')
-        : null;
-    const preUploadedRefUrls = uploadedUnderlayRefUrl
-      ? [...preUploadedProductRefUrls.slice(0, 5), uploadedUnderlayRefUrl]
+
+    const uploadBrandAssetIfPresent = async (
+      rawUrl: string | undefined,
+      fileName: string,
+    ): Promise<string | null> => {
+      if (!rawUrl || !useMultiRefIntegrated) return null;
+      const trimmed = rawUrl.trim();
+      if (!trimmed || trimmed.startsWith('data:image/svg+xml')) return null;
+      const resolved = workspaceAssetStore.resolveImageInput(trimmed);
+      if (!resolved || resolved.startsWith('data:image/svg+xml')) return null;
+      try {
+        return await this.uploadMedia(resolved, fileName);
+      } catch {
+        return null;
+      }
+    };
+
+    const [
+      uploadedUnderlayRefUrl,
+      uploadedBrandModelUrl,
+      uploadedBrandPackagingUrl,
+      uploadedBrandStyleUrl,
+      uploadedBrandLogoUrl,
+    ] = await Promise.all([
+      uploadBrandAssetIfPresent(brief.styleReferenceImageUrl, 'suite_style_underlay.png'),
+      uploadBrandAssetIfPresent(dna?.modelReferenceUrl, 'brand_dna_model.jpg'),
+      uploadBrandAssetIfPresent(dna?.packagingReferenceUrl, 'brand_dna_packaging.jpg'),
+      uploadBrandAssetIfPresent(dna?.styleReferenceUrl, 'brand_dna_style.jpg'),
+      uploadBrandAssetIfPresent(dna?.brandLogoUrl, 'brand_dna_logo.png'),
+    ]);
+
+    const effectiveStyleRefUrl = uploadedUnderlayRefUrl ?? uploadedBrandStyleUrl;
+    const preUploadedRefUrls = effectiveStyleRefUrl
+      ? [...preUploadedProductRefUrls.slice(0, 5), effectiveStyleRefUrl]
       : preUploadedProductRefUrls;
 
-    const dna = brief.brandDna;
     const lightingSpec =
-      STUDIO_LIGHTING_PRESETS[brief.lightingPreset ?? 'natural_raking'] ??
-      STUDIO_LIGHTING_PRESETS.natural_raking;
-    const styleDirective = dna
-      ? `${dna.visualHammer.scenePromptDirectiveEn}; lighting: ${dna.visualHammer.lightingSignatureEn}; optical studio craft: ${lightingSpec.opticsDirectiveEn}; brand KV color harmony anchored around ${dna.palette.surfaceHex}; STRICTLY AVOID: ${dna.prohibitedElementsEn}`
-      : `${VISUAL_STYLE_SPECS[brief.styleId]?.promptDirective ?? 'refined minimalist high-end commercial studio lighting'}; optical studio craft: ${lightingSpec.opticsDirectiveEn}`;
+      STUDIO_LIGHTING_PRESETS[
+        brief.lightingPreset ?? dna?.defaultLightingPreset ?? 'natural_raking'
+      ] ?? STUDIO_LIGHTING_PRESETS.natural_raking;
     const identityDesc =
       brief.visualIdentityAnchor?.trim() ||
       `${brief.productName} (${brief.metalLabel}, ${brief.gemstoneSummary})`;
@@ -2379,65 +2861,82 @@ Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skinca
         ? brief.wearingReferenceIndex
         : null;
 
+    const isHumanOrOutdoorRole = (r: SuiteRole): boolean =>
+      r === 'model_wearing' || r === 'size_scale' || r === 'lifestyle_outdoor';
+
+    const logoPlacement = dna?.logoPlacement ?? 'none';
+    const shouldAttachBrandLogo = (role: SuiteRole): boolean => {
+      if (!uploadedBrandLogoUrl || logoPlacement === 'none' || role === 'white_bg_clean') {
+        return false;
+      }
+      if (logoPlacement === 'packaging_only') return role === 'gift_scene';
+      if (logoPlacement === 'corner_subtle') return role === 'promo_poster';
+      if (logoPlacement === 'all_main_subtle') return true;
+      return false;
+    };
+
     const getRefsForRole = (role: SuiteRole): string[] => {
       if (!useMultiRefIntegrated) return [];
-      if (role === 'model_wearing' && wearingIdx !== null) {
-        const wearingUrl = preUploadedProductRefUrls[wearingIdx]!;
-        const detailUrls = preUploadedProductRefUrls
-          .filter((_, idx) => idx !== wearingIdx)
-          .slice(0, 2);
-        return uploadedUnderlayRefUrl
-          ? [wearingUrl, ...detailUrls, uploadedUnderlayRefUrl]
-          : [wearingUrl, ...detailUrls];
+      const attachLogo = shouldAttachBrandLogo(role) ? uploadedBrandLogoUrl : null;
+      // 1) Pure white background: ONLY product refs (ZERO scene/stone/model/logo contamination!)
+      if (role === 'white_bg_clean') {
+        return preUploadedProductRefUrls.slice(0, 5);
       }
-      return preUploadedRefUrls;
+      // 2) Gift / Packaging shot: inject brand's own real packaging photo (+ optional logo)
+      if (role === 'gift_scene' && (uploadedBrandPackagingUrl || attachLogo)) {
+        const list = [...preUploadedProductRefUrls.slice(0, 3)];
+        if (uploadedBrandPackagingUrl) list.push(uploadedBrandPackagingUrl);
+        if (attachLogo) list.push(attachLogo);
+        return list;
+      }
+      // 3) Wearing / Size Scale / Outdoor shots: ONLY product refs (+ bound brand model photo + optional logo)
+      if (isHumanOrOutdoorRole(role)) {
+        const baseProductRefs =
+          role === 'model_wearing' && wearingIdx !== null
+            ? [
+                preUploadedProductRefUrls[wearingIdx]!,
+                ...preUploadedProductRefUrls.filter((_, idx) => idx !== wearingIdx).slice(0, 2),
+              ]
+            : preUploadedProductRefUrls.slice(0, 3);
+        const list = uploadedBrandModelUrl
+          ? [...baseProductRefs, uploadedBrandModelUrl]
+          : [...baseProductRefs];
+        if (attachLogo) list.push(attachLogo);
+        return list;
+      }
+      // 4) Still-life shots (hero_cover / macro_detail / flat_lay / promo / multi_angle / ingredient):
+      const baseStill = attachLogo
+        ? [...preUploadedRefUrls.slice(0, 4), attachLogo]
+        : preUploadedRefUrls;
+      return baseStill;
     };
 
-    const buildIntegratedRolePrompt = (bp: (typeof blueprints)[number]): string => {
-      const noTextGuard =
-        'CRITICAL: Do NOT render any extra text, headlines, price tags, watermarks, or raw human hands gripping the product from the casual reference snapshots (preserve authentic printed brand labels on the product packaging itself if present). Preserve 100% identical product structure, exact component/bead/handle/zipper count, interior lining color, proportions, colors, surface textures, and details from the product reference photos.';
-      const customSpec = brief.recommendedRoleSpecs?.[bp.role];
-      const hasWearingGroundTruth = bp.role === 'model_wearing' && wearingIdx !== null;
-      const wearingScaleLockDirective = hasWearingGroundTruth
-        ? `CRITICAL REAL-WORLD ON-BODY SCALE LOCK: Image 1 is the merchant's ACTUAL real-world wearing photograph showing the 100% TRUE physical size, drop length, and product-to-body ratio of "${brief.productName}". STRICTLY LOCK the exact modest/authentic physical size, hanging length, and chest/body proportion of the product relative to the wearer's neck, shoulders, and torso from Image 1 — DO NOT enlarge, thicken, or exaggerate the product! Use Images 2+ ONLY to verify fine craftsmanship/material texture (NEVER copy their macro zoom scale). Keep the product's exact worn scale from Image 1 while upgrading ONLY the casual home clothing, cluttered room background, and indoor lighting into an elevated editorial commercial studio wearing portrait. `
-        : bp.role === 'model_wearing'
-          ? 'PHYSICAL SCALE GUARD: If any reference photo shows the product worn on a real person, strictly match that exact modest real-world worn proportion relative to the wearer’s shoulders/neck/torso and NEVER enlarge or oversize the product. '
-          : '';
-
-      const styleNote = uploadedUnderlayRefUrl
-        ? `Match the scene materiality, lighting mood, color grading, and spatial staging atmosphere of the LAST reference underlay image while featuring ONLY our exact product from the preceding product reference photos (${styleDirective})`
-        : styleDirective;
-
-      if (customSpec?.scenePromptEn?.trim()) {
-        return `${wearingScaleLockDirective}Commercial e-commerce studio photography of the EXACT product shown in the reference images (${identityDesc}). ${customSpec.scenePromptEn.trim()} Aesthetic & lighting direction: ${styleNote}. ${noTextGuard}`;
-      }
-
-      const isVertical = bp.height > bp.width * 1.15;
-      if (bp.role === 'hero_cover') {
-        return `Commercial e-commerce hero studio photography of the EXACT product shown in the reference images (${identityDesc}). Display the complete product cleanly and symmetrically on a refined studio surface (${styleNote}) with realistic soft contact shadows and commercial lighting. Reserve clean uncluttered negative space in the top 22% of the frame for title typography. ${noTextGuard}`;
-      }
-      if (bp.role === 'macro_detail') {
-        return `Extreme 100mm macro commercial close-up photograph of the EXACT product's key craftsmanship, material texture, and signature details from the reference images (${identityDesc}), styled with ${styleNote}, shallow depth of field. Leave clean uncluttered space in the top 18%. ${noTextGuard}`;
-      }
-      if (bp.role === 'model_wearing') {
-        if (brief.category === 'necklace') {
-          return `${wearingScaleLockDirective}High-fashion editorial wearing portrait (cropped cleanly from below the chin down to the waist, clean uncluttered background) of an elegant female model wearing a minimalist solid cream-ivory linen or silk collarless top in soft warm daylight (${styleNote}), naturally wearing the EXACT necklace from the reference images (${identityDesc}) draped down her chest at 100% authentic real-world proportion. ${noTextGuard}`;
-        }
-        return `${wearingScaleLockDirective}Commercial lifestyle / real-world wearing or in-use showcase photograph featuring the EXACT product from the reference images (${identityDesc}) at 100% authentic physical scale in natural commercial lighting (${styleNote}), clean uncluttered negative space at top 18%. ${noTextGuard}`;
-      }
-      if (bp.role === 'gift_scene') {
-        return `Premium gift box & elevated lifestyle ambiance photograph: the EXACT product from the reference images (${identityDesc}) artfully presented with refined gift packaging and tasteful props (${styleNote}). Leave clean uncluttered negative space in the top 20%. ${noTextGuard}`;
-      }
-      return isVertical
-        ? `Commercial e-commerce showcase poster photograph: feature the EXACT product from the reference images (${identityDesc}) displayed in the upper 52% spotlight stage (${styleNote}), while keeping the ENTIRE lower 48% of the frame as a smooth, uncluttered low-contrast negative-space backdrop reserved strictly for typography overlay. ${noTextGuard}`
-        : `Commercial e-commerce showcase poster photograph: feature the EXACT product from the reference images (${identityDesc}) displayed on the right 52% spotlight stage (${styleNote}), while keeping the left 48% as a smooth uncluttered backdrop reserved for typography overlay. ${noTextGuard}`;
-    };
+    const buildIntegratedRolePrompt = (bp: (typeof blueprints)[number]): string =>
+      this.composeBrandDnaRolePrompt({
+        brief,
+        role: bp.role,
+        isVertical: bp.height > bp.width * 1.15,
+        dna,
+        lightingSpec,
+        identityDesc,
+        wearingIdx,
+        hasUnderlayRef: Boolean(
+          effectiveStyleRefUrl &&
+            bp.role !== 'white_bg_clean' &&
+            !isHumanOrOutdoorRole(bp.role) &&
+            !(bp.role === 'gift_scene' && uploadedBrandPackagingUrl),
+        ),
+        hasBrandModelRef: Boolean(uploadedBrandModelUrl),
+        hasBrandPackagingRef: Boolean(uploadedBrandPackagingUrl),
+        hasBrandLogoRef: shouldAttachBrandLogo(bp.role),
+      });
 
     // Bounded concurrency (5 simultaneous upstream image generation calls so 5-shot suite finishes in ~30-40s!)
     const maxConcurrency = 5;
     const results: GeneratedSuiteBackdropItem[] = new Array(blueprints.length);
     let cursor = 0;
     let liveSuccessCount = 0;
+    let lastLiveErr: unknown = null;
 
     const runWorker = async (): Promise<void> => {
       while (cursor < blueprints.length) {
@@ -2480,6 +2979,7 @@ Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skinca
             latencySec: live.latencySec,
           };
         } catch (err) {
+          lastLiveErr = err;
           console.warn(
             `[generateSuite] role=${bp.role} fallback:`,
             err instanceof Error ? err.message : err,
@@ -2497,8 +2997,16 @@ Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skinca
       Array.from({ length: Math.min(maxConcurrency, blueprints.length) }, () => runWorker()),
     );
 
+    // If EVERY live shot failed while authenticated, surface the real error (e.g. insufficient quota / network drop)
+    // instead of silently returning fake placeholder cylinder cards!
+    if (liveSuccessCount === 0 && lastLiveErr) {
+      throw lastLiveErr;
+    }
+
     const totalCost = Number(
-      results.reduce((acc, item) => acc + (item?.costCny ?? 0), 0).toFixed(4),
+      (
+        results.reduce((acc, item) => acc + (item?.costCny ?? 0), 0) + localizationCostCny
+      ).toFixed(4),
     );
     const latencySec = Number(((performance.now() - t0) / 1000).toFixed(2));
 
@@ -2509,9 +3017,227 @@ Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skinca
       platform: brief.platform,
       styleId: brief.styleId,
       pages: results,
+      ...(localizedBriefPatch ? { localizedBriefPatch } : {}),
       costCny: totalCost,
       latencySec,
     };
+  }
+
+  /**
+   * Unified Shot-First + Brand-DNA-Harmonized prompt composer used by BOTH `generateSuite` and `regenerateSinglePage`.
+   *
+   * CRITICAL DESIGN PRINCIPLE FOR IMAGE MODELS (`banana-3` / `gpt-image-2.6`):
+   * Image models weight the FIRST 30–40 words 5x heavier than later sentences!
+   * Therefore:
+   *  1) ALWAYS open with the EXACT distinct SHOT TYPE, CAMERA FRAMING & HUMAN/SCENE ACTION first
+   *     (so hero, macro, model wearing, white background, size scale, flat-lay, outdoor, and gift box
+   *     are unmistakably distinct instead of collapsing into identical still-life tabletop photos!).
+   *  2) Apply full Brand DNA tabletop materiality ONLY to still-life roles; for human wearing / hand-scale /
+   *     outdoor shots, apply ONLY Brand DNA color palette, lighting signature, camera optics & model casting
+   *     (NEVER force stone plinth tabletops onto human wearing portraits!).
+   *  3) Never forbid human hands inside `model_wearing` or `size_scale` shots!
+   */
+  private composeBrandDnaRolePrompt(params: {
+    brief: ProductAnalysisBrief;
+    role: SuiteRole;
+    isVertical: boolean;
+    dna?: BrandDnaProfile;
+    lightingSpec: { opticsDirectiveEn: string };
+    identityDesc: string;
+    wearingIdx: number | null;
+    hasUnderlayRef: boolean;
+    hasBrandModelRef: boolean;
+    hasBrandPackagingRef: boolean;
+    hasBrandLogoRef?: boolean;
+  }): string {
+    const {
+      brief,
+      role,
+      isVertical,
+      dna,
+      lightingSpec,
+      identityDesc,
+      wearingIdx,
+      hasUnderlayRef,
+      hasBrandModelRef,
+      hasBrandPackagingRef,
+      hasBrandLogoRef = false,
+    } = params;
+
+    const customSpec = brief.recommendedRoleSpecs?.[role];
+    const allowHumanHands =
+      role === 'model_wearing' || role === 'size_scale' || role === 'lifestyle_outdoor';
+
+    const logoPlacement = dna?.logoPlacement ?? 'none';
+    const brandLogoLock = hasBrandLogoRef
+      ? logoPlacement === 'packaging_only'
+        ? ' BRAND LOGO ON PACKAGING: The LAST reference image is this brand’s official Logo — reproduce it cleanly as subtle metallic foil-stamping or blind debossing on the gift box lid/surface (NEVER floating over the product or background).'
+        : logoPlacement === 'all_main_subtle'
+          ? ' BRAND OFFICIAL LOGO HEADER: The LAST reference image is this brand’s official Logo — place a refined, crisp, understated small reproduction of this exact Logo centered cleanly in the upper negative-space margin (high-luxury official campaign catalog style, NEVER overlapping the product).'
+          : ' BRAND SUBTLE LOGO CREST: The LAST reference image is this brand’s official Logo — place a clean, understated small reproduction of this exact Logo in the upper-center or top corner negative space with generous breathing room (NEVER overlapping the product).'
+      : '';
+
+    const noWatermarkPart = hasBrandLogoRef
+      ? 'ZERO random Chinese/English promotional text, ZERO price tags, ZERO extra unrelated logos (ONLY place the provided official brand logo cleanly as instructed above).'
+      : 'ZERO floating text, ZERO Chinese/English words, ZERO price tags, ZERO promo badges, ZERO watermarks (only keep authentic marks physically engraved/printed on the product itself).';
+
+    const soulArtDirectorClause = ` [ART DIRECTOR SOUL.md]: ${agentSoulStore.getMainPhotoSoulDirectiveEn()}`;
+    const noTextGuard = allowHumanHands
+      ? `STRICT RULES: Preserve 100% identical product structure, exact component/bead/handle/zipper count, proportions, colors, and surface textures from the product reference photos. ${noWatermarkPart} Replace any messy snapshot room background with clean editorial lighting.${soulArtDirectorClause}`
+      : `STRICT RULES: Preserve 100% identical product structure, exact component/bead/handle/zipper count, proportions, colors, and surface textures from the product reference photos. STRICTLY NO human hands/fingers gripping the product. ${noWatermarkPart}${soulArtDirectorClause}`;
+
+    // CRITICAL ANTI-CLONE GUARD: prevents banana-3 from pixel-cloning / outpainting an already-polished studio input image!
+    const antiCloneReStageGuard =
+      ' MANDATORY FRESH RE-STAGING (DO NOT COPY-PASTE INPUT LAYOUT): Extract ONLY the physical product design from the reference photo(s) and capture a BRAND-NEW original commercial photograph from a DIFFERENT camera angle, NEW object pose/orientation, and NEW staging geometry — NEVER trace, outpaint, mirror, or slightly zoom/crop the reference photo’s exact pixel composition, twin-item arrangement, or background cracks/droplets!';
+
+    const cameraClause = dna?.cameraStyleNoteZh?.trim()
+      ? ` Camera & lens tone: ${dna.cameraStyleNoteZh.trim()}.`
+      : '';
+    const compositionClause = dna?.compositionRuleZh?.trim()
+      ? ` Framing & subject scale rule: ${dna.compositionRuleZh.trim()}.`
+      : '';
+    const brandCustomClause = [
+      dna?.brandEnglishName?.trim() ? `Brand identity: ${dna.brandEnglishName.trim()}.` : '',
+      dna?.targetAudienceZh?.trim() ? `Target audience aesthetic: ${dna.targetAudienceZh.trim()}.` : '',
+      dna?.customDirectiveZh?.trim()
+        ? `MANDATORY BRAND CUSTOM PARAMETERS: ${dna.customDirectiveZh.trim()}.`
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const brandCustomSuffix = brandCustomClause ? ` ${brandCustomClause}` : '';
+    const brandShotOverride = dna?.shotStyleNotes?.[role]?.trim()
+      ? ` MANDATORY SHOT-SPECIFIC RULE: ${dna.shotStyleNotes[role]!.trim()}.`
+      : '';
+
+    // Separate FULL tabletop Brand DNA (for still-life shots) vs MOOD-ONLY Brand DNA (for human/outdoor shots!)
+    const stillLifeBrandHarmony = dna
+      ? `BRAND DNA "${dna.brandName}" STILL-LIFE AESTHETIC: ${dna.visualHammer.scenePromptDirectiveEn}; lighting: ${dna.visualHammer.lightingSignatureEn}; optical craft: ${lightingSpec.opticsDirectiveEn}; color harmony anchored on ${dna.palette.surfaceHex}.${cameraClause}${compositionClause}${brandCustomSuffix} STRICTLY AVOID: ${dna.prohibitedElementsEn}.`
+      : `STUDIO AESTHETIC: ${VISUAL_STYLE_SPECS[brief.styleId]?.promptDirective ?? 'refined minimalist commercial studio'}; optical craft: ${lightingSpec.opticsDirectiveEn}.`;
+
+    const humanMoodBrandHarmony = dna
+      ? `BRAND DNA "${dna.brandName}" COLOR & LIGHTING HARMONY (harmonize wardrobe palette, soft out-of-focus background hue around ${dna.palette.surfaceHex}, and lighting mood — DO NOT place the product on a stone plinth or empty tabletop): lighting ${dna.visualHammer.lightingSignatureEn}; optical craft: ${lightingSpec.opticsDirectiveEn}.${cameraClause}${brandCustomSuffix} STRICTLY AVOID: ${dna.prohibitedElementsEn}.`
+      : `EDITORIAL LIGHTING & MOOD: soft natural daylight with clean uncluttered background; optical craft: ${lightingSpec.opticsDirectiveEn}.`;
+
+    const underlaySentence = hasUnderlayRef
+      ? ` SCENE UNDERLAY MATCH: Match the surface material, color grading, and lighting atmosphere of the ${hasBrandLogoRef ? 'SECOND-TO-LAST' : 'LAST'} reference underlay image while keeping ONLY our exact product from the preceding product photos.`
+      : '';
+
+    const brandModelLock = hasBrandModelRef
+      ? ` BRAND EXCLUSIVE MODEL LOCK: The ${hasBrandLogoRef ? 'SECOND-TO-LAST' : 'LAST'} reference image is this brand’s official exclusive model photo — match this exact model’s look, hand/skin tone, styling vibe, and refined wardrobe while keeping 100% of our product’s authentic structure and real physical scale.`
+      : dna?.modelStyleNoteZh?.trim()
+        ? ` Model casting & wardrobe direction: ${dna.modelStyleNoteZh.trim()}.`
+        : '';
+
+    const brandPackagingLock = hasBrandPackagingRef
+      ? ` BRAND EXCLUSIVE PACKAGING LOCK: The ${hasBrandLogoRef ? 'SECOND-TO-LAST' : 'LAST'} reference image is this brand’s REAL official gift box/packaging — nestle or stage our EXACT product inside/beside this exact real brand packaging box instead of inventing a generic box.`
+      : dna?.packagingStyleNoteZh?.trim()
+        ? ` Packaging styling direction: ${dna.packagingStyleNoteZh.trim()}.`
+        : '';
+
+    const wearingScaleLock =
+      role === 'model_wearing' && wearingIdx !== null
+        ? ` REAL-WORLD SCALE LOCK: Image 1 is the merchant's actual wearing photo showing the 100% TRUE physical size and body proportion of "${brief.productName}" — strictly keep that exact modest real-world size relative to the wearer's body and NEVER enlarge it!`
+        : role === 'model_wearing' || role === 'size_scale'
+          ? ' REAL-WORLD SCALE GUARD: Keep 100% realistic modest human-to-product physical proportions and NEVER exaggerate or oversize the product.'
+          : '';
+
+    // Detect concrete human wearing / usage action from category + industry + product name!
+    const describeHumanWearingLead = (): string => {
+      const hint = `${brief.industryLabel ?? ''} ${brief.productName ?? ''} ${brief.category ?? ''}`.toLowerCase();
+      if (/项链|吊坠|锁骨链|毛衣链|颈链|choker|necklace|pendant/.test(hint) || brief.category === 'necklace') {
+        return `SHOT TYPE: REAL HUMAN MODEL NECK & COLLARBONE WEARING PORTRAIT — Cropped cleanly from below the chin down to the waist, an elegant female model wearing a minimalist solid cream-ivory silk or linen collarless top naturally wears the EXACT necklace (${identityDesc}) draped on her neck/chest at 100% authentic real-world scale, against a soft out-of-focus studio backdrop (NOT on a tabletop or stone plinth).`;
+      }
+      if (/戒指|指环|对戒|尾戒|ring/.test(hint) || brief.category === 'ring') {
+        return `SHOT TYPE: REAL HUMAN HAND & FINGER WEARING CLOSE-UP PORTRAIT — An elegant woman's slender graceful hand (natural refined skin texture, sheer neutral manicure) wearing the EXACT ring (${identityDesc}) naturally on her finger, resting softly near her collarbone or minimalist cream silk sleeve in airy shallow depth of field (REAL HUMAN HAND WEARING THE RING — NOT sitting alone on a stone tabletop).`;
+      }
+      if (/耳环|耳钉|耳坠|耳夹|耳扣|earring/.test(hint) || brief.category === 'earring') {
+        return `SHOT TYPE: REAL HUMAN SIDE-PROFILE EAR & JAWLINE WEARING PORTRAIT — Editorial beauty close-up of an elegant female model with hair neatly tucked behind her ear, wearing the EXACT earring (${identityDesc}) on her earlobe, natural glowing skin texture and soft creamy bokeh background (REAL HUMAN MODEL EAR PORTRAIT — NOT a tabletop still life).`;
+      }
+      if (/手链|手镯|手串|手表|腕表|bracelet|bangle|watch/.test(hint) || brief.category === 'bracelet') {
+        return `SHOT TYPE: REAL HUMAN WRIST WEARING CLOSE-UP PORTRAIT — An elegant woman's slender wrist and graceful hand wearing the EXACT bracelet/watch (${identityDesc}) naturally on her wrist, paired with a minimalist ivory cashmere/linen sleeve in soft editorial daylight (REAL HUMAN WRIST WEARING — NOT sitting alone on a stone tabletop).`;
+      }
+      if (/包|手袋|托特|斜挎|单肩|背包|bag|tote|handbag|crossbody|purse/.test(hint)) {
+        return `SHOT TYPE: REAL HUMAN FASHION MODEL CARRYING PORTRAIT — Editorial fashion lookbook shot (neck-to-knee framing) of a stylish female model in minimalist neutral tailoring naturally carrying/holding the EXACT bag (${identityDesc}) on her shoulder/arm/hand at 100% authentic real-world scale in airy architectural daylight.`;
+      }
+      if (/耳机|头戴|headphone|earbud|眼镜|墨镜|eyewear|sunglass|帽|围巾|服饰|连衣裙|外套/.test(hint)) {
+        return `SHOT TYPE: REAL HUMAN MODEL EDITORIAL WEARING PORTRAIT — A stylish modern model naturally wearing the EXACT product (${identityDesc}) in a clean, airy architectural editorial setting at 100% true physical scale.`;
+      }
+      if (/香水|精华|面霜|口红|护肤|美妆|精油|skincare|serum|perfume|cosmetic|cream|lipstick/.test(hint)) {
+        return `SHOT TYPE: REAL HUMAN HAND IN-USE BEAUTY LIFESTYLE PHOTOGRAPH — An elegant woman's graceful hand naturally holding, applying, or misting the EXACT product (${identityDesc}) in a sunlit minimalist vanity setting with soft skin glow and authentic hand-to-bottle scale (MUST include real human hand interacting naturally with the product).`;
+      }
+      return `SHOT TYPE: REAL HUMAN MODEL IN-USE LIFESTYLE PORTRAIT — A refined real human model / graceful human hand naturally wearing, holding, or using the EXACT product (${identityDesc}) in a clean, sunlit editorial lifestyle scene at 100% authentic real-world scale (MUST clearly feature real human interaction — NOT an empty still-life tabletop).`;
+    };
+
+    // 0) Custom user-authored shot (`custom` / `custom_*`)
+    if (
+      (role === 'custom' || role.startsWith('custom_')) &&
+      (customSpec?.scenePromptEn?.trim() || customSpec?.descZh?.trim())
+    ) {
+      const customDirection =
+        customSpec.scenePromptEn?.trim() || customSpec.descZh?.trim() || customSpec.titleZh;
+      return `SHOT TYPE: CUSTOM CREATIVE COMMERCIAL PHOTOGRAPH — ${customDirection}. Feature the EXACT product (${identityDesc}).${antiCloneReStageGuard}${brandLogoLock} ${stillLifeBrandHarmony}${underlaySentence}${brandShotOverride} ${noTextGuard}`;
+    }
+
+    // 1) Pure White Background (Amazon / Tmall Compliant) — ZERO Brand Stone/Fabric Contamination!
+    if (role === 'white_bg_clean') {
+      return `SHOT TYPE: PURE #FFFFFF SOLID WHITE-BACKGROUND E-COMMERCE CATALOG PHOTOGRAPH (Amazon / Tmall standard) — Isolate the EXACT complete product (${identityDesc}) symmetrically centered on a 100% pure crisp #FFFFFF solid white seamless background with 15% clean white margin and ONLY a delicate realistic soft contact shadow directly underneath. STRICTLY NO marble, NO stone pedestals, NO silk fabric, NO props, NO colored backgrounds.${compositionClause}${brandShotOverride} ${noTextGuard}`;
+    }
+
+    // 2) Model Wearing / Human In-Use (Human-first, NO stone plinths!)
+    if (role === 'model_wearing') {
+      return `${describeHumanWearingLead()}${wearingScaleLock}${brandModelLock}${brandLogoLock} ${humanMoodBrandHarmony}${brandShotOverride} ${noTextGuard}`;
+    }
+
+    // 3) Extreme Macro Craft Close-Up (Tight 3x SINGLE-PIECE DIAGONAL MACRO — NEVER a cropped clone of input!)
+    if (role === 'macro_detail') {
+      return `SHOT TYPE: EXTREME 3x 100mm DIAGONAL MACRO CRAFTSMANSHIP CLOSE-UP — Shoot a COMPLETELY NEW ultra-tight macro camera angle focused on ONLY ONE single piece of (${identityDesc}) angled diagonally at 45 degrees across the frame so a cropped 45–60% detail section (individual micro-pavé facets, prongs, hollow-out links, stitching, bevels, or surface micro-texture) fills the lens at razor-sharp focus while the foreground and background melt into creamy f/2.8 shallow depth-of-field bokeh.${antiCloneReStageGuard}${brandLogoLock} ${stillLifeBrandHarmony}${underlaySentence}${brandShotOverride} ${noTextGuard}`;
+    }
+
+    // 4) Size & Scale Hand Reference (Real hand holding for scale, NO stone plinths, NO printed rulers!)
+    if (role === 'size_scale') {
+      return `SHOT TYPE: REAL-WORLD HAND-HELD SIZE & SCALE REFERENCE PHOTOGRAPH — Show an elegant woman's clean open palm or slender fingertips gently holding/cradling the EXACT product (${identityDesc}) straight-on so buyers immediately perceive its 100% true physical dimensions relative to a real human hand. Do NOT draw printed rulers, dimension arrows, cm/mm numbers, or text.${wearingScaleLock}${brandModelLock}${brandLogoLock} ${humanMoodBrandHarmony}${brandShotOverride} ${noTextGuard}`;
+    }
+
+    // 5) Gift Box / Packaging Presentation (Uses bound brand packaging when provided!)
+    if (role === 'gift_scene') {
+      return `SHOT TYPE: LUXURY GIFT BOX UNBOXING & PRESENTATION PHOTOGRAPH — Three-quarter elevated angle showcasing the EXACT product (${identityDesc}) artfully nestled inside or beside an open refined luxury presentation gift box with plush velvet/linen lining and understated ribbon.${antiCloneReStageGuard}${brandPackagingLock}${brandLogoLock} ${stillLifeBrandHarmony}${underlaySentence}${brandShotOverride} ${noTextGuard}`;
+    }
+
+    // 6) Multi-Angle Three-View Catalog
+    if (role === 'multi_angle') {
+      return `SHOT TYPE: MULTI-ANGLE PRODUCT PERSPECTIVE SHOWCASE — Present 2 to 3 distinct complementary camera angles (front view, 45-degree three-quarter angle, and side/profile view) of the EXACT same product (${identityDesc}) harmoniously staged together on a fresh architectural display surface so shoppers inspect every angle clearly.${antiCloneReStageGuard}${brandLogoLock} ${stillLifeBrandHarmony}${underlaySentence}${brandShotOverride} ${noTextGuard}`;
+    }
+
+    // 7) 90-Degree Top-Down Flat-Lay Styling
+    if (role === 'flat_lay_styling') {
+      return `SHOT TYPE: STRICT 90-DEGREE TOP-DOWN OVERHEAD FLAT-LAY PHOTOGRAPH — Camera pointed straight down from directly above (bird's-eye flat-lay), styling the EXACT product (${identityDesc}) neatly alongside 2–3 curated tonal editorial lifestyle props with crisp geometric breathing space and soft raking side shadows.${antiCloneReStageGuard}${brandLogoLock} ${stillLifeBrandHarmony}${underlaySentence}${brandShotOverride} ${noTextGuard}`;
+    }
+
+    // 8) Raw Material / Ingredient / Texture Story
+    if (role === 'ingredient_texture') {
+      return `SHOT TYPE: TACTILE RAW-MATERIAL & TEXTURE DECONSTRUCTION PHOTOGRAPH — Feature the EXACT product (${identityDesc}) framed artfully beside subtle authentic raw material & craft cues matching its real texture (natural mineral/stone grain, glistening water sheen, raw silk/botanical/leather craft accents), 100mm crisp commercial clarity.${antiCloneReStageGuard}${brandLogoLock} ${stillLifeBrandHarmony}${underlaySentence}${brandShotOverride} ${noTextGuard}`;
+    }
+
+    // 9) Sunlit Outdoor Natural-Light Lifestyle
+    if (role === 'lifestyle_outdoor') {
+      return `SHOT TYPE: CANDID SUNLIT OUTDOOR NATURAL-LIGHT LIFESTYLE PHOTOGRAPH — Authentic outdoor daylight photography (sun-drenched café terrace table, warm travertine windowsill, or botanical courtyard with natural dappled sunlight and organic tree-leaf shadows) featuring the EXACT product (${identityDesc}) with effortless real-camera warmth (NO dark enclosed indoor studio box).${brandModelLock}${brandLogoLock} ${humanMoodBrandHarmony}${brandShotOverride} ${noTextGuard}`;
+    }
+
+    // 10) Craftsmanship Rim-Light Highlight
+    if (role === 'comparison_effect') {
+      return `SHOT TYPE: ARCHITECTURAL RIM-LIGHT CRAFTSMANSHIP & FINISH SHOWCASE — Dramatic sculpted low-angle side-raking specular lighting that highlights every chamfer, facet, gloss, weave, and surface finish of ONE single hero piece of (${identityDesc}) against a calm tonal studio gradient with crisp negative-fill edge definition.${antiCloneReStageGuard}${brandLogoLock} ${stillLifeBrandHarmony}${underlaySentence}${brandShotOverride} ${noTextGuard}`;
+    }
+
+    // 11) Hero Cover (Primary Flagship Main Image — BRAND-NEW sculptural pedestal staging, NEVER input clone!)
+    if (role === 'hero_cover') {
+      return `SHOT TYPE: FLAGSHIP COMMERCIAL HERO MAIN PRODUCT PHOTOGRAPH — Re-stage the EXACT product (${identityDesc}) in a FRESH, clean 3/4 sculptural hero pose poised upright/balanced on a brand-new minimalist architectural pedestal or sculptural tonal podium (with realistic grounded two-stage contact shadows and 35% clean upper/side breathing space — DO NOT replicate the input photo’s flat surface cracks or exact twin-piece placement!).${antiCloneReStageGuard}${brandLogoLock} ${stillLifeBrandHarmony}${underlaySentence}${brandShotOverride} ${noTextGuard}`;
+    }
+
+    // 12) Promo / Campaign Showcase Poster (Elevated Sculptural Geometric Stage — TOTALLY DISTINCT from Hero Cover!)
+    return isVertical
+      ? `SHOT TYPE: EDITORIAL CAMPAIGN HERO POSTER PHOTOGRAPH (VERTICAL) — Stage ONE iconic hero piece of (${identityDesc}) dramatically elevated on a multi-tiered geometric architectural riser in the upper-middle focal area (35% from top), lit by a sculpted luxury diagonal spotlight beam with calm uncluttered low-contrast negative space across the bottom 38% for editorial poster balance (COMPLETELY DIFFERENT angle & staging from Hero Cover and input photo!).${antiCloneReStageGuard}${brandLogoLock} ${stillLifeBrandHarmony}${underlaySentence}${brandShotOverride} ${noTextGuard}`
+      : `SHOT TYPE: EDITORIAL CAMPAIGN HERO POSTER PHOTOGRAPH — Stage ONE iconic hero piece of (${identityDesc}) dramatically elevated on a stepped geometric architectural riser in the right-center golden ratio zone, with calm uncluttered smooth negative space on the left 42% and sculpted luxury spotlighting (COMPLETELY DIFFERENT angle & staging from Hero Cover and input photo!).${antiCloneReStageGuard}${brandLogoLock} ${stillLifeBrandHarmony}${underlaySentence}${brandShotOverride} ${noTextGuard}`;
   }
 
   /* ==========================================================================
@@ -2554,20 +3280,15 @@ Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skinca
       .filter((u): u is string => Boolean(u && !u.trim().startsWith('data:image/svg+xml')))
       .slice(0, 6);
 
-    const dna = brief.brandDna;
+    const dna = brief.brandDna ?? studioMemoryStore.getSnapshot().storeProfile.defaultBrandDna ?? undefined;
     const lightingSpec =
-      STUDIO_LIGHTING_PRESETS[brief.lightingPreset ?? 'natural_raking'] ??
-      STUDIO_LIGHTING_PRESETS.natural_raking;
-    const styleDirective = dna
-      ? `${dna.visualHammer.scenePromptDirectiveEn}; lighting: ${dna.visualHammer.lightingSignatureEn}; optical studio craft: ${lightingSpec.opticsDirectiveEn}; brand KV color harmony anchored around ${dna.palette.surfaceHex}; STRICTLY AVOID: ${dna.prohibitedElementsEn}`
-      : `${VISUAL_STYLE_SPECS[brief.styleId]?.promptDirective ?? 'refined minimalist high-end commercial studio lighting'}; optical studio craft: ${lightingSpec.opticsDirectiveEn}`;
+      STUDIO_LIGHTING_PRESETS[
+        brief.lightingPreset ?? dna?.defaultLightingPreset ?? 'natural_raking'
+      ] ?? STUDIO_LIGHTING_PRESETS.natural_raking;
     const identityDesc =
       brief.visualIdentityAnchor?.trim() ||
       `${brief.productName} (${brief.metalLabel}, ${brief.gemstoneSummary})`;
-    const noTextGuard =
-      'CRITICAL: Do NOT render any text, letters, numbers, watermarks, or raw human hands gripping the product from casual snapshots. Preserve 100% identical product structure, exact component/bead/handle/zipper counts, interior/exterior colors, surface textures, and craft details from the reference photos.';
     const isVertical = bp.height > bp.width * 1.15;
-    const customSpec = brief.recommendedRoleSpecs?.[role];
 
     const wearingIdx =
       role === 'model_wearing' &&
@@ -2576,42 +3297,85 @@ Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skinca
       brief.wearingReferenceIndex < rasterRefCandidates.length
         ? brief.wearingReferenceIndex
         : null;
-    const orderedRefCandidates =
+    const baseOrderedRefs =
       wearingIdx !== null
         ? [
             rasterRefCandidates[wearingIdx]!,
             ...rasterRefCandidates.filter((_, i) => i !== wearingIdx).slice(0, 2),
           ]
         : rasterRefCandidates;
-    const wearingScaleLockPrefix =
-      wearingIdx !== null
-        ? `CRITICAL REAL-WORLD ON-BODY SCALE LOCK: Image 1 is the merchant's ACTUAL real-world wearing photograph showing the 100% TRUE physical size, drop length, and product-to-body ratio of "${brief.productName}". STRICTLY LOCK the exact modest/authentic physical size, hanging length, and chest/body proportion of the product relative to the wearer's neck, shoulders, and torso from Image 1 — DO NOT enlarge, thicken, or exaggerate the product! Use Images 2+ ONLY to verify fine craftsmanship texture (NEVER copy their macro zoom scale). Keep the product's exact worn scale from Image 1 while upgrading ONLY the casual home clothing, cluttered room background, and indoor lighting into an elevated editorial commercial studio wearing portrait. `
-        : role === 'model_wearing'
-          ? 'PHYSICAL SCALE GUARD: If any reference photo shows the product worn on a real person, strictly match that exact modest real-world worn proportion relative to the wearer’s shoulders/neck/torso and NEVER enlarge or oversize the product. '
-          : '';
 
-    let baseRolePrompt: string;
-    if (customSpec?.scenePromptEn?.trim()) {
-      baseRolePrompt = `${wearingScaleLockPrefix}Commercial e-commerce studio photography of the EXACT product shown in the reference images (${identityDesc}). ${customSpec.scenePromptEn.trim()} Aesthetic & lighting direction: ${styleDirective}. ${noTextGuard}`;
-    } else if (role === 'hero_cover') {
-      baseRolePrompt = `Commercial e-commerce hero studio photography of the EXACT product shown in the reference images (${identityDesc}). Display the complete product cleanly on a refined studio surface (${styleDirective}) with realistic soft contact shadows and commercial lighting. Reserve clean uncluttered negative space in the top 22% of the frame. ${noTextGuard}`;
-    } else if (role === 'macro_detail') {
-      baseRolePrompt = `Extreme 100mm macro commercial close-up photograph of the EXACT product's key craftsmanship, material texture, and signature details from the reference images (${identityDesc}), styled with ${styleDirective}, crisp craft details, shallow depth of field. ${noTextGuard}`;
-    } else if (role === 'model_wearing') {
-      baseRolePrompt = `${wearingScaleLockPrefix}High-fashion editorial wearing or real-world lifestyle in-use showcase photograph featuring the EXACT product from the reference images (${identityDesc}) at 100% authentic realistic physical proportion in soft natural daylight (${styleDirective}). ${noTextGuard}`;
-    } else if (role === 'gift_scene') {
-      baseRolePrompt = `Premium gift presentation & lifestyle ambiance photograph: the EXACT product from the reference images (${identityDesc}) artfully presented with refined packaging and props (${styleDirective}). Leave clean uncluttered negative space in the top 20%. ${noTextGuard}`;
-    } else {
-      baseRolePrompt = isVertical
-        ? `Commercial e-commerce showcase poster photograph: feature the EXACT product from the reference images (${identityDesc}) displayed in the upper 52% spotlight stage (${styleDirective}), while keeping the lower 48% as a smooth, uncluttered low-contrast negative-space backdrop reserved for text overlay. ${noTextGuard}`
-        : `Commercial e-commerce showcase poster photograph: feature the EXACT product from the reference images (${identityDesc}) displayed on the right 52% spotlight stage (${styleDirective}), while keeping the left 48% as a smooth uncluttered backdrop. ${noTextGuard}`;
+    const isHumanOrOutdoor =
+      role === 'model_wearing' || role === 'size_scale' || role === 'lifestyle_outdoor';
+
+    // Resolve & attach brand-bound model / packaging / style / logo photo for this exact role!
+    let extraBrandRefResolved: string | null = null;
+    let usedBrandModelRef = false;
+    let usedBrandPackagingRef = false;
+    let usedStyleUnderlayRef = false;
+    if (isHumanOrOutdoor && dna?.modelReferenceUrl) {
+      const r = workspaceAssetStore.resolveImageInput(dna.modelReferenceUrl);
+      if (r) {
+        extraBrandRefResolved = r;
+        usedBrandModelRef = true;
+      }
+    } else if (role === 'gift_scene' && dna?.packagingReferenceUrl) {
+      const r = workspaceAssetStore.resolveImageInput(dna.packagingReferenceUrl);
+      if (r) {
+        extraBrandRefResolved = r;
+        usedBrandPackagingRef = true;
+      }
+    } else if (
+      role !== 'white_bg_clean' &&
+      !isHumanOrOutdoor &&
+      (brief.styleReferenceImageUrl || dna?.styleReferenceUrl)
+    ) {
+      const r = workspaceAssetStore.resolveImageInput(
+        brief.styleReferenceImageUrl || dna?.styleReferenceUrl || '',
+      );
+      if (r) {
+        extraBrandRefResolved = r;
+        usedStyleUnderlayRef = true;
+      }
     }
 
-    const extraUserNote = req.userInstruction?.trim()
-      ? `\nHIGH-PRIORITY USER ADJUSTMENT REQUEST FOR THIS RE-SHOOT: ${req.userInstruction.trim()}`
-      : '\nCompose a fresh, cleaner, higher-aesthetic studio angle variation while strictly preserving 100% authentic product structure and color fidelity.';
+    const logoPlacement = dna?.logoPlacement ?? 'none';
+    const wantBrandLogo =
+      Boolean(dna?.brandLogoUrl) &&
+      logoPlacement !== 'none' &&
+      role !== 'white_bg_clean' &&
+      ((logoPlacement === 'packaging_only' && role === 'gift_scene') ||
+        (logoPlacement === 'corner_subtle' && role === 'promo_poster') ||
+        logoPlacement === 'all_main_subtle');
+    const resolvedBrandLogo = wantBrandLogo
+      ? workspaceAssetStore.resolveImageInput(dna!.brandLogoUrl!)
+      : null;
 
-    const finalPrompt = `${baseRolePrompt}${extraUserNote}`;
+    const orderedRefCandidates = [
+      ...baseOrderedRefs.slice(0, resolvedBrandLogo ? 3 : 4),
+      ...(extraBrandRefResolved ? [extraBrandRefResolved] : []),
+      ...(resolvedBrandLogo ? [resolvedBrandLogo] : []),
+    ];
+
+    const baseRolePrompt = this.composeBrandDnaRolePrompt({
+      brief,
+      role,
+      isVertical,
+      dna,
+      lightingSpec,
+      identityDesc,
+      wearingIdx,
+      hasUnderlayRef: usedStyleUnderlayRef,
+      hasBrandModelRef: usedBrandModelRef,
+      hasBrandPackagingRef: usedBrandPackagingRef,
+      hasBrandLogoRef: Boolean(resolvedBrandLogo),
+    });
+
+    const reshootLead = req.userInstruction?.trim()
+      ? `MANDATORY FRESH RE-SHOOT ADJUSTMENT (APPLY FIRST): ${req.userInstruction.trim()} — Shoot a BRAND-NEW camera angle & staging composition; NEVER copy-paste or outpaint the input photo's old pose or background scratches!\n`
+      : `MANDATORY COMPLETELY NEW CAMERA ANGLE, NEW STAGING PROP & NEW OBJECT ORIENTATION — Shoot a noticeably different, cleaner, higher-aesthetic commercial take of this exact product; NEVER copy-paste, mirror, or outpaint the reference photo's exact twin layout or surface scratches!\n`;
+
+    const finalPrompt = `${reshootLead}${baseRolePrompt}`;
     const useMultiRef = orderedRefCandidates.length > 0;
     const live = await this.runImageModelLive({
       model: normalizedOverride ?? 'banana-3',

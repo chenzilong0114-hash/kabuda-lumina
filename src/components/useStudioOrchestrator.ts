@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import {
-  MASTER_BRAND_DNA_PRESETS,
+  UNLOCKED_BRAND_DNA_SENTINEL,
   loadActiveBrandDnaId,
   loadSavedCustomBrandDnas,
+  resolveInitialDefaultBrandDna,
   saveActiveBrandDnaId,
   saveCustomBrandDnas,
 } from '../data/brandDnaPresets';
@@ -60,15 +61,18 @@ import {
 } from '../store/studioStore';
 import type { StudioCommand } from '../types/commands';
 import {
+  ALL_PRESET_SUITE_ROLES,
   DEFAULT_RELIGHT_CONFIG,
   DEFAULT_SUITE_ROLES,
   DEFAULT_TRIZONE_CONFIG,
   ECOMMERCE_PLATFORM_SPECS,
+  getSuiteRoleSpec,
   RELIGHT_PRESETS,
-  SUITE_ROLE_SPECS,
   VISUAL_STYLE_SPECS,
+  type AgentToolCallTrace,
   type BrandAsset,
   type BrandDnaProfile,
+  type ContentLanguageCode,
   type DetailChannelStyle,
   type DetailIntakeExtraAssetSlot,
   type DetailIntakeField,
@@ -81,6 +85,7 @@ import {
   type EcommercePlatform,
   type HarnessRunView,
   type StudioLightingPreset,
+  type SuiteRole,
   type StudioMemoryCategory,
   type StudioMemorySnapshot,
   type StudioStoreProfile,
@@ -263,11 +268,22 @@ export interface StudioOrchestratorApi {
     source: File | File[] | BuiltinSampleJewelryItem,
   ) => Promise<void>;
   handleUploadStyleReferenceFile: (file: File) => Promise<void>;
-  handleGenerateFullSuite: (overrideBrief?: ProductAnalysisBrief) => Promise<void>;
+  handleClearStyleReference: () => void;
+  handleSubmitChatAttachments: (
+    items: Array<{ file: File; role: 'product' | 'underlay' | 'append_product' }>,
+    text: string,
+  ) => Promise<void>;
+  handleAbortAllActiveTasks: (silent?: boolean) => Promise<void>;
+  handleGenerateFullSuite: (overrideBrief?: ProductAnalysisBrief) => Promise<boolean>;
+  handleGenerateFullSuiteAndDetail: () => Promise<void>;
+  handleSaveBrandDnaDefaultRoles: (roles: SuiteRole[]) => void;
   handleRegenerateSinglePage: (
     pageIndex: number,
     instruction?: string,
   ) => Promise<void>;
+  handleRemoveSuitePageAndRole: (pageIndex: number) => void;
+  handleAddAndShootSingleRole: (role: SuiteRole) => Promise<void>;
+  handleClearAllSuiteTextOverlays: () => void;
   handleRunAllConsistencyChecks: () => Promise<void>;
   handleAutoFixInconsistency: (pageIndex: number) => Promise<void>;
   regeneratingPageIndex: number | null;
@@ -292,10 +308,12 @@ export interface StudioOrchestratorApi {
   setBrandDnaModalOpen: (open: boolean) => void;
   extractingBrandDna: boolean;
   handleSelectBrandDna: (dna: BrandDnaProfile | null) => void;
+  handleSaveBrandDnaProfile: (dna: BrandDnaProfile) => void;
   handleExtractBrandDnaFromFiles: (
     files: File[],
     brandNameHint?: string,
   ) => Promise<void>;
+  handleCreateDefaultBrandDnaFromCurrentProduct: (brandNameHint?: string) => Promise<void>;
   handleApplyExtractedBrandDna: (dna: BrandDnaProfile) => void;
   handleDeleteCustomBrandDna: (id: string) => void;
   /* Persistent Project Files & Media Assets Vault */
@@ -448,20 +466,67 @@ export function useStudioOrchestrator(
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
 
-  /* ---------------- Brand DNA KV Profile State ---------------- */
+  /* ---------------- Brand DNA KV Profile State (Default Brand DNA Ready Out-of-Box) ---------------- */
   const [customBrandDnas, setCustomBrandDnas] = useState<BrandDnaProfile[]>(() =>
     loadSavedCustomBrandDnas(),
   );
-  const [activeBrandDna, setActiveBrandDna] = useState<BrandDnaProfile | null>(() => {
-    const savedId = loadActiveBrandDnaId();
-    if (!savedId) return null;
-    const all = [...loadSavedCustomBrandDnas(), ...MASTER_BRAND_DNA_PRESETS];
-    return all.find((d) => d.id === savedId) ?? null;
-  });
+  const [activeBrandDna, setActiveBrandDna] = useState<BrandDnaProfile | null>(() =>
+    resolveInitialDefaultBrandDna(loadSavedCustomBrandDnas()),
+  );
   const [brandDnaModalOpen, setBrandDnaModalOpen] = useState(false);
   const [extractingBrandDna, setExtractingBrandDna] = useState(false);
   const activeBrandDnaRef = useRef<BrandDnaProfile | null>(activeBrandDna);
   activeBrandDnaRef.current = activeBrandDna;
+
+  // Sync Default Brand DNA bidirectionally with local disk vault (~/.kabuda-lumina/memory/studio-memory.json)
+  useEffect(() => {
+    let cancelled = false;
+    void apiClient
+      .getStudioMemory()
+      .then((res) => {
+        if (cancelled || !res.ok) return;
+        const diskDefault = res.memory.storeProfile.defaultBrandDna;
+        const diskSavedList = res.memory.storeProfile.savedBrandDnas;
+        if (Array.isArray(diskSavedList) && diskSavedList.length > 0) {
+          setCustomBrandDnas((prev) => {
+            const mergedMap = new Map<string, BrandDnaProfile>();
+            for (const item of [...diskSavedList, ...prev]) {
+              if (item && item.id) mergedMap.set(item.id, item);
+            }
+            const merged = Array.from(mergedMap.values()).slice(0, 24);
+            saveCustomBrandDnas(merged);
+            return merged;
+          });
+        }
+        const localSavedId = loadActiveBrandDnaId();
+        if (diskDefault && localSavedId !== UNLOCKED_BRAND_DNA_SENTINEL) {
+          if (diskDefault.isCustomExtracted) {
+            setCustomBrandDnas((prev) => {
+              const filtered = prev.filter((d) => d.id !== diskDefault.id);
+              const next = [diskDefault, ...filtered].slice(0, 24);
+              saveCustomBrandDnas(next);
+              return next;
+            });
+          }
+          setActiveBrandDna(diskDefault);
+          activeBrandDnaRef.current = diskDefault;
+          saveActiveBrandDnaId(diskDefault.id);
+          if (diskDefault.defaultLightingPreset) {
+            setLightingPreset(diskDefault.defaultLightingPreset);
+          }
+        } else if (!diskDefault && activeBrandDnaRef.current) {
+          void apiClient
+            .updateStoreProfile({ defaultBrandDna: activeBrandDnaRef.current })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {
+        // Offline / startup fallback uses localStorage default Brand DNA cleanly
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   /* ---------------- Persistent Project & Media Asset Vault State ---------------- */
   const [activeProjectId, setActiveProjectId] = useState<string>(
@@ -478,6 +543,30 @@ export function useStudioOrchestrator(
   );
   const vaultReadyRef = useRef(false);
   const stagedUnderlayUrlRef = useRef<string | undefined>(undefined);
+  const taskAbortControllerRef = useRef<AbortController | null>(null);
+  const taskEpochRef = useRef<number>(0);
+  const lastProductUploadSigRef = useRef<{ sig: string; at: number }>({ sig: '', at: 0 });
+
+  const isAbortError = (err: unknown): boolean =>
+    Boolean(
+      (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error &&
+          (err.name === 'AbortError' || /abort|cancel|已终止/i.test(err.message))),
+    );
+
+  const beginCancellableTask = useCallback(() => {
+    if (taskAbortControllerRef.current) {
+      try {
+        taskAbortControllerRef.current.abort();
+      } catch {
+        // ignore
+      }
+    }
+    const controller = new AbortController();
+    taskAbortControllerRef.current = controller;
+    taskEpochRef.current += 1;
+    return { signal: controller.signal, epoch: taskEpochRef.current };
+  }, []);
 
   /* ---------------- Studio Lighting & HTML Detail Page Workshop State ---------------- */
   const [lightingPreset, setLightingPreset] = useState<StudioLightingPreset>('natural_raking');
@@ -1084,10 +1173,45 @@ export function useStudioOrchestrator(
       setActiveBrandDna(dna);
       activeBrandDnaRef.current = dna;
       saveActiveBrandDnaId(dna?.id ?? null);
+      if (dna?.defaultLightingPreset) {
+        setLightingPreset(dna.defaultLightingPreset);
+      }
+      void apiClient
+        .updateStoreProfile({
+          defaultBrandDna: dna,
+          ...(dna?.defaultLanguage ? { defaultLanguage: dna.defaultLanguage } : {}),
+          ...(dna?.defaultPlatform ? { defaultPlatform: dna.defaultPlatform } : {}),
+          ...(dna?.defaultLightingPreset ? { defaultLighting: dna.defaultLightingPreset } : {}),
+        })
+        .catch(() => {
+          // Ignore if local server is briefly offline
+        });
 
       const store = useStudioStore.getState();
       if (store.productBrief) {
-        store.patchProductBrief({ brandDna: dna ?? undefined });
+        // Strip stale scenePromptEn from earlier templates so the newly chosen Brand DNA drives 100% of every shot
+        const cleanedRoleSpecs = store.productBrief.recommendedRoleSpecs
+          ? Object.fromEntries(
+              Object.entries(store.productBrief.recommendedRoleSpecs).map(([k, v]) => [
+                k,
+                v ? { titleZh: v.titleZh, descZh: v.descZh } : v,
+              ]),
+            )
+          : undefined;
+        store.patchProductBrief({
+          brandDna: dna ?? undefined,
+          ...(cleanedRoleSpecs ? { recommendedRoleSpecs: cleanedRoleSpecs } : {}),
+          ...(dna?.defaultShotRoles?.length ? { selectedRoles: [...dna.defaultShotRoles] } : {}),
+          ...(dna?.defaultPlatform ? { platform: dna.defaultPlatform } : {}),
+          ...(dna?.defaultLanguage ? { targetLanguage: dna.defaultLanguage } : {}),
+          ...(dna?.defaultLightingPreset ? { lightingPreset: dna.defaultLightingPreset } : {}),
+          ...(dna?.defaultIncludeOverlayText !== undefined
+            ? { includeOverlayText: dna.defaultIncludeOverlayText }
+            : {}),
+          ...(dna?.styleReferenceUrl && !store.productBrief.styleReferenceImageUrl
+            ? { styleReferenceImageUrl: dna.styleReferenceUrl }
+            : {}),
+        });
       }
 
       // If suite pages already exist and a Brand DNA is locked, immediately harmonize vector typography & palette!
@@ -1122,16 +1246,92 @@ export function useStudioOrchestrator(
       }
 
       if (dna) {
+        const summaryBits: string[] = [];
+        if (dna.defaultShotRoles?.length) summaryBits.push(`默认 ${dna.defaultShotRoles.length} 张主图`);
+        if (dna.modelReferenceUrl) summaryBits.push('专属模特图');
+        if (dna.packagingReferenceUrl) summaryBits.push('自家包装盒');
+        if (dna.defaultLanguage && dna.defaultLanguage !== 'zh') {
+          summaryBits.push(`语言:${dna.defaultLanguage.toUpperCase()}`);
+        }
         pushToast(
           'success',
-          `已锁定品牌 DNA：${dna.brandName}`,
-          `${dna.typography.negativeSpaceRuleZh} · 后续出图将严格遵循该品牌 KV 规范`,
+          `已激活品牌 DNA：${dna.brandName}`,
+          summaryBits.length > 0
+            ? `${summaryBits.join(' · ')} · 以后发图自动按此标准执行`
+            : `${dna.typography.negativeSpaceRuleZh} · 已自动持久化，跨项目永久生效`,
         );
       } else {
-        pushToast('info', '已解除品牌 DNA 锁定', '已恢复自由摄影风格模式');
+        pushToast('info', '已解除默认品牌 DNA 锁定', '已恢复自由摄影风格模式');
       }
     },
     [pushToast],
+  );
+
+  const handleSaveBrandDnaProfile = useCallback(
+    (dna: BrandDnaProfile) => {
+      const normalized: BrandDnaProfile = { ...dna, isCustomExtracted: true };
+      setCustomBrandDnas((prev) => {
+        const filtered = prev.filter((item) => item.id !== normalized.id);
+        const next = [normalized, ...filtered].slice(0, 24);
+        saveCustomBrandDnas(next);
+        void apiClient.updateStoreProfile({ savedBrandDnas: next }).catch(() => {});
+        return next;
+      });
+      handleSelectBrandDna(normalized);
+    },
+    [handleSelectBrandDna],
+  );
+
+  const handleCreateDefaultBrandDnaFromCurrentProduct = useCallback(
+    async (brandNameHint?: string) => {
+      const store = useStudioStore.getState();
+      const brief = store.productBrief;
+      const suiteImgs = store
+        .getSyncedSuitePages()
+        .map((p) => p.layers.find((l) => l.type === 'raster' && l.imageDataUrl)?.imageDataUrl)
+        .filter((u): u is string => Boolean(u && !u.startsWith('data:image/svg+xml')));
+      const refImgs = (brief?.referenceImageUrls ?? []).filter(
+        (u) => Boolean(u && !u.startsWith('data:image/svg+xml')),
+      );
+      const sourceImages = (suiteImgs.length > 0 ? suiteImgs : refImgs).slice(0, 3);
+      if (sourceImages.length === 0) {
+        pushToast('warning', '请先上传商品图或生成至少一张成片', '再一键沉淀为专属默认品牌 DNA');
+        return;
+      }
+
+      setExtractingBrandDna(true);
+      try {
+        const res = await apiClient.extractBrandDna({
+          referenceImageUrls: sourceImages,
+          brandNameHint:
+            brandNameHint?.trim() ||
+            (brief?.productName ? `${brief.productName.slice(0, 10)} · 店铺默认 DNA` : '我的店铺默认 DNA'),
+          model: store.selectedAgentModel,
+        });
+        const extracted: BrandDnaProfile = {
+          ...res.brandDna,
+          isCustomExtracted: true,
+          referenceThumbUrl: sourceImages[0],
+        };
+        setCustomBrandDnas((prev) => {
+          const next = [extracted, ...prev.filter((item) => item.id !== extracted.id)].slice(0, 12);
+          saveCustomBrandDnas(next);
+          return next;
+        });
+        handleSelectBrandDna(extracted);
+        useStudioStore.getState().recordSpend(res.costCny);
+        setBrandDnaModalOpen(false);
+      } catch (err) {
+        pushToast(
+          'error',
+          '自动生成默认品牌 DNA 失败',
+          err instanceof Error ? err.message : String(err),
+        );
+      } finally {
+        setExtractingBrandDna(false);
+      }
+    },
+    [handleSelectBrandDna, pushToast],
   );
 
   const handleExtractBrandDnaFromFiles = useCallback(
@@ -2560,7 +2760,7 @@ export function useStudioOrchestrator(
     try {
       const isLive = store.kabudaBalance.configured && store.kabudaBalance.mode === 'live';
       if (isLive && bgLayer) {
-        const roleSpec = SUITE_ROLE_SPECS[curDoc.suiteRole ?? 'hero_cover'];
+        const roleSpec = getSuiteRoleSpec(curDoc.suiteRole ?? 'hero_cover');
         const styleSpec = VISUAL_STYLE_SPECS[currentStyle];
         const ratio =
           curDoc.height > curDoc.width * 1.5
@@ -2598,8 +2798,31 @@ export function useStudioOrchestrator(
 
   const handleAnalyzeUploadedProduct = useCallback(
     async (source: File | File[] | BuiltinSampleJewelryItem) => {
+      const fileList: File[] = Array.isArray(source)
+        ? source
+        : 'arrayBuffer' in source
+          ? [source]
+          : [];
+      const isSample = fileList.length === 0;
+      const sampleSource = source as BuiltinSampleJewelryItem;
+
+      // Hard dedupe guard: prevents duplicate OS/DOM drop events from ever analyzing the same file twice!
+      if (!isSample && fileList.length > 0) {
+        const sig = fileList.map((f) => `${f.name}:${f.size}:${f.lastModified}`).join('|');
+        const now = Date.now();
+        if (
+          lastProductUploadSigRef.current.sig === sig &&
+          now - lastProductUploadSigRef.current.at < 2500
+        ) {
+          return;
+        }
+        lastProductUploadSigRef.current = { sig, at: now };
+      }
+
+      const { signal: analyzeSignal, epoch: analyzeEpoch } = beginCancellableTask();
+
       // Auto-fork into a brand-new saved project if the user already generated a suite,
-      // so uploading a 2nd product NEVER wipes their previous product's 5-card suite!
+      // so uploading a 2nd product NEVER wipes their previous product's suite!
       if (useStudioStore.getState().suitePages.length > 0) {
         await flushActiveProjectToVault();
         const forkedId = makeProjectId();
@@ -2621,26 +2844,29 @@ export function useStudioOrchestrator(
       const store = useStudioStore.getState();
       store.setAgentChatOpen(true);
 
-      const fileList: File[] = Array.isArray(source)
-        ? source
-        : 'arrayBuffer' in source
-          ? [source]
-          : [];
-      const isSample = fileList.length === 0;
-      const sampleSource = source as BuiltinSampleJewelryItem;
       const primaryFile = fileList[0];
+      const rawBaseName = primaryFile ? primaryFile.name.replace(/\.[^.]+$/, '').trim() : '';
+      const isUglyHashName =
+        !rawBaseName ||
+        /^[0-9a-f_-]{16,}$/i.test(rawBaseName) ||
+        /^(?:ast_|media_|img_|image_|wx_camera_|mmexport|screenshot)/i.test(rawBaseName);
+      const friendlyName = isUglyHashName ? '商品实拍图' : rawBaseName.slice(0, 24);
       const displayLabel = isSample
         ? sampleSource.titleZh
         : fileList.length > 1
-          ? `${primaryFile!.name.replace(/\.[^.]+$/, '')} (${fileList.length} 张实拍)`
-          : primaryFile!.name.replace(/\.[^.]+$/, '');
+          ? `${friendlyName}（共 ${fileList.length} 张）`
+          : friendlyName;
 
       const uploadMsgId = store.appendChatMessage({
         role: 'user',
         kind: 'plain',
         content: isSample
           ? `用「${displayLabel}」样图识别并规划电商套图`
-          : `已上传商品实拍（${displayLabel}）`,
+          : fileList.length > 1
+            ? `已上传 ${fileList.length} 张商品实拍图`
+            : isUglyHashName
+              ? '已上传商品实拍图'
+              : `已上传商品实拍（${displayLabel}）`,
       });
 
       store.setProcessing(true, `正在解析「${displayLabel}」材质工艺与多角度结构特征...`);
@@ -2716,27 +2942,37 @@ export function useStudioOrchestrator(
 
         try {
           const lockedDna = activeBrandDnaRef.current ?? undefined;
-          const res = await apiClient.analyzeProductImage({
-            imageDataUrl: rawSquareUrl,
-            referenceImageUrls,
-            ...(isSample
-              ? {
-                  cutoutDataUrl,
-                  alphaMaskDataUrl,
-                  normalMapDataUrl,
-                  depthMapDataUrl,
-                }
-              : {}),
-            preferredPlatform: store.productBrief?.platform ?? 'xiaohongshu_3_4',
-            preferredStyleId: isSample
-              ? sampleSource.defaultStyleId
-              : (store.productBrief?.styleId ?? 'oriental_jade'),
-            hintText: isSample
-              ? `${sampleSource.titleZh} ${sampleSource.subtitleZh} ${sampleSource.metalLabel}`
-              : fileList.map((f) => f.name).join(', '),
-            brandDna: lockedDna,
-            model: useStudioStore.getState().selectedAgentModel,
-          });
+          const res = await apiClient.analyzeProductImage(
+            {
+              imageDataUrl: rawSquareUrl,
+              referenceImageUrls,
+              ...(isSample
+                ? {
+                    cutoutDataUrl,
+                    alphaMaskDataUrl,
+                    normalMapDataUrl,
+                    depthMapDataUrl,
+                  }
+                : {}),
+              preferredPlatform:
+                lockedDna?.defaultPlatform ?? store.productBrief?.platform ?? 'xiaohongshu_3_4',
+              preferredStyleId: isSample
+                ? sampleSource.defaultStyleId
+                : (store.productBrief?.styleId ?? 'natural_morning'),
+              hintText: isSample
+                ? `${sampleSource.titleZh} ${sampleSource.subtitleZh} ${sampleSource.metalLabel}`
+                : fileList.map((f) => f.name).join(', '),
+              brandDna: lockedDna,
+              targetLanguage:
+                store.productBrief?.targetLanguage ??
+                lockedDna?.defaultLanguage ??
+                studioMemory?.storeProfile?.defaultLanguage ??
+                'zh',
+              model: useStudioStore.getState().selectedAgentModel,
+            },
+            { signal: analyzeSignal },
+          );
+          if (analyzeSignal.aborted) return;
           brief = {
             ...(isSample ? sampleSource.briefPreset : res.brief),
             ...res.brief,
@@ -2756,10 +2992,26 @@ export function useStudioOrchestrator(
                   styleId: sampleSource.defaultStyleId,
                 }
               : {}),
+            platform:
+              lockedDna?.defaultPlatform ??
+              res.brief.platform ??
+              store.productBrief?.platform ??
+              'xiaohongshu_3_4',
             selectedRoles:
-              res.brief.selectedRoles?.length > 0
-                ? res.brief.selectedRoles
-                : [...DEFAULT_SUITE_ROLES],
+              lockedDna?.defaultShotRoles && lockedDna.defaultShotRoles.length > 0
+                ? [...lockedDna.defaultShotRoles]
+                : res.brief.selectedRoles?.length > 0
+                  ? res.brief.selectedRoles
+                  : [...DEFAULT_SUITE_ROLES],
+            targetLanguage:
+              lockedDna?.defaultLanguage ??
+              store.productBrief?.targetLanguage ??
+              res.brief.targetLanguage ??
+              'zh',
+            lightingPreset:
+              lockedDna?.defaultLightingPreset ??
+              lightingPreset,
+            includeOverlayText: lockedDna?.defaultIncludeOverlayText ?? false,
             productCutoutUrl: cutoutDataUrl,
             sourceImageUrl: rawSquareUrl,
             referenceImageUrls: res.brief.referenceImageUrls ?? referenceImageUrls,
@@ -2767,6 +3019,7 @@ export function useStudioOrchestrator(
             brandDna: lockedDna ?? res.brief.brandDna,
             styleReferenceImageUrl:
               stagedUnderlayUrlRef.current ??
+              lockedDna?.styleReferenceUrl ??
               store.productBrief?.styleReferenceImageUrl ??
               res.brief.styleReferenceImageUrl,
             productNormalUrl: normalMapDataUrl,
@@ -2776,7 +3029,8 @@ export function useStudioOrchestrator(
           directorSummary = res.directorSummary;
           quickReplies = res.quickReplies;
           useStudioStore.getState().recordSpend(res.costCny);
-        } catch {
+        } catch (analyzeErr) {
+          if (analyzeSignal.aborted || isAbortError(analyzeErr)) return;
           // Offline / resilient client fallback
           const basePreset = isSample
             ? sampleSource.briefPreset
@@ -2858,26 +3112,57 @@ export function useStudioOrchestrator(
           `${brief.industryLabel ?? brief.metalLabel} · 请在右侧确认需求生成套图`,
         );
       } catch (err) {
+        if (analyzeSignal.aborted || isAbortError(err)) return;
         pushToast(
           'error',
           '商品图片分析失败',
           err instanceof Error ? err.message : String(err),
         );
       } finally {
-        useStudioStore.getState().setProcessing(false, null);
+        if (analyzeEpoch === taskEpochRef.current) {
+          useStudioStore.getState().setProcessing(false, null);
+        }
       }
     },
-    [flushActiveProjectToVault, pushToast, refreshVaultLists],
+    [beginCancellableTask, flushActiveProjectToVault, pushToast, refreshVaultLists],
+  );
+
+  const handleSaveBrandDnaDefaultRoles = useCallback(
+    (roles: SuiteRole[]) => {
+      const cur = activeBrandDnaRef.current;
+      if (!cur || roles.length === 0) return;
+      const updated: BrandDnaProfile = {
+        ...cur,
+        defaultShotRoles: [...roles],
+      };
+      setActiveBrandDna(updated);
+      activeBrandDnaRef.current = updated;
+      if (updated.isCustomExtracted) {
+        setCustomBrandDnas((prev) => {
+          const next = prev.map((d) => (d.id === updated.id ? updated : d));
+          saveCustomBrandDnas(next);
+          return next;
+        });
+      }
+      void apiClient.updateStoreProfile({ defaultBrandDna: updated }).catch(() => {});
+      pushToast(
+        'success',
+        `已保存为「${updated.brandName}」默认套图标准`,
+        `以后发新商品自动默认生成这 ${roles.length} 张镜头`,
+      );
+    },
+    [pushToast],
   );
 
   const handleGenerateFullSuite = useCallback(
-    async (overrideBrief?: ProductAnalysisBrief) => {
+    async (overrideBrief?: ProductAnalysisBrief): Promise<boolean> => {
       const store = useStudioStore.getState();
       const baseBrief =
         overrideBrief ?? store.productBrief ?? createDefaultProductBrief();
-      const brief: ProductAnalysisBrief = {
+      let brief: ProductAnalysisBrief = {
         ...baseBrief,
-        brandDna: baseBrief.brandDna ?? activeBrandDnaRef.current ?? undefined,
+        // Always prioritize the user's currently locked Brand DNA (e.g. 建筑琥珀) over stale project brief DNA
+        brandDna: activeBrandDnaRef.current ?? baseBrief.brandDna ?? undefined,
         styleReferenceImageUrl:
           baseBrief.styleReferenceImageUrl ??
           stagedUnderlayUrlRef.current ??
@@ -2892,37 +3177,28 @@ export function useStudioOrchestrator(
 
       const initialProgress: SuiteProgressItem[] = roles.map((role, idx) => ({
         role,
-        title: SUITE_ROLE_SPECS[role]?.titleZh ?? `0${idx + 1} 套图页`,
-        status: idx === 0 ? 'running' : 'pending',
+        title:
+          brief.recommendedRoleSpecs?.[role]?.titleZh ??
+          getSuiteRoleSpec(role).titleZh ??
+          `0${idx + 1} 套图页`,
+        status: 'running',
         pageIndex: idx,
       }));
 
+      const { signal, epoch } = beginCancellableTask();
       store.setAgentChatOpen(true);
       store.setSuiteGenerating(true);
       store.setProcessing(
         true,
-        `正在为「${brief.productName}」生成整套 ${roles.length} 张高奢电商图...`,
+        `正在为「${brief.productName}」并发生成已选 ${roles.length} 张纯净电商图...`,
       );
 
       const progressMsgId = store.appendChatMessage({
         role: 'assistant',
         kind: 'suite_progress',
-        content: `平台：${ECOMMERCE_PLATFORM_SPECS[brief.platform].shortLabelZh} · 风格：${VISUAL_STYLE_SPECS[brief.styleId].labelZh}`,
+        content: `平台：${ECOMMERCE_PLATFORM_SPECS[brief.platform].shortLabelZh} · 风格：${VISUAL_STYLE_SPECS[brief.styleId].labelZh}${brief.brandDna ? ` · 默认 DNA：${brief.brandDna.brandName}` : ''}`,
         progressItems: initialProgress,
       });
-
-      // Smooth step progression indicator while BFF generates backdrops
-      let tickIdx = 0;
-      const progressTimer = window.setInterval(() => {
-        tickIdx = Math.min(roles.length - 1, tickIdx + 1);
-        useStudioStore.getState().updateChatMessage(progressMsgId, {
-          progressItems: initialProgress.map((item, idx) => ({
-            ...item,
-            status:
-              idx < tickIdx ? 'done' : idx === tickIdx ? 'running' : 'pending',
-          })),
-        });
-      }, 320);
 
       try {
         const cutoutDims = await probeImageDimensions(brief.productCutoutUrl).catch(
@@ -2935,12 +3211,19 @@ export function useStudioOrchestrator(
         );
 
         try {
-          const res = await apiClient.generateSuiteBackdrops({
-            brief,
-            roles,
-            model: store.selectedImageModel,
-            resolution: '2K',
-          });
+          const res = await apiClient.generateSuiteBackdrops(
+            {
+              brief,
+              roles,
+              model: store.selectedImageModel,
+              resolution: '2K',
+            },
+            { signal },
+          );
+          if (res.localizedBriefPatch) {
+            brief = { ...brief, ...res.localizedBriefPatch };
+            useStudioStore.getState().patchProductBrief(res.localizedBriefPatch);
+          }
           if (res.pages && res.pages.length > 0) {
             backdropItems = res.pages.map((serverItem, idx) => {
               const fallbackItem = backdropItems[idx];
@@ -2963,11 +3246,34 @@ export function useStudioOrchestrator(
             void refreshGatewayStatus(true);
           }
         } catch (suiteErr) {
-          console.error('[generateSuiteBackdrops] failed, falling back:', suiteErr);
+          if (signal.aborted || isAbortError(suiteErr)) {
+            useStudioStore.getState().updateChatMessage(progressMsgId, {
+              content: '已手动终止套图生成',
+              progressItems: initialProgress.map((item) => ({
+                ...item,
+                status: 'failed',
+              })),
+            });
+            return false;
+          }
+          console.error('[generateSuiteBackdrops] failed:', suiteErr);
+          const errMsg = suiteErr instanceof Error ? suiteErr.message : String(suiteErr);
+          // When authenticated in live mode, report honest failure instead of faking completed placeholders
+          if (authSession?.loggedIn) {
+            useStudioStore.getState().updateChatMessage(progressMsgId, {
+              content: `出图中断：${errMsg}`,
+              progressItems: initialProgress.map((item) => ({
+                ...item,
+                status: 'failed',
+              })),
+            });
+            pushToast('error', '云端出图连接中断', errMsg);
+            return false;
+          }
           pushToast(
             'warning',
-            '云端并发出图遇到异常，已暂用排版底图',
-            suiteErr instanceof Error ? suiteErr.message : String(suiteErr),
+            '云端并发出图遇到异常，已暂用本地预览底图',
+            errMsg,
           );
         }
 
@@ -2986,8 +3292,6 @@ export function useStudioOrchestrator(
           }
           return d;
         });
-
-        window.clearInterval(progressTimer);
 
         useStudioStore.getState().replaceSuitePages(builtDocs, 0);
         studioHistory.clear();
@@ -3069,20 +3373,171 @@ export function useStudioOrchestrator(
           };
           void Promise.all([runQaWorker(), runQaWorker()]);
         }
+        return true;
       } catch (err) {
-        window.clearInterval(progressTimer);
+        if (signal.aborted || isAbortError(err)) {
+          useStudioStore.getState().updateChatMessage(progressMsgId, {
+            content: '已手动终止套图生成',
+            progressItems: initialProgress.map((item) => ({
+              ...item,
+              status: 'failed',
+            })),
+          });
+          return false;
+        }
+        const errMsg = err instanceof Error ? err.message : String(err);
+        useStudioStore.getState().updateChatMessage(progressMsgId, {
+          content: `套图生成中断：${errMsg}`,
+          progressItems: initialProgress.map((item) => ({
+            ...item,
+            status: 'failed',
+          })),
+        });
+        pushToast('error', '套图生成失败', errMsg);
+        return false;
+      } finally {
+        if (epoch === taskEpochRef.current) {
+          useStudioStore.getState().setSuiteGenerating(false);
+          useStudioStore.getState().setProcessing(false, null);
+        }
+      }
+    },
+    [authSession?.loggedIn, beginCancellableTask, flushActiveProjectToVault, pushToast, refreshGatewayStatus],
+  );
+
+  const handleRemoveSuitePageAndRole = useCallback(
+    (pageIndex: number) => {
+      const store = useStudioStore.getState();
+      const pages = store.getSyncedSuitePages();
+      if (pages.length <= 1) {
+        pushToast('info', '至少保留 1 张商品图', '可直接重拍或替换该图');
+        return;
+      }
+      const removed = pages[pageIndex];
+      store.deleteSuitePage(pageIndex);
+      if (removed?.suiteRole && store.productBrief) {
+        const nextRoles = store.productBrief.selectedRoles.filter(
+          (r) => r !== removed.suiteRole,
+        );
+        if (nextRoles.length > 0) {
+          store.patchProductBrief({ selectedRoles: nextRoles });
+        }
+      }
+      void flushActiveProjectToVault();
+      pushToast(
+        'success',
+        `已移出「${removed?.pageTitle ?? `第 ${pageIndex + 1} 张`}」`,
+        '后续重新生成也不会再自动出这张，随时可在顶部点 + 补拍回来',
+      );
+    },
+    [flushActiveProjectToVault, pushToast],
+  );
+
+  const handleAddAndShootSingleRole = useCallback(
+    async (role: SuiteRole) => {
+      const store = useStudioStore.getState();
+      const baseBrief = store.productBrief;
+      if (!baseBrief) {
+        pushToast('warning', '请先上传商品实拍图', '识别商品后再按需补拍单张套图');
+        return;
+      }
+      const presetOrdered = ALL_PRESET_SUITE_ROLES.filter(
+        (r) => baseBrief.selectedRoles.includes(r) || r === role,
+      );
+      const customRoles = baseBrief.selectedRoles.filter(
+        (r) => !ALL_PRESET_SUITE_ROLES.includes(r as (typeof ALL_PRESET_SUITE_ROLES)[number]),
+      );
+      const nextSelectedRoles: SuiteRole[] = [...presetOrdered, ...customRoles];
+      if (!nextSelectedRoles.includes(role)) nextSelectedRoles.push(role);
+      const brief: ProductAnalysisBrief = {
+        ...baseBrief,
+        selectedRoles: nextSelectedRoles,
+        brandDna: activeBrandDnaRef.current ?? baseBrief.brandDna ?? undefined,
+      };
+      store.setProductBrief(brief);
+
+      const roleTitle =
+        brief.recommendedRoleSpecs?.[role]?.titleZh ??
+        getSuiteRoleSpec(role).titleZh ??
+        '扩展套图';
+
+      store.setProcessing(true, `正在单独补拍「${roleTitle}」...`);
+      try {
+        const cutoutDims = await probeImageDimensions(brief.productCutoutUrl).catch(() => ({
+          width: 512,
+          height: 512,
+        }));
+        const res = await apiClient.regenerateSinglePage({
+          brief,
+          role,
+          pageIndex: store.getSyncedSuitePages().length,
+          model: store.selectedImageModel,
+          resolution: '2K',
+        });
+        const curPages = useStudioStore.getState().getSyncedSuitePages();
+        const newDoc = assembleSuiteDocumentFromBackdropItem(
+          res.page,
+          brief,
+          curPages.length,
+          cutoutDims,
+        );
+        const nextPages = [...curPages, newDoc];
+        useStudioStore.getState().replaceSuitePages(nextPages, nextPages.length - 1);
+        useStudioStore.getState().recordSpend(res.costCny);
+        void refreshGatewayStatus(true);
+        const photoUrl =
+          newDoc.layers.find((l) => l.type === 'raster' && l.imageDataUrl)?.imageDataUrl ?? '';
+        if (photoUrl) {
+          void archiveMediaAssetsToVault([
+            {
+              kind: 'generated_suite',
+              title: `${brief.productName} · ${roleTitle}`,
+              imageUrl: photoUrl,
+              projectId: activeProjectIdRef.current,
+              projectTitle: brief.productName,
+            },
+          ]).then(() => flushActiveProjectToVault());
+        }
+        pushToast('success', `已单独补拍「${roleTitle}」`, '其余已生成套图保持不变');
+      } catch (err) {
         pushToast(
           'error',
-          '套图生成失败',
+          `补拍「${roleTitle}」失败`,
           err instanceof Error ? err.message : String(err),
         );
       } finally {
-        useStudioStore.getState().setSuiteGenerating(false);
         useStudioStore.getState().setProcessing(false, null);
       }
     },
     [flushActiveProjectToVault, pushToast, refreshGatewayStatus],
   );
+
+  const handleClearAllSuiteTextOverlays = useCallback(() => {
+    const store = useStudioStore.getState();
+    const pages = store.getSyncedSuitePages();
+    if (pages.length === 0) return;
+    let removedCount = 0;
+    const cleaned = pages.map((page) => {
+      const nextLayers = page.layers.filter((l) => {
+        if (l.type === 'vector_text') {
+          removedCount += 1;
+          return false;
+        }
+        return true;
+      });
+      return { ...page, layers: nextLayers };
+    });
+    store.replaceSuitePages(cleaned, store.activePageIndex);
+    if (store.productBrief) {
+      store.patchProductBrief({ includeOverlayText: false });
+    }
+    void flushActiveProjectToVault();
+    pushToast(
+      'success',
+      removedCount > 0 ? `已清除 ${removedCount} 处遮挡文字层` : '当前全部主图已是纯净无字版',
+      '已切回纯净商业摄影模式',
+    );
+  }, [flushActiveProjectToVault, pushToast]);
 
   /* ---------------- Beginner Single-Page Regeneration, Auto Consistency & Split/Region Edits ---------------- */
 
@@ -3159,7 +3614,11 @@ export function useStudioOrchestrator(
       const targetDoc = pages[pageIndex];
       if (!targetDoc) return;
 
-      const brief = store.productBrief ?? createDefaultProductBrief();
+      const baseBrief = store.productBrief ?? createDefaultProductBrief();
+      const brief: ProductAnalysisBrief = {
+        ...baseBrief,
+        brandDna: activeBrandDnaRef.current ?? baseBrief.brandDna ?? undefined,
+      };
       const role = targetDoc.suiteRole ?? 'hero_cover';
       setSplitSession(null);
       setRegeneratingPageIndex(pageIndex);
@@ -3266,19 +3725,84 @@ export function useStudioOrchestrator(
           dataUrl = conv.imageDataUrl;
         }
         const normalized = await normalizeUploadedImageToSquareDataUrl(dataUrl);
+        stagedUnderlayUrlRef.current = normalized;
         if (store.productBrief) {
           store.patchProductBrief({ styleReferenceImageUrl: normalized });
         }
-        pushToast('success', '已加载爆款参考风格图', '生成时将自动复刻该参考图的光影与构图氛围');
+        void archiveMediaAssetsToVault([
+          {
+            kind: 'chat_underlay',
+            title: `参考垫图 · ${file.name.replace(/\.[^.]+$/, '')}`,
+            imageUrl: normalized,
+            projectId: activeProjectIdRef.current,
+            projectTitle: store.productBrief?.productName,
+          },
+        ]).then(() => refreshVaultLists());
+        store.appendChatMessage({
+          role: 'assistant',
+          kind: 'plain',
+          content: store.productBrief
+            ? `已挂载为 **场景 / 构图垫图**（保留当前商品「${store.productBrief.productName}」不变，不会重新识品）。你可以直接点生成或告诉我怎么用这张垫图出图。`
+            : '已挂载为 **场景 / 构图垫图**，接下来拖入商品原图即可按此垫图氛围融合出图。',
+          attachmentThumbs: [normalized],
+        });
+        pushToast('success', '已挂载为参考垫图', '不会覆盖当前商品，后续出图将融合此垫图的构图与光影');
       } catch (err) {
         pushToast(
           'error',
-          '参考图读取失败',
+          '参考垫图读取失败',
           err instanceof Error ? err.message : String(err),
         );
       }
     },
-    [pushToast],
+    [pushToast, refreshVaultLists],
+  );
+
+  const handleClearStyleReference = useCallback(() => {
+    stagedUnderlayUrlRef.current = undefined;
+    const store = useStudioStore.getState();
+    if (store.productBrief?.styleReferenceImageUrl) {
+      store.patchProductBrief({ styleReferenceImageUrl: undefined });
+    }
+    pushToast('info', '已取消参考垫图', '后续出图将恢复纯品牌 DNA / 棚拍风格');
+  }, [pushToast]);
+
+  const handleAppendProductRefFiles = useCallback(
+    async (files: File[]) => {
+      const store = useStudioStore.getState();
+      if (!store.productBrief || files.length === 0) {
+        await handleAnalyzeUploadedProduct(files);
+        return;
+      }
+      store.setProcessing(true, `正在补充 ${files.length} 张商品参考视角...`);
+      try {
+        const added: string[] = [];
+        for (const f of files.slice(0, 4)) {
+          let raw = await readFileAsDataUrl(f);
+          const lower = f.name.toLowerCase();
+          if (lower.endsWith('.heic') || lower.endsWith('.heif')) {
+            const conv = await apiClient.normalizeUploadedFile({ dataUrl: raw, fileName: f.name });
+            raw = conv.imageDataUrl;
+          }
+          added.push(await normalizeUploadedImageToSquareDataUrl(raw));
+        }
+        const existing = store.productBrief.referenceImageUrls ?? [];
+        const merged = [...existing, ...added].slice(0, 6);
+        store.patchProductBrief({ referenceImageUrls: merged });
+        store.appendChatMessage({
+          role: 'assistant',
+          kind: 'plain',
+          content: `已为「**${store.productBrief.productName}**」追加 **${added.length} 张商品多角度参考图**（共 ${merged.length} 张），保留当前品牌 DNA 与套图设置不变。`,
+          attachmentThumbs: added,
+        });
+        pushToast('success', `已追加 ${added.length} 张商品参考图`, '不会清空当前已选套图和品牌 DNA');
+      } catch (err) {
+        pushToast('error', '补充商品图失败', err instanceof Error ? err.message : String(err));
+      } finally {
+        useStudioStore.getState().setProcessing(false, null);
+      }
+    },
+    [handleAnalyzeUploadedProduct, pushToast],
   );
 
   const handleStartSplitResize = useCallback(
@@ -3778,10 +4302,18 @@ export function useStudioOrchestrator(
       try {
         await apiClient.streamGenerateDetailPage(
           {
-            brief: { ...brief, lightingPreset },
-            lightingPreset,
-            channel: options?.channel,
-            intakeFields: options?.intakeFields,
+            brief: {
+              ...brief,
+              lightingPreset: activeBrandDnaRef.current?.defaultLightingPreset ?? lightingPreset,
+              brandDna: activeBrandDnaRef.current ?? brief.brandDna ?? undefined,
+              targetLanguage:
+                brief.targetLanguage ??
+                activeBrandDnaRef.current?.defaultLanguage ??
+                'zh',
+            },
+            lightingPreset: activeBrandDnaRef.current?.defaultLightingPreset ?? lightingPreset,
+            channel: options?.channel ?? activeBrandDnaRef.current?.defaultDetailChannel,
+            intakeFields: options?.intakeFields ?? detailPageRef.current?.intakeFields ?? [],
             extraAssets: options?.extraAssets,
             imageModel: store.selectedImageModel,
             agentModel: store.selectedAgentModel,
@@ -3816,11 +4348,16 @@ export function useStudioOrchestrator(
                   ? (data.sections as DetailPageSectionBlock[])
                   : [];
                 latestGlobalCss = typeof data.globalCss === 'string' ? data.globalCss : '';
+                const planConcept =
+                  data.creativeConcept && typeof data.creativeConcept === 'object'
+                    ? (data.creativeConcept as DetailPageProjectState['creativeConcept'])
+                    : null;
                 setDetailStreamState((prev) => ({
                   ...prev,
                   livePhotos: latestPhotos,
                   liveSections: latestSections,
                   liveGlobalCss: latestGlobalCss,
+                  liveCreativeConcept: planConcept,
                 }));
               } else if (event === 'photo_update') {
                 const slotKey = String(data.slotKey ?? '');
@@ -3879,10 +4416,15 @@ export function useStudioOrchestrator(
                 const finalModules = Array.isArray(data.modules)
                   ? (data.modules as DetailPageModuleMeta[])
                   : latestModules;
+                const finalConcept =
+                  data.creativeConcept && typeof data.creativeConcept === 'object'
+                    ? (data.creativeConcept as DetailPageProjectState['creativeConcept'])
+                    : undefined;
                 const nextDetail: DetailPageProjectState = {
                   html: finalHtml,
                   globalCss: finalGlobalCss,
                   sections: finalSections,
+                  creativeConcept: finalConcept,
                   channel: (data.channel as DetailChannelStyle) ?? options?.channel ?? 'taobao_tmall',
                   intakeFields: Array.isArray(data.intakeFields)
                     ? (data.intakeFields as DetailIntakeField[])
@@ -3909,6 +4451,7 @@ export function useStudioOrchestrator(
                   liveGlobalCss: finalGlobalCss,
                   livePhotos: finalPhotos,
                   liveSections: finalSections,
+                  liveCreativeConcept: finalConcept ?? prev.liveCreativeConcept,
                 }));
                 if (nextDetail.totalCostCny) {
                   useStudioStore.getState().recordSpend(nextDetail.totalCostCny);
@@ -3927,21 +4470,24 @@ export function useStudioOrchestrator(
                   : Promise.resolve()
                 ).then(() => flushActiveProjectToVault());
                 void refreshGatewayStatus(true);
+                const conceptLine = finalConcept
+                  ? `\n\n🎨 **本次 AI 美工原创思路（${finalConcept.conceptTitleZh}）**：${finalConcept.designRationaleZh}`
+                  : '';
                 useStudioStore.getState().appendChatMessage({
                   role: 'assistant',
                   kind: 'plain',
-                  content: `🎉 **${brief.productName}** 的 **6 屏品牌满幅详情页** 已搭建完成！\n\n- **定点精修**：直接点击左侧任意一屏（如第 3 屏工艺标注或第 5 屏尺寸标尺），在这里发话即可只改那一屏\n- **单屏换图**：悬停任意一屏可一键 **重拍底图** 或 **替换为本地实拍图**\n- **高清交付**：右上角一键导出 **1500px 无缝长图 PNG** 或 **6 屏切片 PNG**`,
+                  content: `🎉 **${brief.productName}** 的 **${finalSections.length} 屏 AI 原创定制详情页** 已搭建完成！${conceptLine}\n\n- **指哪改哪**：直接点击左侧任意元素或拖拽框选区域，发话即可精准重排那一屏\n- **单屏换图**：悬停任意带图屏可一键 **重拍底图** 或 **替换为本地实拍图**\n- **高清交付**：右上角一键导出 **1500px 无缝长图 PNG** 或 **${finalSections.length} 屏切片 PNG**`,
                   quickReplies: [
-                    '把第1屏价格改成 ¥299，标题更有气势一点',
-                    '把第2屏背景换成深墨绿撞色',
-                    '重拍第3屏工艺微距，光影再通透一点',
-                    '把第5屏尺寸改成主珠 16mm、总长 65cm',
+                    '把第1屏价格改一下，标题更有视觉冲击力',
+                    '把第2屏版式换一种更有设计感的布局',
+                    '重拍第3屏的细节微距底图，光影再通透一点',
+                    '把参数屏的尺寸标注再调醒目一些',
                   ],
                 });
                 pushToast(
                   'success',
-                  '6 屏品牌详情页搭建完成！',
-                  '点击左侧任意一屏即可锁定给右侧 Agent 定点修改',
+                  `${finalSections.length} 屏原创详情页搭建完成！`,
+                  finalConcept?.conceptTitleZh || '点击左侧任意一屏即可交给右侧 Agent 定点精修',
                 );
               } else if (event === 'error') {
                 throw new Error(String(data.message ?? '详情页搭建失败'));
@@ -3989,6 +4535,17 @@ export function useStudioOrchestrator(
       );
     }
   }, [pushToast]);
+
+  const handleGenerateFullSuiteAndDetail = useCallback(async () => {
+    const ok = await handleGenerateFullSuite();
+    if (!ok) return;
+    pushToast(
+      'info',
+      '主图套图已完成，请先核对真实尺寸与材质',
+      '为避免 AI 编造尺寸/材质参数，请在右侧核实后一键原创搭建详情页（留空则纯视觉不杜撰）',
+    );
+    await handleTriggerDetailIntake();
+  }, [handleGenerateFullSuite, handleTriggerDetailIntake, pushToast]);
 
   const handleOpenDetailWorkshop = useCallback(() => {
     const store = useStudioStore.getState();
@@ -4566,8 +5123,92 @@ export function useStudioOrchestrator(
     [handleApplyExtractedBrandDna, pushToast, refreshGatewayStatus, refreshStudioMemory],
   );
 
+  const handleCancelHarnessRun = useCallback(async (runId: string) => {
+    try {
+      const res = await apiClient.cancelHarnessRun(runId);
+      const es = activeHarnessStreamsRef.current.get(runId);
+      if (es) {
+        es.close();
+        activeHarnessStreamsRef.current.delete(runId);
+      }
+      const targetMsg = useStudioStore
+        .getState()
+        .chatMessages.find((m) => m.harnessRunId === runId);
+      if (targetMsg) {
+        useStudioStore.getState().updateChatMessage(targetMsg.id, {
+          harnessRun: res.run,
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleAbortAllActiveTasks = useCallback(
+    async (silent = false) => {
+      // 1) Immediately abort any in-flight frontend HTTP/SSE request & bump epoch
+      taskEpochRef.current += 1;
+      if (taskAbortControllerRef.current) {
+        try {
+          taskAbortControllerRef.current.abort();
+        } catch {
+          // ignore
+        }
+        taskAbortControllerRef.current = null;
+      }
+
+      // 2) Cancel every active autonomous backend run cleanly
+      const store = useStudioStore.getState();
+      const activeRunIds = new Set<string>(activeHarnessStreamsRef.current.keys());
+      for (const m of store.chatMessages) {
+        if (
+          m.kind === 'harness_run' &&
+          m.harnessRunId &&
+          m.harnessRun &&
+          ['planning', 'running', 'verifying', 'repairing'].includes(m.harnessRun.status)
+        ) {
+          activeRunIds.add(m.harnessRunId);
+        }
+      }
+      await Promise.all(Array.from(activeRunIds).map((id) => handleCancelHarnessRun(id)));
+
+      // 3) Reset all running UI locks and stop any spinning suite_progress cards
+      for (const m of useStudioStore.getState().chatMessages) {
+        if (
+          m.kind === 'suite_progress' &&
+          m.progressItems?.some((it) => it.status === 'running' || it.status === 'pending')
+        ) {
+          useStudioStore.getState().updateChatMessage(m.id, {
+            content: '已手动终止',
+            progressItems: m.progressItems.map((it) =>
+              it.status === 'done' ? it : { ...it, status: 'failed' },
+            ),
+          });
+        }
+      }
+      useStudioStore.getState().setSuiteGenerating(false);
+      useStudioStore.getState().setProcessing(false, null);
+      setRegeneratingPageIndex(null);
+      setDetailStreamState((prev) => (prev.active ? { ...prev, active: false } : prev));
+
+      if (!silent) {
+        useStudioStore.getState().appendChatMessage({
+          role: 'assistant',
+          kind: 'plain',
+          content: '已终止当前任务，你可以直接发新指令或重新传图。',
+        });
+        pushToast('info', '已终止当前任务', '前后端执行已立即停止');
+      }
+    },
+    [handleCancelHarnessRun, pushToast],
+  );
+
   const launchHarnessMissionInternal = useCallback(
     async (goal: string, alreadyLoggedUserMessage: boolean) => {
+      // Automatically stop any prior still-running autonomous task before starting a new mission
+      if (activeHarnessStreamsRef.current.size > 0) {
+        await handleAbortAllActiveTasks(true);
+      }
       const store = useStudioStore.getState();
       if (!alreadyLoggedUserMessage) {
         store.appendChatMessage({
@@ -4586,7 +5227,9 @@ export function useStudioOrchestrator(
           context: {
             productBrief: store.productBrief,
             referenceImageUrls: store.productBrief?.referenceImageUrls ?? [],
-            activeBrandDna,
+            styleReferenceImageUrl:
+              stagedUnderlayUrlRef.current ?? store.productBrief?.styleReferenceImageUrl,
+            activeBrandDna: activeBrandDnaRef.current ?? activeBrandDna,
             lightingPreset,
             selectedImageModel: store.selectedImageModel,
             selectedAgentModel: store.selectedAgentModel,
@@ -4616,6 +5259,7 @@ export function useStudioOrchestrator(
       activeBrandDna,
       attachHarnessStream,
       detailPage,
+      handleAbortAllActiveTasks,
       harnessBudgetCny,
       harnessQualityThreshold,
       lightingPreset,
@@ -4669,82 +5313,568 @@ export function useStudioOrchestrator(
     [attachHarnessStream, pushToast],
   );
 
-  const handleCancelHarnessRun = useCallback(async (runId: string) => {
-    try {
-      const res = await apiClient.cancelHarnessRun(runId);
-      const es = activeHarnessStreamsRef.current.get(runId);
-      if (es) {
-        es.close();
-        activeHarnessStreamsRef.current.delete(runId);
+  const runFreeAgentTurn = useCallback(
+    async (
+      rawText: string,
+      attachedItems?: Array<{ file: File; role: 'product' | 'underlay' | 'append_product' }>,
+    ) => {
+      const text = rawText.trim();
+      const hasFiles = Boolean(attachedItems && attachedItems.length > 0);
+      if (!text && !hasFiles) return;
+
+      if (
+        useStudioStore.getState().isProcessing ||
+        useStudioStore.getState().suiteGenerating ||
+        activeHarnessStreamsRef.current.size > 0
+      ) {
+        await handleAbortAllActiveTasks(true);
       }
-      const targetMsg = useStudioStore
-        .getState()
-        .chatMessages.find((m) => m.harnessRunId === runId);
-      if (targetMsg) {
-        useStudioStore.getState().updateChatMessage(targetMsg.id, {
-          harnessRun: res.run,
+
+      const { signal, epoch } = beginCancellableTask();
+      const store = useStudioStore.getState();
+      store.setAgentChatOpen(true);
+      store.setProcessing(true, hasFiles ? '正在看图并思考执行方案...' : 'AI 正在思考...');
+
+      const preparedAttachments: Array<{
+        dataUrl: string;
+        role: 'product' | 'underlay' | 'append_product';
+        name: string;
+      }> = [];
+
+      let assistantMsgId = '';
+      let liveToolCalls: AgentToolCallTrace[] = [];
+      const pendingDetailRebuildBox: {
+        current: {
+          targetLanguage?: ContentLanguageCode;
+          instruction?: string;
+          reuseMainPhotos?: boolean;
+        } | null;
+      } = { current: null };
+
+      try {
+        if (attachedItems && attachedItems.length > 0) {
+          for (const item of attachedItems.slice(0, 6)) {
+            if (signal.aborted) return;
+            let raw = await readFileAsDataUrl(item.file);
+            const lower = item.file.name.toLowerCase();
+            if (lower.endsWith('.heic') || lower.endsWith('.heif')) {
+              const conv = await apiClient.normalizeUploadedFile(
+                { dataUrl: raw, fileName: item.file.name },
+                { signal },
+              );
+              raw = conv.imageDataUrl;
+            }
+            const normalized = await normalizeUploadedImageToSquareDataUrl(raw);
+            preparedAttachments.push({
+              dataUrl: normalized,
+              role: item.role,
+              name: item.file.name,
+            });
+          }
+        }
+        if (signal.aborted) return;
+
+        const roleLabelMap = {
+          product: '商品原图',
+          underlay: '垫图参考',
+          append_product: '补充商品角度',
+        } as const;
+        const userDisplayText =
+          text ||
+          preparedAttachments
+            .map((a, idx) => `已上传第 ${idx + 1} 张（${roleLabelMap[a.role]}）`)
+            .join('、');
+
+        store.appendChatMessage({
+          role: 'user',
+          kind: 'plain',
+          content: userDisplayText,
+          ...(preparedAttachments.length > 0
+            ? { attachmentThumbs: preparedAttachments.map((a) => a.dataUrl) }
+            : {}),
+        });
+
+        assistantMsgId = store.appendChatMessage({
+          role: 'assistant',
+          kind: 'plain',
+          content: '',
+          toolCalls: [],
+          generatedImages: [],
+        });
+
+        let liveGeneratedImages: Array<{
+          imageUrl: string;
+          labelZh: string;
+          prompt: string;
+          aspectRatio?: string;
+          assetId?: string;
+        }> = [];
+        let gotDone = false;
+
+        const latestStore = useStudioStore.getState();
+        const syncedPages = latestStore.getSyncedSuitePages();
+        const historyTurns = latestStore.chatMessages
+          .filter((m) => m.id !== assistantMsgId && (m.role === 'user' || m.role === 'assistant'))
+          .slice(-10)
+          .map((m) => ({
+            role: m.role as 'user' | 'assistant',
+            content: m.content,
+          }));
+
+        await apiClient.streamFreeAgentChat(
+          {
+            message: text,
+            history: historyTurns,
+            attachments: preparedAttachments.length > 0 ? preparedAttachments : undefined,
+            model: latestStore.selectedAgentModel,
+            workspace: {
+              productBrief: latestStore.productBrief,
+              activeBrandDna: activeBrandDnaRef.current,
+              styleReferenceImageUrl:
+                stagedUnderlayUrlRef.current ??
+                latestStore.productBrief?.styleReferenceImageUrl ??
+                null,
+              suitePages: syncedPages.map((p, idx) => ({
+                pageIndex: idx,
+                role: p.suiteRole ?? 'custom',
+                title: p.pageTitle ?? `0${idx + 1} 套图`,
+                imageUrl: p.layers.find((l) => l.type === 'raster' && l.imageDataUrl)?.imageDataUrl,
+                hasTextLayers: p.layers.some((l) => l.type === 'vector_text'),
+                consistencyScore: p.consistencyCheck?.score,
+              })),
+              activePageIndex: latestStore.activePageIndex,
+              lightingPreset,
+              selectedImageModel: latestStore.selectedImageModel,
+              selectedAgentModel: latestStore.selectedAgentModel,
+              canvaViewMode: latestStore.canvaViewMode,
+              hasDetailPage: Boolean(
+                detailPageRef.current?.sections?.length || detailPageRef.current?.html,
+              ),
+            },
+          },
+          {
+            onEvent: (event, data) => {
+              if (signal.aborted) return;
+
+              if (event === 'tool_start') {
+                const trace: AgentToolCallTrace = {
+                  id: String(data.id ?? `tc_${Date.now()}`),
+                  name: String(data.name ?? ''),
+                  labelZh: String(data.labelZh ?? data.name ?? '执行工具'),
+                  status: 'running',
+                  argsSummary: typeof data.argsSummary === 'string' ? data.argsSummary : undefined,
+                  args:
+                    data.args && typeof data.args === 'object'
+                      ? (data.args as Record<string, unknown>)
+                      : undefined,
+                };
+                liveToolCalls = [...liveToolCalls, trace];
+                useStudioStore.getState().updateChatMessage(assistantMsgId, {
+                  toolCalls: liveToolCalls,
+                });
+                useStudioStore
+                  .getState()
+                  .setProcessing(
+                    true,
+                    `正在${trace.labelZh}${trace.argsSummary ? `（${trace.argsSummary}）` : ''}...`,
+                  );
+                // Show live visual darkroom progress directly on the left canvas when the Agent shoots!
+                if (trace.name === 'shoot_ecommerce_suite') {
+                  useStudioStore.getState().setCanvaViewMode('suite_grid');
+                  useStudioStore.getState().setSuiteGenerating(true);
+                } else if (trace.name === 'reshoot_single_page') {
+                  const idx = Number(
+                    trace.args?.pageIndex ?? useStudioStore.getState().activePageIndex ?? 0,
+                  );
+                  if (Number.isFinite(idx) && idx >= 0) {
+                    setRegeneratingPageIndex(idx);
+                  }
+                }
+                return;
+              }
+
+              if (event === 'tool_done') {
+                const id = String(data.id ?? '');
+                const doneToolName = String(data.name ?? '');
+                if (doneToolName === 'shoot_ecommerce_suite') {
+                  useStudioStore.getState().setSuiteGenerating(false);
+                } else if (doneToolName === 'reshoot_single_page') {
+                  setRegeneratingPageIndex(null);
+                }
+                liveToolCalls = liveToolCalls.map((t) =>
+                  t.id === id
+                    ? {
+                        ...t,
+                        status:
+                          data.status === 'error' || data.status === 'interrupted'
+                            ? data.status
+                            : 'success',
+                        summaryZh: typeof data.summaryZh === 'string' ? data.summaryZh : t.summaryZh,
+                        resultSummary:
+                          typeof data.resultSummary === 'string'
+                            ? data.resultSummary
+                            : typeof data.summaryZh === 'string'
+                              ? data.summaryZh
+                              : t.resultSummary,
+                        costCny: typeof data.costCny === 'number' ? data.costCny : t.costCny,
+                      }
+                    : t,
+                );
+                useStudioStore.getState().updateChatMessage(assistantMsgId, {
+                  toolCalls: liveToolCalls,
+                });
+                useStudioStore.getState().setProcessing(true, 'AI 正在汇总结果...');
+                return;
+              }
+
+              if (event === 'workspace_patch') {
+                const st = useStudioStore.getState();
+
+                if (data.styleReferenceImageUrl !== undefined) {
+                  const nextUrl =
+                    typeof data.styleReferenceImageUrl === 'string' && data.styleReferenceImageUrl
+                      ? data.styleReferenceImageUrl
+                      : undefined;
+                  stagedUnderlayUrlRef.current = nextUrl;
+                  if (st.productBrief) {
+                    st.patchProductBrief({ styleReferenceImageUrl: nextUrl });
+                  }
+                  if (nextUrl) {
+                    void archiveMediaAssetsToVault([
+                      {
+                        kind: 'chat_underlay',
+                        title: '对话挂载参考垫图',
+                        imageUrl: nextUrl,
+                        projectId: activeProjectIdRef.current,
+                        projectTitle: st.productBrief?.productName,
+                      },
+                    ]).then(() => refreshVaultLists());
+                  }
+                }
+
+                if (data.brandDna !== undefined) {
+                  const nextDna = data.brandDna as BrandDnaProfile | null;
+                  if (nextDna?.isCustomExtracted) {
+                    handleApplyExtractedBrandDna(nextDna);
+                  } else {
+                    handleSelectBrandDna(nextDna);
+                  }
+                }
+
+                if (data.productBrief && typeof data.productBrief === 'object') {
+                  st.setProductBrief(data.productBrief as ProductAnalysisBrief);
+                } else if (data.briefPatch && typeof data.briefPatch === 'object') {
+                  if (!st.productBrief) {
+                    st.setProductBrief({
+                      ...createDefaultProductBrief(),
+                      ...(data.briefPatch as Partial<ProductAnalysisBrief>),
+                    });
+                  } else {
+                    st.patchProductBrief(data.briefPatch as Partial<ProductAnalysisBrief>);
+                  }
+                }
+
+                if (Array.isArray(data.removeSuiteRoles) && data.removeSuiteRoles.length > 0) {
+                  const dropSet = new Set(data.removeSuiteRoles.map(String));
+                  const curPages = useStudioStore.getState().getSyncedSuitePages();
+                  if (curPages.length > 1) {
+                    const kept = curPages.filter(
+                      (p) => !p.suiteRole || p.suiteRole === 'custom' || !dropSet.has(p.suiteRole),
+                    );
+                    if (kept.length > 0 && kept.length < curPages.length) {
+                      useStudioStore
+                        .getState()
+                        .replaceSuitePages(
+                          kept,
+                          Math.min(useStudioStore.getState().activePageIndex, kept.length - 1),
+                        );
+                    }
+                  }
+                }
+
+                if (data.clearTextOverlays === true) {
+                  const curPages = useStudioStore.getState().getSyncedSuitePages();
+                  if (curPages.length > 0) {
+                    const cleaned = curPages.map((p) => ({
+                      ...p,
+                      layers: p.layers.filter((l) => l.type !== 'vector_text'),
+                    }));
+                    useStudioStore
+                      .getState()
+                      .replaceSuitePages(cleaned, useStudioStore.getState().activePageIndex);
+                  }
+                }
+
+                if (
+                  data.updateExistingTextLayers &&
+                  typeof data.updateExistingTextLayers === 'object'
+                ) {
+                  const updText = data.updateExistingTextLayers as {
+                    headline?: string;
+                    subLine?: string;
+                    fontFamily?: string;
+                  };
+                  const curPages = useStudioStore.getState().getSyncedSuitePages();
+                  if (curPages.length > 0) {
+                    const localizedPages = curPages.map((p) => {
+                      let textIdx = 0;
+                      const nextLayers = p.layers.map((l) => {
+                        if (l.type !== 'vector_text' || !l.textData) return l;
+                        const nextText =
+                          textIdx === 0
+                            ? updText.headline || l.textData.text
+                            : updText.subLine || l.textData.text;
+                        textIdx += 1;
+                        return {
+                          ...l,
+                          textData: {
+                            ...l.textData,
+                            text: nextText,
+                            ...(updText.fontFamily ? { fontFamily: updText.fontFamily } : {}),
+                          },
+                        };
+                      });
+                      return textIdx > 0 ? { ...p, layers: nextLayers } : p;
+                    });
+                    useStudioStore
+                      .getState()
+                      .replaceSuitePages(localizedPages, useStudioStore.getState().activePageIndex);
+                  }
+                }
+
+                if (
+                  data.triggerDetailPageRebuild &&
+                  typeof data.triggerDetailPageRebuild === 'object'
+                ) {
+                  pendingDetailRebuildBox.current = data.triggerDetailPageRebuild as {
+                    targetLanguage?: ContentLanguageCode;
+                    instruction?: string;
+                    reuseMainPhotos?: boolean;
+                  };
+                }
+
+                if (Array.isArray(data.suitePages) && data.suitePages.length > 0) {
+                  const serverPages = data.suitePages as GeneratedSuiteBackdropItem[];
+                  const curBrief =
+                    (data.productBrief as ProductAnalysisBrief | undefined) ??
+                    useStudioStore.getState().productBrief ??
+                    createDefaultProductBrief();
+                  const builtDocs = serverPages.map((item, idx) =>
+                    assembleSuiteDocumentFromBackdropItem(item, curBrief, idx, {
+                      width: 512,
+                      height: 512,
+                    }),
+                  );
+                  useStudioStore.getState().replaceSuitePages(builtDocs, 0);
+                  studioHistory.clear();
+                  void archiveMediaAssetsToVault(
+                    builtDocs.map((doc, idx) => ({
+                      kind: 'generated_suite' as const,
+                      title: `${curBrief.productName} · ${doc.pageTitle ?? `第${idx + 1}张`}`,
+                      imageUrl:
+                        doc.layers.find((l) => l.type === 'raster' && l.imageDataUrl)
+                          ?.imageDataUrl ?? '',
+                      projectId: activeProjectIdRef.current,
+                      projectTitle: curBrief.productName,
+                    })),
+                  ).then(() => flushActiveProjectToVault());
+                }
+
+                if (data.singlePageUpdate && typeof data.singlePageUpdate === 'object') {
+                  const upd = data.singlePageUpdate as {
+                    pageIndex: number;
+                    page: GeneratedSuiteBackdropItem;
+                  };
+                  const newPhoto = upd.page.compositeImageUrl ?? upd.page.backdropImageUrl;
+                  useStudioStore.getState().updateSuitePageAt(upd.pageIndex, (cur) => ({
+                    ...cur,
+                    consistencyCheck: undefined,
+                    layers: cur.layers.map((l) =>
+                      l.type === 'raster'
+                        ? { ...l, imageDataUrl: newPhoto, originalImageDataUrl: newPhoto }
+                        : l,
+                    ),
+                  }));
+                  void flushActiveProjectToVault();
+                }
+
+                if (data.consistencyUpdate && typeof data.consistencyUpdate === 'object') {
+                  const cu = data.consistencyUpdate as {
+                    pageIndex: number;
+                    result: import('../types/document').ProductConsistencyResult;
+                  };
+                  useStudioStore.getState().updateSuitePageAt(cu.pageIndex, (cur) => ({
+                    ...cur,
+                    consistencyCheck: cu.result,
+                  }));
+                }
+
+                if (Array.isArray(data.generatedImages) && data.generatedImages.length > 0) {
+                  const imgs = data.generatedImages as typeof liveGeneratedImages;
+                  liveGeneratedImages = [...liveGeneratedImages, ...imgs];
+                  useStudioStore.getState().updateChatMessage(assistantMsgId, {
+                    generatedImages: liveGeneratedImages,
+                  });
+                  void archiveMediaAssetsToVault(
+                    imgs.map((im) => ({
+                      kind: 'flow_single' as const,
+                      title: im.labelZh,
+                      imageUrl: im.imageUrl,
+                      projectId: activeProjectIdRef.current,
+                      projectTitle: useStudioStore.getState().productBrief?.productName,
+                    })),
+                  ).then(() => refreshVaultLists());
+                }
+
+                if (data.browserResearch && typeof data.browserResearch === 'object') {
+                  useStudioStore.getState().appendChatMessage({
+                    role: 'assistant',
+                    kind: 'browser_research',
+                    content: '已完成网页/品牌视觉拆解',
+                    browserResearch:
+                      data.browserResearch as import('../types/document').BrowserResearchPayload,
+                  });
+                }
+
+                if (data.openTool && typeof data.openTool === 'object') {
+                  const ot = data.openTool as { action: string; pageIndex?: number };
+                  if (ot.action === 'split_resize') {
+                    void handleStartSplitResize(ot.pageIndex);
+                  } else if (ot.action === 'region_inpaint') {
+                    if (typeof ot.pageIndex === 'number') {
+                      useStudioStore.getState().switchSuitePage(ot.pageIndex);
+                    }
+                    useStudioStore.getState().setCanvaViewMode('single');
+                    setSingleEditMode('region_inpaint');
+                  } else if (ot.action === 'detail_workshop') {
+                    handleOpenDetailWorkshop();
+                  } else if (ot.action === 'suite_grid') {
+                    useStudioStore.getState().setCanvaViewMode('suite_grid');
+                  } else if (ot.action === 'flow_waterfall') {
+                    useStudioStore.getState().setCanvaViewMode('flow_waterfall');
+                  } else if (ot.action === 'single_editor') {
+                    if (typeof ot.pageIndex === 'number') {
+                      useStudioStore.getState().switchSuitePage(ot.pageIndex);
+                    }
+                    useStudioStore.getState().setCanvaViewMode('single');
+                  }
+                }
+
+                if (data.refreshMemory === true) {
+                  void refreshStudioMemory();
+                }
+                return;
+              }
+
+              if (event === 'done') {
+                gotDone = true;
+                const reply =
+                  typeof data.reply === 'string' && data.reply.trim()
+                    ? data.reply.trim()
+                    : '已处理完成。';
+                const cost = typeof data.totalCostCny === 'number' ? data.totalCostCny : 0;
+                if (cost > 0) {
+                  useStudioStore.getState().recordSpend(cost);
+                  void refreshGatewayStatus(true);
+                }
+                useStudioStore.getState().updateChatMessage(assistantMsgId, {
+                  content: reply,
+                  toolCalls: liveToolCalls,
+                  ...(liveGeneratedImages.length > 0 ? { generatedImages: liveGeneratedImages } : {}),
+                });
+                void flushActiveProjectToVault();
+                return;
+              }
+
+              if (event === 'error') {
+                gotDone = true;
+                const errMsg = typeof data.message === 'string' ? data.message : '智能体执行异常';
+                useStudioStore.getState().updateChatMessage(assistantMsgId, {
+                  content: `执行遇到问题：${errMsg}`,
+                  toolCalls: liveToolCalls.map((t) =>
+                    t.status === 'running' ? { ...t, status: 'error', summaryZh: errMsg } : t,
+                  ),
+                });
+              }
+            },
+          },
+          signal,
+        );
+
+        if (!gotDone && !signal.aborted) {
+          useStudioStore.getState().updateChatMessage(assistantMsgId, {
+            content: liveToolCalls.length > 0 ? '已按你的要求处理完成。' : '处理完成。',
+            toolCalls: liveToolCalls,
+          });
+        }
+      } catch (err) {
+        if (signal.aborted || isAbortError(err)) {
+          if (assistantMsgId) {
+            useStudioStore.getState().updateChatMessage(assistantMsgId, {
+              content: '已手动终止。',
+              toolCalls: liveToolCalls.map((t) =>
+                t.status === 'running'
+                  ? { ...t, status: 'interrupted', summaryZh: '已手动终止' }
+                  : t,
+              ),
+            });
+          }
+          return;
+        }
+        pushToast(
+          'error',
+          'AI 助理响应失败',
+          err instanceof Error ? err.message : String(err),
+        );
+      } finally {
+        if (epoch === taskEpochRef.current) {
+          useStudioStore.getState().setSuiteGenerating(false);
+          setRegeneratingPageIndex(null);
+          useStudioStore.getState().setProcessing(false, null);
+        }
+      }
+      if (pendingDetailRebuildBox.current && !signal.aborted) {
+        const rebuildReq = pendingDetailRebuildBox.current;
+        if (rebuildReq.targetLanguage && useStudioStore.getState().productBrief) {
+          useStudioStore.getState().patchProductBrief({
+            targetLanguage: rebuildReq.targetLanguage,
+          });
+        }
+        void handleStartGenerateDetailPage({
+          reuseMainPhotos: rebuildReq.reuseMainPhotos !== false,
+          userInstruction: rebuildReq.instruction,
         });
       }
-    } catch {
-      // ignore
-    }
-  }, []);
+    },
+    [
+      beginCancellableTask,
+      flushActiveProjectToVault,
+      handleAbortAllActiveTasks,
+      handleApplyExtractedBrandDna,
+      handleSelectBrandDna,
+      handleStartGenerateDetailPage,
+      handleStartSplitResize,
+      lightingPreset,
+      pushToast,
+      refreshGatewayStatus,
+      refreshStudioMemory,
+      refreshVaultLists,
+    ],
+  );
 
   const handleSendAgentChat = useCallback(
     async (rawText: string) => {
       const text = rawText.trim();
       if (!text) return;
 
+      if (/^(?:停止|终止|取消|停下|别跑了|暂停|stop|abort|cancel)$/i.test(text)) {
+        await handleAbortAllActiveTasks(false);
+        return;
+      }
+
       const store = useStudioStore.getState();
-      store.setAgentChatOpen(true);
 
-      // 1-click demo analysis shortcut
-      if (text.includes('一键体验') && (text.includes('钻戒') || text.includes('解析'))) {
-        await handleAnalyzeUploadedProduct(BUILTIN_JEWELRY_SAMPLES[0]!);
-        return;
-      }
-
-      // Direct view navigation shortcuts (zero network latency!)
-      const jumpSingleMatch = text.match(/(?:切到|打开|查看|去)?(?:单页|单张)?精修第\s*([1-9])\s*[张页]/);
-      if (jumpSingleMatch) {
-        const idx = Math.max(0, Number(jumpSingleMatch[1]) - 1);
-        store.appendChatMessage({ role: 'user', kind: 'plain', content: text });
-        store.switchSuitePage(idx);
-        store.setCanvaViewMode('single');
-        store.appendChatMessage({
-          role: 'assistant',
-          kind: 'plain',
-          content: `已为您切到 **第 ${idx + 1} 张** 单页精修画布！您可以直接双击画布文字修改、拖拽商品位置，或继续告诉我怎么调。`,
-          quickReplies: [
-            '把这页商品稍微放大一点',
-            '开启钻石星芒火彩布光预设',
-            '把这页切换成卡地亚暖金风',
-            '打开整套总览看板',
-          ],
-        });
-        return;
-      }
-
-      // Direct Detail Page Reverse-Intake & Pinpoint Section Control from Agent Chat
-      if (
-        /(生成|做|制作|出|打开|查看|续做|搭建).{0,6}详情页|一键生成 HTML 详情页/.test(text)
-      ) {
-        store.appendChatMessage({ role: 'user', kind: 'plain', content: text });
-        store.setCanvaViewMode('detail_html');
-        if (!detailPageRef.current?.sections?.length && store.productBrief) {
-          await handleTriggerDetailIntake();
-        } else {
-          store.appendChatMessage({
-            role: 'assistant',
-            kind: 'plain',
-            content:
-              '已为您切到 **品牌详情页工坊**！您可以直接点击左侧任意一屏锁定修改位置，然后在这里发话让我改文案、改配色排版或重拍该屏影棚底图。',
-          });
-        }
-        return;
-      }
-
-      // Pinpoint Element / Region / Section Edit when user is viewing Detail Page
+      // Keep pinpoint Detail Page editing when user actively clicked/selected a section in Detail Workshop
       if (
         store.canvaViewMode === 'detail_html' &&
         detailPageRef.current?.sections?.length &&
@@ -4754,23 +5884,47 @@ export function useStudioOrchestrator(
         const activeTarget = selectedDetailTargetRef.current;
         let targetSecId = activeTarget?.sectionId ?? null;
         if (!targetSecId) {
-          const numMatch = text.match(/第\s*([1-6一二三四五六])\s*[屏段块节]/);
+          const numMatch = text.match(/第\s*([1-8一二三四五六七八])\s*[屏段块节]/);
           if (numMatch) {
-            const zhMap: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6 };
+            const zhMap: Record<string, number> = {
+              一: 1,
+              二: 2,
+              三: 3,
+              四: 4,
+              五: 5,
+              六: 6,
+              七: 7,
+              八: 8,
+            };
             const ord = zhMap[numMatch[1]!] ?? Number(numMatch[1]);
             targetSecId = sections[ord - 1]?.id ?? null;
           } else if (/首屏|封面|第一屏|头图/.test(text)) {
-            targetSecId = 'kv_banner';
-          } else if (/卖点|主张|撞色|第二屏/.test(text)) {
-            targetSecId = 'brand_manifesto';
-          } else if (/工艺|微距|标注|引线|第三屏/.test(text)) {
-            targetSecId = 'craft_callout';
-          } else if (/穿搭|上身|场景|第四屏/.test(text)) {
-            targetSecId = 'lookbook_scene';
+            targetSecId = sections[0]?.id ?? null;
+          } else if (/卖点|主张|撞色|成分|容量|第二屏/.test(text)) {
+            targetSecId =
+              sections.find((s) => /卖点|主张|成分|容量|价值|特色/.test(`${s.titleZh}${s.subtitleZh}`))?.id ??
+              sections[1]?.id ??
+              null;
+          } else if (/工艺|微距|细节|材质|质地|第三屏/.test(text)) {
+            targetSecId =
+              sections.find((s) => s.slotKey === 'PHOTO_MACRO' || /工艺|微距|材质|质地/.test(s.titleZh))?.id ??
+              sections[2]?.id ??
+              null;
+          } else if (/穿搭|上身|场景|佩戴|背法|第四屏/.test(text)) {
+            targetSecId =
+              sections.find((s) => s.slotKey === 'PHOTO_WEARING' || /穿搭|上身|佩戴|场景/.test(s.titleZh))?.id ??
+              sections[3]?.id ??
+              null;
           } else if (/尺寸|标尺|参数|规格|克重|链长|第五屏/.test(text)) {
-            targetSecId = 'dimension_spec';
-          } else if (/礼盒|包装|售后|保障|印章|第六屏/.test(text)) {
-            targetSecId = 'gift_assurance';
+            targetSecId =
+              sections.find((s) => s.slotKey === 'PHOTO_SPEC' || /尺寸|参数|规格|尺码/.test(s.titleZh))?.id ??
+              sections[Math.min(4, sections.length - 1)]?.id ??
+              null;
+          } else if (/礼盒|包装|售后|保障|印章|第六屏|尾屏/.test(text)) {
+            targetSecId =
+              sections.find((s) => s.slotKey === 'PHOTO_GIFT' || /礼盒|包装|保障|售后/.test(s.titleZh))?.id ??
+              sections[sections.length - 1]?.id ??
+              null;
           }
         }
         if (targetSecId) {
@@ -4791,331 +5945,26 @@ export function useStudioOrchestrator(
         }
       }
 
-      if (text === '打开整套总览看板' || text === '查看整套总览') {
-        store.appendChatMessage({ role: 'user', kind: 'plain', content: text });
-        store.setCanvaViewMode('suite_grid');
-        store.appendChatMessage({
-          role: 'assistant',
-          kind: 'plain',
-          content: `已切换到 **整套总览 (${store.suitePages.length}张)** 看板，可点击右上角一键打包导出全部高清 PNG。`,
-          quickReplies: [
-            '把第5张价格改成 ¥1,680',
-            '换成卡地亚暖金风重新生成整套图',
-            '切到单页精修第1张',
-          ],
-        });
-        return;
-      }
-
-      store.appendChatMessage({
-        role: 'user',
-        kind: 'plain',
-        content: text,
-      });
-
-      // Route to autonomous closed-loop engine for creation, e-commerce, research, or memory tasks;
-      // keep short greetings / pure Q&A and ¥0 canvas micro-edits instant in lightweight chat mode!
-      const isMicroCanvasEdit =
-        /^(?:撤销|重做|放大|缩小|居中)$|(?:把|将).{0,12}(?:字号|字体|文字|价格|标题|颜色|透明度|位置|亮度|对比度).{0,12}(?:改成|调大|调小|换成|左移|右移|上移|下移)/i.test(
-          text,
-        );
-      const isSmallTalkOrQuestion =
-        text.length <= 16 &&
-        /^(?:你好|哈喽|嗨|在吗|你是谁|怎么用|有什么功能|谢谢|好的|ok|hi|hello)/i.test(text);
-      if (harnessModeEnabled && !isMicroCanvasEdit && !isSmallTalkOrQuestion) {
-        await launchHarnessMissionInternal(text, true);
-        return;
-      }
-
-      store.setProcessing(true, 'AI 设计总监正在解析并调整画布...');
-      try {
-        const historyTurns = store.chatMessages
-          .slice(-10)
-          .map((m) => ({ role: m.role, content: m.content }));
-        const pagesOverview = store.getPagesOverview();
-        const allPageSnapshots = store.getAllAgentPageSnapshots();
-        const rawSnapshot = store.getAgentDocumentSnapshot();
-        const documentSnapshot =
-          allPageSnapshots.length === 0 && !store.productBrief
-            ? { ...rawSnapshot, name: '空白画布', layers: [] }
-            : rawSnapshot;
-
-        let res: AgentChatResponse;
-        try {
-          res = await apiClient.sendAgentChat({
-            message: text,
-            history: historyTurns,
-            activePageIndex: store.activePageIndex,
-            pagesOverview,
-            documentSnapshot,
-            allPageSnapshots,
-            productBrief: store.productBrief,
-            model: store.selectedAgentModel,
-          });
-          useStudioStore.getState().recordSpend(res.costCny);
-        } catch {
-          // Local resilient rule planner when BFF is offline
-          res = buildLocalFallbackChatResponse(text, store.activePageIndex, allPageSnapshots);
-        }
-
-        if (res.briefPatch) {
-          if (!useStudioStore.getState().productBrief) {
-            useStudioStore.getState().setProductBrief({
-              ...createDefaultProductBrief(),
-              ...res.briefPatch,
-            });
-          } else {
-            useStudioStore.getState().patchProductBrief(res.briefPatch);
-          }
-        }
-
-        if (
-          res.targetPageIndex !== undefined &&
-          res.targetPageIndex >= 0 &&
-          res.targetPageIndex < useStudioStore.getState().suitePages.length
-        ) {
-          useStudioStore.getState().switchSuitePage(res.targetPageIndex);
-          useStudioStore.getState().setCanvaViewMode('single');
-        }
-
-        if (res.triggerSuiteGeneration) {
-          useStudioStore.getState().appendChatMessage({
-            role: 'assistant',
-            kind: 'plain',
-            content: res.reply,
-            quickReplies: res.quickReplies,
-          });
-          await handleGenerateFullSuite();
-          return;
-        }
-
-        if (res.regenerateSinglePage) {
-          const pIdx = Math.max(
-            0,
-            Math.min(
-              useStudioStore.getState().suitePages.length - 1,
-              res.regenerateSinglePage.pageIndex,
-            ),
-          );
-          useStudioStore.getState().appendChatMessage({
-            role: 'assistant',
-            kind: 'plain',
-            content: res.reply,
-            quickReplies: res.quickReplies,
-          });
-          await handleRegenerateSinglePage(pIdx, res.regenerateSinglePage.instruction);
-          return;
-        }
-
-        if (res.openSplitResizeMode) {
-          const pIdx =
-            res.targetPageIndex ?? useStudioStore.getState().activePageIndex;
-          useStudioStore.getState().appendChatMessage({
-            role: 'assistant',
-            kind: 'plain',
-            content: res.reply,
-            quickReplies: res.quickReplies,
-          });
-          await handleStartSplitResize(pIdx);
-          return;
-        }
-
-        if (res.openRegionInpaintMode) {
-          const pIdx =
-            res.targetPageIndex ?? useStudioStore.getState().activePageIndex;
-          useStudioStore.getState().switchSuitePage(pIdx);
-          useStudioStore.getState().setCanvaViewMode('single');
-          setSingleEditMode('region_inpaint');
-          useStudioStore.getState().appendChatMessage({
-            role: 'assistant',
-            kind: 'plain',
-            content: res.reply,
-            quickReplies: res.quickReplies,
-          });
-          return;
-        }
-
-        if (res.generateChatImage) {
-          const reqSpec = res.generateChatImage;
-          const curBrief = useStudioStore.getState().productBrief;
-          const ratio: '1:1' | '3:4' | '4:3' | '9:16' | '16:9' =
-            reqSpec.aspectRatio ??
-            (curBrief?.platform === 'douyin_9_16'
-              ? '9:16'
-              : curBrief?.platform === 'taobao_1_1' ||
-                  curBrief?.platform === 'amazon_white'
-                ? '1:1'
-                : '3:4');
-
-          const lockedDna = activeBrandDnaRef.current ?? curBrief?.brandDna;
-          const dnaSuffix = lockedDna
-            ? ` Brand KV DNA aesthetic: ${lockedDna.visualHammer.scenePromptDirectiveEn}. Lighting: ${lockedDna.visualHammer.lightingSignatureEn}. Avoid: ${lockedDna.prohibitedElementsEn}.`
-            : '';
-          const finalPrompt = `${reqSpec.prompt}. Pure high-end commercial photography, clean composition, NO overlaid text or watermarks.${dnaSuffix}`;
-
-          const refUrls =
-            reqSpec.useProductRefs && curBrief?.referenceImageUrls?.length
-              ? curBrief.referenceImageUrls
-                  .filter((u) => !u.startsWith('data:image/svg+xml'))
-                  .slice(0, 4)
-              : undefined;
-
-          useStudioStore
-            .getState()
-            .setProcessing(
-              true,
-              `正在对话中生成「${reqSpec.labelZh || '场景/模特垫图'}」...`,
-            );
-
-          const genRes = await apiClient.generateScene({
-            prompt: finalPrompt,
-            model: useStudioStore.getState().selectedImageModel,
-            aspectRatio: ratio,
-            resolution: '2K',
-            refImageDataUrls: refUrls && refUrls.length > 0 ? refUrls : undefined,
-          });
-
-          const imgUrl = genRes.images[0]?.imageUrl;
-          if (!imgUrl) {
-            throw new Error('图像生成未返回有效图片');
-          }
-
-          const labelTitle = reqSpec.labelZh || 'AI 对话生成垫图';
-          useStudioStore.getState().recordSpend(genRes.costCny);
-          void refreshGatewayStatus(true);
-
-          useStudioStore.getState().appendChatMessage({
-            role: 'assistant',
-            kind: 'generated_image',
-            content: res.reply,
-            generatedImage: {
-              imageUrl: imgUrl,
-              prompt: reqSpec.prompt,
-              labelZh: labelTitle,
-              aspectRatio: ratio,
-            },
-            quickReplies: res.quickReplies,
-          });
-
-          void archiveMediaAssetsToVault([
-            {
-              kind: 'chat_underlay',
-              title: labelTitle,
-              imageUrl: imgUrl,
-              projectId: activeProjectIdRef.current,
-              projectTitle: curBrief?.productName,
-            },
-          ]).then(() => flushActiveProjectToVault());
-
-          pushToast(
-            'success',
-            `已在对话中生成：${labelTitle}`,
-            '可一键「设为参考垫图」或「放入左侧画布」',
-          );
-          return;
-        }
-
-        if (res.browserTask) {
-          const bt = res.browserTask;
-          const statusLabel =
-            bt.mode === 'inspect_url'
-              ? '🌐 正在调起您的浏览器打开链接，抓取视觉画面并拆解品牌 DNA...'
-              : bt.mode === 'inspect_active_tab'
-                ? '🧭 正在读取您当前浏览器标签页，拆解页面风格并生成品牌 DNA...'
-                : '🔍 正在联动浏览器实时检索并提炼品牌 KV 视觉基因...';
-
-          useStudioStore.getState().setProcessing(true, statusLabel);
-          const bRes = await apiClient.runBrowserResearch(
-            {
-              ...bt,
-              model: useStudioStore.getState().selectedAgentModel,
-            },
-            {
-              timeoutMs: 120_000,
-            },
-          );
-          useStudioStore.getState().recordSpend(bRes.costCny);
-          void refreshGatewayStatus(true);
-
-          if (bRes.research.extractedBrandDna && bt.extractBrandDna !== false) {
-            handleApplyExtractedBrandDna(bRes.research.extractedBrandDna);
-          }
-
-          const shotsToArchive = [
-            bRes.research.heroScreenshotUrl,
-            bRes.research.detailScreenshotUrl,
-          ].filter((u): u is string => Boolean(u));
-
-          if (shotsToArchive.length > 0) {
-            void archiveMediaAssetsToVault(
-              shotsToArchive.map((url, idx) => ({
-                kind: 'brand_kv' as const,
-                title: `${bRes.research.extractedBrandDna?.brandName ?? bRes.research.sourceTitle ?? '浏览器抓取'} · 快照 ${idx + 1}`,
-                imageUrl: url,
-                projectId: activeProjectIdRef.current,
-              })),
-            ).then(() => flushActiveProjectToVault());
-          }
-
-          useStudioStore.getState().appendChatMessage({
-            role: 'assistant',
-            kind: 'browser_research',
-            content: bRes.reply,
-            browserResearch: bRes.research,
-            quickReplies: bRes.quickReplies,
-          });
-          return;
-        }
-
-        if (res.commands && res.commands.length > 0) {
-          // Ensure user sees the edited page in single canvas mode
-          if (useStudioStore.getState().canvaViewMode === 'suite_grid') {
-            useStudioStore.getState().setCanvaViewMode('single');
-          }
-          const entries = useStudioStore
-            .getState()
-            .dispatchCommandBatch(res.commands, 'agent');
-          useStudioStore.getState().appendChatMessage({
-            role: 'assistant',
-            kind: 'edit_receipt',
-            content: res.reply,
-            appliedCommandsSummary: entries.map((e) => e.summary),
-            targetPageIndex:
-              res.targetPageIndex ?? useStudioStore.getState().activePageIndex,
-            quickReplies: res.quickReplies,
-          });
-          return;
-        }
-
-        useStudioStore.getState().appendChatMessage({
-          role: 'assistant',
-          kind: 'plain',
-          content: res.reply,
-          quickReplies: res.quickReplies,
-        });
-      } catch (err) {
-        pushToast(
-          'error',
-          'AI 助手响应失败',
-          err instanceof Error ? err.message : String(err),
-        );
-      } finally {
-        useStudioStore.getState().setProcessing(false, null);
-      }
+      // Everything else goes straight through our ToonFlow-style Free Tool-Calling Agent!
+      await runFreeAgentTurn(text);
     },
-    [
-      flushActiveProjectToVault,
-      handleAnalyzeUploadedProduct,
-      handleApplyExtractedBrandDna,
-      handleGenerateFullSuite,
-      handleRegenerateSinglePage,
-      handleStartSplitResize,
-      harnessModeEnabled,
-      launchHarnessMissionInternal,
-      pushToast,
-      refreshGatewayStatus,
-    ],
+    [handleAbortAllActiveTasks, handleAgentEditDetailSection, runFreeAgentTurn],
   );
+
+  const handleSubmitChatAttachments = useCallback(
+    async (
+      items: Array<{ file: File; role: 'product' | 'underlay' | 'append_product' }>,
+      rawText: string,
+    ) => {
+      if (items.length === 0) return;
+      await runFreeAgentTurn(rawText, items);
+    },
+    [runFreeAgentTurn],
+  );
+
+  void BUILTIN_JEWELRY_SAMPLES;
+  void handleAppendProductRefFiles;
+  void buildLocalFallbackChatResponse;
 
   return {
     toasts,
@@ -5135,8 +5984,16 @@ export function useStudioOrchestrator(
     handleExportPsd,
     handleAnalyzeUploadedProduct,
     handleUploadStyleReferenceFile,
+    handleClearStyleReference,
+    handleSubmitChatAttachments,
+    handleAbortAllActiveTasks,
     handleGenerateFullSuite,
+    handleGenerateFullSuiteAndDetail,
+    handleSaveBrandDnaDefaultRoles,
     handleRegenerateSinglePage,
+    handleRemoveSuitePageAndRole,
+    handleAddAndShootSingleRole,
+    handleClearAllSuiteTextOverlays,
     handleRunAllConsistencyChecks,
     handleAutoFixInconsistency,
     regeneratingPageIndex,
@@ -5156,7 +6013,9 @@ export function useStudioOrchestrator(
     setBrandDnaModalOpen,
     extractingBrandDna,
     handleSelectBrandDna,
+    handleSaveBrandDnaProfile,
     handleExtractBrandDnaFromFiles,
+    handleCreateDefaultBrandDnaFromCurrentProduct,
     handleApplyExtractedBrandDna,
     handleDeleteCustomBrandDna,
     activeProjectId,

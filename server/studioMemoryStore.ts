@@ -175,6 +175,15 @@ class StudioMemoryStore {
       ...(typeof patch.visualToneZh === 'string'
         ? { visualToneZh: patch.visualToneZh.trim() }
         : {}),
+      ...(patch.defaultBrandDna !== undefined
+        ? { defaultBrandDna: patch.defaultBrandDna }
+        : {}),
+      ...(Array.isArray(patch.savedBrandDnas)
+        ? { savedBrandDnas: patch.savedBrandDnas.slice(0, 24) }
+        : {}),
+      ...(patch.defaultLanguage !== undefined
+        ? { defaultLanguage: patch.defaultLanguage }
+        : {}),
     };
     this.persist();
     return { ...this.storeProfile };
@@ -392,6 +401,12 @@ class StudioMemoryStore {
     if (this.storeProfile.targetAudienceZh) {
       profileLines.push(`目标客群：${this.storeProfile.targetAudienceZh}`);
     }
+    if (this.storeProfile.defaultBrandDna) {
+      const dna = this.storeProfile.defaultBrandDna;
+      profileLines.push(
+        `默认品牌 DNA：「${dna.brandName}」(${dna.positioningTagline}；视觉锤：${dna.visualHammer.summaryZh})`,
+      );
+    }
 
     const categoryLabel: Record<StudioMemoryCategory, string> = {
       preference: '审美偏好',
@@ -418,10 +433,14 @@ class StudioMemoryStore {
       .filter(Boolean)
       .join('\n\n');
 
-    const enDirectives = matched
-      .map((e) => e.promptDirectiveEn || e.contentZh)
-      .filter(Boolean)
-      .slice(0, 6);
+    const enDirectives = [
+      ...(this.storeProfile.defaultBrandDna
+        ? [
+            `Default Store Brand DNA (${this.storeProfile.defaultBrandDna.brandName}): ${this.storeProfile.defaultBrandDna.visualHammer.scenePromptDirectiveEn}; lighting: ${this.storeProfile.defaultBrandDna.visualHammer.lightingSignatureEn}; avoid: ${this.storeProfile.defaultBrandDna.prohibitedElementsEn}`,
+          ]
+        : []),
+      ...matched.map((e) => e.promptDirectiveEn || e.contentZh).filter(Boolean),
+    ].slice(0, 7);
     const imageDirectiveEn =
       enDirectives.length > 0
         ? `Persistent Studio E-Commerce Memory Rules (STRICTLY OBEY): ${enDirectives.join(' | ')}`

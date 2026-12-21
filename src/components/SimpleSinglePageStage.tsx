@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Box,
   Check,
   Download,
   Eraser,
@@ -67,6 +68,7 @@ interface SimpleSinglePageStageProps {
   onRegenerateThisPage: (instruction?: string) => Promise<void>;
   onDownloadThisPage: () => Promise<void>;
   onUploadProductFiles: (files: File[]) => Promise<void>;
+  onOpenDirector3D?: (imageUrl: string, title: string) => void;
 }
 
 const QUICK_TEXT_COLORS = [
@@ -187,6 +189,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
   onRegenerateThisPage,
   onDownloadThisPage,
   onUploadProductFiles,
+  onOpenDirector3D,
 }) => {
   const doc = useStudioStore((s) => s.document);
   const activePageIndex = useStudioStore((s) => s.activePageIndex);
@@ -711,11 +714,13 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
       className="atelier-canvas-dotgrid relative flex min-h-0 flex-1 flex-col overflow-hidden"
       onDragOver={(e) => {
         e.preventDefault();
+        e.stopPropagation();
         setDragFileOver(true);
       }}
       onDragLeave={() => setDragFileOver(false)}
       onDrop={(e) => {
         e.preventDefault();
+        e.stopPropagation();
         setDragFileOver(false);
         const files = Array.from(e.dataTransfer.files);
         if (files.length === 0) return;
@@ -800,6 +805,24 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
             <SquareDashedMousePointer className="h-3.5 w-3.5" />
             <span>圈出局部重画</span>
           </button>
+
+          {onOpenDirector3D && (
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={() => {
+                const raster = doc.layers.find((l) => l.type === 'raster' && l.imageDataUrl);
+                if (raster?.imageDataUrl) {
+                  onOpenDirector3D(raster.imageDataUrl, doc.pageTitle || doc.name);
+                }
+              }}
+              title="打开 3D 导演台：自由拖拽 3D 灯球重打光影或旋转 3D 摄影机换视角"
+              className="flex h-7.5 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-semibold text-[#1d4ed8] transition-all hover:bg-[#eff6ff]"
+            >
+              <Box className="h-3.5 w-3.5 text-[#2563eb]" />
+              <span>3D 导演台</span>
+            </button>
+          )}
         </div>
 
         {/* Right Quick Actions */}

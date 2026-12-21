@@ -189,6 +189,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
         onDragOver={(e) => {
           if (tab === 'assets') {
             e.preventDefault();
+            e.stopPropagation();
             setAssetDragOver(true);
           }
         }}
@@ -196,6 +197,7 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
         onDrop={(e) => {
           if (tab !== 'assets') return;
           e.preventDefault();
+          e.stopPropagation();
           setAssetDragOver(false);
           const files = Array.from(e.dataTransfer.files).filter(
             (f) => f.type.startsWith('image/') || /\.(heic|heif|jpg|jpeg|png|webp)$/i.test(f.name),

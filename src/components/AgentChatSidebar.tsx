@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   Compass,
   Cpu,
   Dna,
@@ -18,8 +19,10 @@ import {
   Plus,
   RotateCcw,
   Sparkles,
+  Square,
   Undo2,
   Upload,
+  Wrench,
   X,
 } from 'lucide-react';
 import { AgentHarnessCard } from './AgentHarnessCard';
@@ -30,8 +33,11 @@ import {
 import { KabudaBrandMark } from './KabudaBrandMark';
 import { studioHistory, useStudioStore } from '../store/studioStore';
 import {
+  ALL_PRESET_SUITE_ROLES,
   DEFAULT_SUITE_ROLES,
+  getSuiteRoleSpec,
   type AgentChatMessage,
+  type AgentToolCallTrace,
   type BrandDnaProfile,
   type DetailIntakeExtraAssetSlot,
   type DetailIntakePayload,
@@ -40,6 +46,8 @@ import {
   type SuiteRole,
   type VisualStyleId,
 } from '../types/document';
+
+export type ChatStagedImageRole = 'product' | 'underlay' | 'append_product';
 
 interface AgentChatSidebarProps {
   activeBrandDnaId?: string;
@@ -50,9 +58,17 @@ interface AgentChatSidebarProps {
   onCloseMiniBrowser?: () => void;
   onUploadProductFile: (fileOrFiles: File | File[]) => void;
   onUploadStyleReferenceFile: (file: File) => void;
+  onClearStyleReference?: () => void;
+  onSubmitChatAttachments?: (
+    items: Array<{ file: File; role: ChatStagedImageRole }>,
+    text: string,
+  ) => void;
+  onAbortActiveTask?: () => void;
   onUseGeneratedAsUnderlay: (imageUrl: string) => void;
   onSendGeneratedToCanvas: (imageUrl: string, title?: string) => void;
+  onOpenSoulModal?: () => void;
   onGenerateFullSuite: () => void;
+  onGenerateFullSuiteAndDetail?: () => void;
   onSendChatMessage: (text: string) => void;
   selectedDetailTarget?: DetailPinpointTarget | null;
   detailComposerFocusSeq?: number;
@@ -115,12 +131,19 @@ const PHOTO_STYLE_CARDS: Array<{
   },
 ];
 
-const DEFAULT_ROLE_LABELS: Record<SuiteRole, string> = {
+const DEFAULT_ROLE_LABELS: Partial<Record<SuiteRole, string>> = {
   hero_cover: '主图封面',
   macro_detail: '细节质地特写',
   model_wearing: '上身/使用场景',
   gift_scene: '礼盒氛围陈列',
   promo_poster: '核心卖点海报',
+  white_bg_clean: '纯白底标准图',
+  size_scale: '尺寸大小参照',
+  multi_angle: '多角度三视图',
+  flat_lay_styling: '穿搭桌面平拍',
+  ingredient_texture: '材质成分解构',
+  lifestyle_outdoor: '户外自然光实拍',
+  comparison_effect: '工艺质感亮点',
   custom: '自定义页',
 };
 
@@ -169,6 +192,83 @@ function shortModelName(modelId: string): string {
   return modelId;
 }
 
+const ToolCallStepPill: React.FC<{ tool: AgentToolCallTrace }> = ({ tool }) => {
+  const [expanded, setExpanded] = useState(false);
+  const statusLabel =
+    tool.status === 'running'
+      ? '调用中…'
+      : tool.status === 'success'
+        ? '已完成'
+        : tool.status === 'interrupted'
+          ? '已中断'
+          : '失败';
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-[#e5e7eb] bg-[#f8f9fb] text-[12px]">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left hover:bg-[#f1f5f9]"
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          {expanded ? (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#64748b]" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#64748b]" />
+          )}
+          {tool.status === 'running' ? (
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#2563eb]" />
+          ) : tool.status === 'success' ? (
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#10b981]" />
+          ) : tool.status === 'interrupted' ? (
+            <Square className="h-3 w-3 shrink-0 text-[#d97706]" />
+          ) : (
+            <Wrench className="h-3.5 w-3.5 shrink-0 text-[#dc2626]" />
+          )}
+          <span className="truncate font-semibold text-[#18181b]">{tool.labelZh}</span>
+          {tool.argsSummary && (
+            <span className="truncate text-[#64748b]">· {tool.argsSummary}</span>
+          )}
+        </div>
+        <span
+          className={`shrink-0 text-[11px] font-medium ${
+            tool.status === 'error'
+              ? 'text-[#dc2626]'
+              : tool.status === 'running'
+                ? 'text-[#2563eb]'
+                : tool.status === 'interrupted'
+                  ? 'text-[#d97706]'
+                  : 'text-[#059669]'
+          }`}
+        >
+          {statusLabel}
+        </span>
+      </button>
+
+      {expanded && (
+        <div className="space-y-1.5 border-t border-[#e5e7eb] bg-white px-3 py-2 text-[11.5px] text-[#52525b]">
+          {tool.resultSummary && (
+            <div>
+              <span className="font-semibold text-[#18181b]">结果：</span>
+              <span>{tool.resultSummary}</span>
+              {typeof tool.costCny === 'number' && tool.costCny > 0 && (
+                <span className="ml-1.5 font-mono text-[#64748b]">
+                  （¥{tool.costCny.toFixed(2)}）
+                </span>
+              )}
+            </div>
+          )}
+          {tool.args && Object.keys(tool.args).length > 0 && (
+            <pre className="max-h-32 overflow-auto rounded-lg bg-[#f8f9fb] p-2 font-mono text-[11px] text-[#52525b]">
+              {JSON.stringify(tool.args, null, 2)}
+            </pre>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
   activeBrandDnaId,
   onApplyExtractedBrandDna,
@@ -178,9 +278,14 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
   onCloseMiniBrowser,
   onUploadProductFile,
   onUploadStyleReferenceFile,
+  onClearStyleReference,
+  onSubmitChatAttachments,
+  onAbortActiveTask,
   onUseGeneratedAsUnderlay,
   onSendGeneratedToCanvas,
+  onOpenSoulModal,
   onGenerateFullSuite,
+  onGenerateFullSuiteAndDetail,
   onSendChatMessage,
   selectedDetailTarget,
   detailComposerFocusSeq,
@@ -211,12 +316,23 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
   const setSelectedImageModel = useStudioStore((s) => s.setSelectedImageModel);
 
   const [inputText, setInputText] = useState('');
-  const [stagedFiles, setStagedFiles] = useState<Array<{ file: File; previewUrl: string }>>([]);
+  const [stagedFiles, setStagedFiles] = useState<
+    Array<{ file: File; previewUrl: string; role: ChatStagedImageRole }>
+  >([]);
   const [chatDragOver, setChatDragOver] = useState(false);
+
+  const hasActiveHarnessRun = chatMessages.some(
+    (m) =>
+      m.kind === 'harness_run' &&
+      m.harnessRun &&
+      ['planning', 'running', 'verifying', 'repairing'].includes(m.harnessRun.status),
+  );
+  const isBusy = isProcessing || suiteGenerating || Boolean(detailGenerating) || hasActiveHarnessRun;
   const [elapsedSec, setElapsedSec] = useState(0);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [modelPickerTab, setModelPickerTab] = useState<'agent' | 'image'>('agent');
   const [customModelDraft, setCustomModelDraft] = useState('');
-  const modelPickerRef = useRef<HTMLDivElement>(null);
+  const modelPickerRef = useRef<HTMLFormElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -288,7 +404,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
     return () => window.clearInterval(timer);
   }, [isProcessing, suiteGenerating]);
 
-  const stageIncomingFiles = (files: File[]) => {
+  const stageIncomingFiles = (files: File[], forcedRole?: ChatStagedImageRole) => {
     const valid = files
       .filter(
         (f) =>
@@ -298,30 +414,51 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
       .slice(0, 6);
     if (valid.length === 0) return;
 
-    // If user hasn't typed draft text, send directly for zero-friction upload; otherwise stage in tray
-    if (!inputText.trim() && stagedFiles.length === 0) {
-      onUploadProductFile(valid);
-      return;
-    }
+    // Smart default role:
+    // - If a product ALREADY exists in workspace, new images dropped into chat default to 'underlay' (垫图参考) so we NEVER accidentally overwrite/re-analyze your product!
+    // - If no product exists yet, default to 'product' (商品原图); user can still 1-click toggle any chip to '垫图参考'.
+    const defaultRole: ChatStagedImageRole =
+      forcedRole ?? (productBrief ? 'underlay' : 'product');
+
     const next = valid.map((file) => ({
       file,
       previewUrl: URL.createObjectURL(file),
+      role: defaultRole,
     }));
     setStagedFiles((prev) => [...prev, ...next].slice(0, 6));
+    window.requestAnimationFrame(() => composerInputRef.current?.focus());
+  };
+
+  const cycleStagedRole = (idx: number) => {
+    setStagedFiles((prev) =>
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        const order: ChatStagedImageRole[] = productBrief
+          ? ['underlay', 'append_product', 'product']
+          : ['product', 'underlay'];
+        const curPos = order.indexOf(item.role);
+        const nextRole = order[(curPos + 1) % order.length] ?? 'underlay';
+        return { ...item, role: nextRole };
+      }),
+    );
   };
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (isProcessing) return;
     const trimmed = inputText.trim();
     if (stagedFiles.length > 0) {
-      const filesToSend = stagedFiles.map((s) => s.file);
+      const batch = stagedFiles.map((s) => ({ file: s.file, role: s.role }));
       stagedFiles.forEach((s) => URL.revokeObjectURL(s.previewUrl));
       setStagedFiles([]);
       setInputText('');
-      onUploadProductFile(filesToSend);
-      if (trimmed) {
-        window.setTimeout(() => onSendChatMessage(trimmed), 200);
+      if (onSubmitChatAttachments) {
+        onSubmitChatAttachments(batch, trimmed);
+      } else {
+        const underlays = batch.filter((b) => b.role === 'underlay');
+        const products = batch.filter((b) => b.role !== 'underlay');
+        if (underlays.length > 0) onUploadStyleReferenceFile(underlays[0]!.file);
+        if (products.length > 0) onUploadProductFile(products.map((p) => p.file));
+        if (trimmed) window.setTimeout(() => onSendChatMessage(trimmed), 200);
       }
       return;
     }
@@ -350,12 +487,19 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
       if (productBrief.selectedRoles.length <= 1) return;
       next = productBrief.selectedRoles.filter((r) => r !== role);
     } else {
-      next = DEFAULT_SUITE_ROLES.filter(
+      const presetOrdered = ALL_PRESET_SUITE_ROLES.filter(
         (r) => productBrief.selectedRoles.includes(r) || r === role,
       );
+      const customs = productBrief.selectedRoles.filter(
+        (r) => !ALL_PRESET_SUITE_ROLES.includes(r as (typeof ALL_PRESET_SUITE_ROLES)[number]),
+      );
+      next = [...presetOrdered, ...customs];
+      if (!next.includes(role)) next.push(role);
     }
     patchProductBrief({ selectedRoles: next });
   };
+
+  const [expandedBriefCardIds, setExpandedBriefCardIds] = useState<Record<string, boolean>>({});
 
   return (
     <aside
@@ -396,7 +540,7 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) onUploadStyleReferenceFile(file);
+          if (file) stageIncomingFiles([file], 'underlay');
           e.target.value = '';
         }}
       />
@@ -410,10 +554,31 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
           <span className="text-[14.5px] font-bold tracking-tight text-[#18181b]">
             Kabuda AI 助理
           </span>
+          {onOpenSoulModal && (
+            <button
+              type="button"
+              onClick={onOpenSoulModal}
+              title="查看或编辑本机 4A 电商美工灵魂档案 SOUL.md"
+              className="inline-flex items-center gap-1 rounded-full border border-[#dbeafe] bg-[#eff6ff] px-2 py-0.5 text-[11.5px] font-semibold text-[#1d4ed8] transition-colors hover:border-[#2563eb] hover:bg-[#dbeafe]"
+            >
+              <Sparkles className="h-3 w-3" />
+              <span>SOUL.md</span>
+            </button>
+          )}
           {productBrief?.styleReferenceImageUrl && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#eff6ff] px-2 py-0.5 text-[13.5px] font-medium text-[#1d4ed8] ring-1 ring-[#bfdbfe]">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#eff6ff] pl-2 pr-1 py-0.5 text-[12.5px] font-medium text-[#1d4ed8] ring-1 ring-[#bfdbfe]">
               <Pin className="h-2.5 w-2.5" />
-              已挂垫图
+              <span>已挂垫图</span>
+              {onClearStyleReference && (
+                <button
+                  type="button"
+                  onClick={onClearStyleReference}
+                  title="取消当前垫图"
+                  className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full hover:bg-[#dbeafe]"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              )}
             </span>
           )}
         </div>
@@ -592,8 +757,8 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                     <div className="grid grid-cols-2 gap-1.5">
                       {(
                         [
-                          ['taobao_tmall', '淘宝 / 天猫', '6 屏深度品牌叙事'],
-                          ['douyin_xhs', '抖音 / 小红书', '前三屏视觉暴击'],
+                          ['taobao_tmall', '淘宝 / 天猫', 'AI 原创深度品牌策展'],
+                          ['douyin_xhs', '抖音 / 小红书', 'AI 原创快节奏种草'],
                         ] as const
                       ).map(([id, title, sub]) => {
                         const active = intake.channel === id;
@@ -630,9 +795,17 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
 
                   {/* Category-Specific Real Measurements / Conversion Facts */}
                   <div className="space-y-2 p-3">
-                    <div className="text-[14px] font-semibold text-[#52525b]">
-                      真实核心参数（将直接写入尺寸标尺图与规格墙）
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[13.5px] font-semibold text-[#18181b]">
+                        真实参数核对（防 AI 编造尺寸/材质）
+                      </div>
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                        留空项绝不杜撰
+                      </span>
                     </div>
+                    <p className="text-[12px] leading-relaxed text-[#64748b]">
+                      只填你手头确认的真实数据；没填的留空，AI 会自动跳过假数字，改用纯视觉美学排版。
+                    </p>
                     <div className="space-y-1.5">
                       {intake.fields.map((field) => (
                         <div key={field.key} className="flex items-center gap-2">
@@ -712,24 +885,24 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                       <button
                         type="button"
                         disabled={disabled}
-                        onClick={() => void onSubmitDetailIntake?.(msg.id, false)}
-                        className="flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-[#18181b] text-[13.5px] font-semibold text-white transition-colors hover:bg-[#27272a] disabled:opacity-45"
+                        onClick={() => void onSubmitDetailIntake?.(msg.id, true)}
+                        className="flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-[#18181b] text-[13px] font-semibold text-white transition-colors hover:bg-[#27272a] disabled:opacity-45"
                       >
                         <Sparkles className="h-3.5 w-3.5 text-[#60a5fa]" />
                         <span>
                           {detailGenerating
-                            ? '正在实时动效搭建 6 屏详情页...'
-                            : '确认信息 · 影棚实拍并实时搭建 6 屏详情页'}
+                            ? 'AI 美工正在原创策展搭建...'
+                            : '确认参数 · 复用主图 AI 原创搭建详情页'}
                         </span>
                       </button>
 
                       <button
                         type="button"
                         disabled={disabled}
-                        onClick={() => void onSubmitDetailIntake?.(msg.id, true)}
-                        className="flex h-8 w-full items-center justify-center gap-1 rounded-full border border-[#dfdace] bg-white text-[13px] font-semibold text-[#18181b] transition-colors hover:border-[#18181b] disabled:opacity-45"
+                        onClick={() => void onSubmitDetailIntake?.(msg.id, false)}
+                        className="flex h-8 w-full items-center justify-center gap-1 rounded-full border border-[#dfdace] bg-white text-[12.5px] font-semibold text-[#18181b] transition-colors hover:border-[#18181b] disabled:opacity-45"
                       >
-                        <span>复用现有主图底图 · 极速搭建 6 屏详情页</span>
+                        <span>确认参数 · 影棚新拍底图并原创搭建</span>
                       </button>
                     </div>
                   </div>
@@ -738,206 +911,228 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
             );
           }
 
-          /* ---------------- STRUCTURED REQUIREMENT CONFIRMATION CARD ---------------- */
+          /* ---------------- COMPACT TOONFLOW-STYLE PRODUCT SUMMARY CARD (COLLAPSIBLE) ---------------- */
           if (msg.kind === 'analysis_form' && productBrief) {
+            const expanded = Boolean(expandedBriefCardIds[msg.id]);
+            const hasLockedDna = Boolean(productBrief.brandDna);
             return (
-              <div key={msg.id} className="space-y-2.5">
-                <div className="text-[14px] leading-relaxed text-[#27272a]">
+              <div key={msg.id} className="space-y-2">
+                <div className="text-[13.5px] leading-relaxed text-[#27272a]">
                   {renderFormattedText(msg.content)}
                 </div>
 
-                <div className="overflow-hidden rounded-2xl border border-[#e5e7eb] bg-[#f8f9fb] shadow-[0_6px_24px_rgba(0,0,0,0.04)]">
-                  <div className="flex items-start gap-3 border-b border-[#ece9e1] bg-white p-3">
-                    <div className="h-13 w-13 shrink-0 overflow-hidden rounded-xl border border-[#eae7df] bg-[#f8f9fb]">
+                <div className="overflow-hidden rounded-2xl border border-[#e5e7eb] bg-white shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
+                  <div className="flex items-center gap-3 p-3">
+                    <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-[#e5e7eb] bg-[#f8f9fb]">
                       <img
                         src={productBrief.sourceImageUrl ?? productBrief.productCutoutUrl}
                         alt={productBrief.productName}
                         className="h-full w-full object-cover"
                       />
                     </div>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      {productBrief.industryLabel && (
-                        <span className="inline-block rounded-full bg-[#eff6ff] px-2 py-0.5 text-[13.5px] font-semibold text-[#1d4ed8]">
-                          {productBrief.industryLabel}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-[13.5px] font-semibold text-[#18181b]">
+                          {productBrief.productName}
                         </span>
-                      )}
-                      <input
-                        type="text"
-                        value={productBrief.productName}
-                        onChange={(e) => patchProductBrief({ productName: e.target.value })}
-                        className="w-full truncate rounded-md border border-transparent bg-transparent px-1 py-0.5 text-[14px] font-semibold text-[#18181b] outline-none hover:bg-[#f8f9fb] focus:border-[#18181b] focus:bg-white"
-                      />
-                      <input
-                        type="text"
-                        value={productBrief.metalLabel}
-                        onChange={(e) => patchProductBrief({ metalLabel: e.target.value })}
-                        placeholder="核心材质与结构锚点"
-                        className="w-full truncate rounded-md border border-[#ebe8e0] bg-[#f8f9fb] px-2 py-0.5 text-[14px] text-[#52525b] outline-none focus:border-[#18181b] focus:bg-white"
-                      />
+                        {productBrief.industryLabel && (
+                          <span className="shrink-0 rounded-full bg-[#eff6ff] px-2 py-0.5 text-[11px] font-semibold text-[#1d4ed8]">
+                            {productBrief.industryLabel.split('·')[0]?.trim()}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-[#64748b]">
+                        <span>{productBrief.selectedRoles.length} 张主图</span>
+                        <span>·</span>
+                        <span>{PLATFORM_PILLS.find((p) => p.id === productBrief.platform)?.ratio ?? '3:4'}</span>
+                        {hasLockedDna && (
+                          <>
+                            <span>·</span>
+                            <span className="truncate font-medium text-[#1d4ed8]">
+                              {productBrief.brandDna?.brandName}
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="space-y-3 p-3">
-                    <div>
-                      <div className="mb-1.5 text-[14px] font-semibold text-[#52525b]">
-                        平台比例
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {PLATFORM_PILLS.map((p) => {
-                          const active = productBrief.platform === p.id;
-                          return (
-                            <button
-                              key={p.id}
-                              type="button"
-                              onClick={() => patchProductBrief({ platform: p.id })}
-                              className={`flex items-center justify-between rounded-xl border px-2.5 py-1.5 text-[13px] transition-all ${
-                                active
-                                  ? 'border-[#18181b] bg-[#18181b] font-medium text-white'
-                                  : 'border-[#e5e7eb] bg-white text-[#52525b] hover:border-[#b8b4a8]'
-                              }`}
-                            >
-                              <span className="truncate">{p.label}</span>
-                              <span className="font-mono text-[13.5px] opacity-70">{p.ratio}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="mb-1.5 flex items-center justify-between">
-                        <span className="text-[14px] font-semibold text-[#52525b]">
-                          视觉调性 / 参考垫图
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => styleRefInputRef.current?.click()}
-                          className="flex items-center gap-1 text-[14px] font-medium text-[#2563eb] hover:underline"
-                        >
-                          <ImagePlus className="h-3 w-3" />
-                          <span>{productBrief.styleReferenceImageUrl ? '换垫图' : '传垫图'}</span>
-                        </button>
-                      </div>
-
-                      {productBrief.styleReferenceImageUrl && (
-                        <div className="mb-2 flex items-center justify-between rounded-xl border border-[#e3d5be] bg-[#eff6ff] p-2 text-[14px] text-[#7c5c34]">
-                          <div className="flex items-center gap-2">
-                            <img
-                              src={productBrief.styleReferenceImageUrl}
-                              alt="参考垫图"
-                              className="h-8 w-8 rounded-lg object-cover ring-1 ring-black/10"
-                            />
-                            <span>已锁定该垫图的场景氛围与构图</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => patchProductBrief({ styleReferenceImageUrl: undefined })}
-                            className="text-[#64748b] hover:text-[#18181b]"
-                          >
-                            移除
-                          </button>
-                        </div>
-                      )}
-
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {PHOTO_STYLE_CARDS.map((s) => {
-                          const active = productBrief.styleId === s.id;
-                          return (
-                            <button
-                              key={s.id}
-                              type="button"
-                              onClick={() => patchProductBrief({ styleId: s.id })}
-                              className={`flex items-center gap-2 rounded-xl border p-1.5 text-left transition-all ${
-                                active
-                                  ? 'border-[#18181b] bg-white ring-1 ring-[#18181b]'
-                                  : 'border-[#e5e7eb] bg-white hover:border-[#bfbba8]'
-                              }`}
-                            >
-                              <img
-                                src={s.thumb}
-                                alt={s.label}
-                                className="h-9 w-9 shrink-0 rounded-lg object-cover"
-                              />
-                              <div className="min-w-0">
-                                <div className="truncate text-[14px] font-semibold text-[#18181b]">
-                                  {s.label}
-                                </div>
-                                <div className="truncate text-[13.5px] text-[#64748b]">{s.desc}</div>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="mb-1.5 text-[14px] font-semibold text-[#52525b]">
-                        推荐套图（{productBrief.selectedRoles.length} 张）
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {DEFAULT_SUITE_ROLES.map((role) => {
-                          const checked = productBrief.selectedRoles.includes(role);
-                          const customTitle =
-                            productBrief.recommendedRoleSpecs?.[role]?.titleZh?.replace(
-                              /^\d+\s*/,
-                              '',
-                            ) ?? DEFAULT_ROLE_LABELS[role];
-                          return (
-                            <button
-                              key={role}
-                              type="button"
-                              onClick={() => toggleBriefRole(role)}
-                              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[14px] transition-all ${
-                                checked
-                                  ? 'border-[#18181b] bg-[#18181b] font-medium text-white'
-                                  : 'border-[#e5e7eb] bg-white text-[#71717a] hover:text-[#18181b]'
-                              }`}
-                            >
-                              {checked && <Check className="h-2.5 w-2.5" />}
-                              <span>{customTitle}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="flex gap-1.5">
-                      <input
-                        type="text"
-                        value={productBrief.suggestedHeadline}
-                        onChange={(e) =>
-                          patchProductBrief({ suggestedHeadline: e.target.value })
-                        }
-                        placeholder="主标题文案"
-                        className="h-8.5 min-w-0 flex-1 rounded-xl border border-[#e5e7eb] bg-white px-2.5 text-[13px] text-[#18181b] outline-none focus:border-[#18181b]"
-                      />
-                      <input
-                        type="text"
-                        value={productBrief.suggestedPrice}
-                        onChange={(e) =>
-                          patchProductBrief({ suggestedPrice: e.target.value })
-                        }
-                        placeholder="¥299"
-                        className="h-8.5 w-20 shrink-0 rounded-xl border border-[#e5e7eb] bg-white px-2 text-center font-mono text-[13px] font-semibold text-[#18181b] outline-none focus:border-[#18181b]"
-                      />
-                    </div>
-
+                  {/* Action Row + Optional Expand Params */}
+                  <div className="flex items-center gap-1.5 border-t border-[#f1f5f9] bg-[#f8f9fb] px-3 py-2">
                     <button
                       type="button"
                       disabled={suiteGenerating || isProcessing}
-                      onClick={onGenerateFullSuite}
-                      className="flex h-9.5 w-full items-center justify-center gap-2 rounded-xl bg-[#18181b] text-[13.5px] font-semibold text-white transition-all hover:bg-[#27272a] disabled:opacity-45"
+                      onClick={() =>
+                        onGenerateFullSuiteAndDetail
+                          ? onGenerateFullSuiteAndDetail()
+                          : onGenerateFullSuite()
+                      }
+                      className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#18181b] px-2.5 text-[12px] font-semibold text-white transition-all hover:bg-[#27272a] disabled:opacity-45"
                     >
                       {suiteGenerating ? (
                         <>
                           <Loader2 className="h-3.5 w-3.5 animate-spin text-[#60a5fa]" />
-                          <span>正在生成套图...</span>
+                          <span>生成中...</span>
                         </>
                       ) : (
-                        <span>生成整套 {productBrief.selectedRoles.length} 张电商图</span>
+                        <span>一键全套（{productBrief.selectedRoles.length}主图+详情页）</span>
                       )}
                     </button>
+                    <button
+                      type="button"
+                      disabled={suiteGenerating || isProcessing}
+                      onClick={onGenerateFullSuite}
+                      className="h-8 shrink-0 rounded-xl border border-[#e5e7eb] bg-white px-2.5 text-[12px] font-medium text-[#18181b] hover:border-[#18181b] disabled:opacity-45"
+                    >
+                      仅主图
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedBriefCardIds((prev) => ({
+                          ...prev,
+                          [msg.id]: !prev[msg.id],
+                        }))
+                      }
+                      className="flex h-8 shrink-0 items-center gap-0.5 rounded-xl border border-[#e5e7eb] bg-white px-2 text-[11.5px] font-medium text-[#52525b] hover:text-[#18181b]"
+                    >
+                      <span>{expanded ? '收起' : '微调'}</span>
+                      <ChevronDown
+                        className={`h-3 w-3 transition-transform ${expanded ? 'rotate-180' : ''}`}
+                      />
+                    </button>
                   </div>
+
+                  {expanded && (
+                    <div className="space-y-3 border-t border-[#e5e7eb] bg-[#f8f9fb]/70 p-3">
+                      <div className="space-y-1.5">
+                        <input
+                          type="text"
+                          value={productBrief.productName}
+                          onChange={(e) => patchProductBrief({ productName: e.target.value })}
+                          placeholder="商品名称"
+                          className="h-8 w-full rounded-lg border border-[#e5e7eb] bg-white px-2.5 text-[12.5px] font-semibold text-[#18181b] outline-none focus:border-[#18181b]"
+                        />
+                        <input
+                          type="text"
+                          value={productBrief.metalLabel}
+                          onChange={(e) => patchProductBrief({ metalLabel: e.target.value })}
+                          placeholder="核心材质与结构锚点"
+                          className="h-8 w-full rounded-lg border border-[#e5e7eb] bg-white px-2.5 text-[12px] text-[#52525b] outline-none focus:border-[#18181b]"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="mb-1 text-[12px] font-semibold text-[#52525b]">平台比例</div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {PLATFORM_PILLS.map((p) => {
+                            const active = productBrief.platform === p.id;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => patchProductBrief({ platform: p.id })}
+                                className={`flex items-center justify-between rounded-lg border px-2 py-1 text-[12px] transition-all ${
+                                  active
+                                    ? 'border-[#18181b] bg-[#18181b] font-medium text-white'
+                                    : 'border-[#e5e7eb] bg-white text-[#52525b] hover:border-[#b8b4a8]'
+                                }`}
+                              >
+                                <span className="truncate">{p.label}</span>
+                                <span className="font-mono text-[11px] opacity-75">{p.ratio}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {!hasLockedDna && (
+                        <div>
+                          <div className="mb-1 flex items-center justify-between text-[12px]">
+                            <span className="font-semibold text-[#52525b]">基础影棚风格</span>
+                            <button
+                              type="button"
+                              onClick={() => styleRefInputRef.current?.click()}
+                              className="font-medium text-[#2563eb] hover:underline"
+                            >
+                              {productBrief.styleReferenceImageUrl ? '换垫图' : '+ 传垫图'}
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {PHOTO_STYLE_CARDS.map((s) => {
+                              const active = productBrief.styleId === s.id;
+                              return (
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  onClick={() => patchProductBrief({ styleId: s.id })}
+                                  className={`flex items-center gap-1.5 rounded-lg border p-1.5 text-left transition-all ${
+                                    active
+                                      ? 'border-[#18181b] bg-white ring-1 ring-[#18181b]'
+                                      : 'border-[#e5e7eb] bg-white hover:border-[#bfbba8]'
+                                  }`}
+                                >
+                                  <img
+                                    src={s.thumb}
+                                    alt={s.label}
+                                    className="h-7 w-7 shrink-0 rounded-md object-cover"
+                                  />
+                                  <span className="truncate text-[12px] font-medium text-[#18181b]">
+                                    {s.label}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      <div>
+                        <div className="mb-1 text-[12px] font-semibold text-[#52525b]">
+                          已选镜头（{productBrief.selectedRoles.length} 张 · 左侧画布可选全部 12 种）
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {[
+                            ...DEFAULT_SUITE_ROLES,
+                            ...productBrief.selectedRoles.filter(
+                              (r) =>
+                                !DEFAULT_SUITE_ROLES.includes(
+                                  r as (typeof DEFAULT_SUITE_ROLES)[number],
+                                ),
+                            ),
+                          ].map((role) => {
+                            const checked = productBrief.selectedRoles.includes(role);
+                            const customTitle =
+                              productBrief.recommendedRoleSpecs?.[role]?.titleZh?.replace(
+                                /^\d+\s*/,
+                                '',
+                              ) ??
+                              DEFAULT_ROLE_LABELS[role] ??
+                              getSuiteRoleSpec(role).shortTitleZh;
+                            return (
+                              <button
+                                key={role}
+                                type="button"
+                                onClick={() => toggleBriefRole(role)}
+                                className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11.5px] transition-all ${
+                                  checked
+                                    ? 'border-[#18181b] bg-[#18181b] font-medium text-white'
+                                    : 'border-[#e5e7eb] bg-white text-[#71717a] hover:text-[#18181b]'
+                                }`}
+                              >
+                                {checked ? (
+                                  <Check className="h-2.5 w-2.5 text-[#60a5fa]" />
+                                ) : (
+                                  <Plus className="h-2.5 w-2.5" />
+                                )}
+                                <span>{customTitle}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -945,8 +1140,9 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
 
           /* ---------------- SUITE GENERATION TIMELINE ---------------- */
           if (msg.kind === 'suite_progress') {
-            const allDone =
-              msg.progressItems?.every((item) => item.status === 'done') ?? false;
+            const items = msg.progressItems ?? [];
+            const allDone = items.length > 0 && items.every((item) => item.status === 'done');
+            const anyFailed = items.some((item) => item.status === 'failed');
             return (
               <div
                 key={msg.id}
@@ -954,22 +1150,42 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
               >
                 <div className="flex items-center justify-between">
                   <span className="text-[13.5px] font-semibold text-[#18181b]">
-                    {allDone ? '已生成全部套图' : '正在显影套图...'}
+                    {allDone
+                      ? `已生成已选 ${items.length} 张套图`
+                      : anyFailed
+                        ? '套图生成已中断'
+                        : `正在并发显影 ${items.length} 张套图...`}
                   </span>
-                  {allDone && (
+                  {allDone ? (
                     <button
                       type="button"
                       onClick={() => setCanvaViewMode('suite_grid')}
-                      className="flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[13.5px] font-medium text-[#18181b] ring-1 ring-black/8 hover:bg-[#18181b] hover:text-white"
+                      className="flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[13px] font-medium text-[#18181b] ring-1 ring-black/8 hover:bg-[#18181b] hover:text-white"
                     >
                       <LayoutGrid className="h-3 w-3" />
                       <span>总览</span>
                     </button>
-                  )}
+                  ) : anyFailed ? (
+                    <button
+                      type="button"
+                      disabled={suiteGenerating || isProcessing}
+                      onClick={onGenerateFullSuite}
+                      className="flex items-center gap-1 rounded-full bg-[#18181b] px-2.5 py-0.5 text-[12.5px] font-medium text-white hover:bg-[#27272a] disabled:opacity-45"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>重试</span>
+                    </button>
+                  ) : null}
                 </div>
 
+                {anyFailed && msg.content && (
+                  <p className="mt-1.5 text-[12px] leading-relaxed text-[#b91c1c]">
+                    {msg.content}
+                  </p>
+                )}
+
                 <div className="mt-2 space-y-1">
-                  {(msg.progressItems ?? []).map((item) => (
+                  {items.map((item) => (
                     <div
                       key={`${item.role}_${item.pageIndex}`}
                       className="flex items-center justify-between rounded-xl bg-white px-2.5 py-1.5 text-[13px] ring-1 ring-black/4"
@@ -977,6 +1193,8 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                       <div className="flex items-center gap-2">
                         {item.status === 'done' ? (
                           <CheckCircle2 className="h-3.5 w-3.5 text-[#10b981]" />
+                        ) : item.status === 'failed' ? (
+                          <X className="h-3.5 w-3.5 text-[#dc2626]" />
                         ) : item.status === 'running' ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563eb]" />
                         ) : (
@@ -985,18 +1203,20 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                         <span className="text-[#18181b]">{item.title}</span>
                       </div>
 
-                      {item.status === 'done' && (
+                      {item.status === 'done' ? (
                         <button
                           type="button"
                           onClick={() => {
                             switchSuitePage(item.pageIndex);
                             setCanvaViewMode('single');
                           }}
-                          className="text-[14px] font-medium text-[#2563eb] hover:underline"
+                          className="text-[13px] font-medium text-[#2563eb] hover:underline"
                         >
                           查看
                         </button>
-                      )}
+                      ) : item.status === 'failed' ? (
+                        <span className="text-[12px] text-[#dc2626]">未完成</span>
+                      ) : null}
                     </div>
                   ))}
                 </div>
@@ -1282,36 +1502,106 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
             );
           }
 
-          /* ---------------- PLAIN ASSISTANT REPLY ---------------- */
+          /* ---------------- PLAIN / FREE TOOL-CALLING ASSISTANT REPLY ---------------- */
           if (msg.kind === 'welcome') return null;
+          const hasToolCalls = Boolean(msg.toolCalls && msg.toolCalls.length > 0);
+          const hasGenImages = Boolean(msg.generatedImages && msg.generatedImages.length > 0);
 
           return (
-            <div
-              key={msg.id}
-              className="text-[13px] leading-relaxed text-[#27272a] whitespace-pre-line"
-            >
-              {renderFormattedText(msg.content)}
+            <div key={msg.id} className="space-y-2">
+              {hasToolCalls && (
+                <div className="space-y-1.5">
+                  {msg.toolCalls!.map((tc) => (
+                    <ToolCallStepPill key={tc.id} tool={tc} />
+                  ))}
+                </div>
+              )}
+
+              {hasGenImages && (
+                <div className="grid grid-cols-1 gap-2">
+                  {msg.generatedImages!.map((img, idx) => (
+                    <div
+                      key={`${img.assetId ?? idx}`}
+                      className="overflow-hidden rounded-2xl border border-[#e5e7eb] bg-white shadow-2xs"
+                    >
+                      <img
+                        src={img.imageUrl}
+                        alt={img.labelZh}
+                        className="max-h-72 w-full bg-[#f8f9fb] object-contain"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[#eef2f6] px-2.5 py-2">
+                        <span className="truncate text-[12.5px] font-semibold text-[#18181b]">
+                          {img.labelZh}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onUseGeneratedAsUnderlay(img.imageUrl)}
+                            className="inline-flex items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2 py-0.5 text-[11.5px] font-medium text-[#18181b] hover:border-[#2563eb] hover:text-[#2563eb]"
+                          >
+                            <Pin className="h-3 w-3" />
+                            <span>设为垫图</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onSendGeneratedToCanvas(img.imageUrl, img.labelZh)}
+                            className="inline-flex items-center gap-1 rounded-full bg-[#18181b] px-2.5 py-0.5 text-[11.5px] font-medium text-white hover:bg-[#2563eb]"
+                          >
+                            <Layers className="h-3 w-3" />
+                            <span>送入画布</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {msg.content && (
+                <div className="text-[13.5px] leading-relaxed text-[#27272a] whitespace-pre-line">
+                  {renderFormattedText(msg.content)}
+                </div>
+              )}
+
+              {!msg.content && !hasToolCalls && !hasGenImages && isBusy && (
+                <div className="flex items-center gap-1.5 text-[12.5px] text-[#64748b]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563eb]" />
+                  <span>正在思考…</span>
+                </div>
+              )}
             </div>
           );
         })}
 
-        {/* Live Animated Status Pill While Generating */}
-        {(isProcessing || suiteGenerating) && (
+        {/* Live Animated Status Pill While Generating (with 1-Click Stop!) */}
+        {isBusy && (
           <div className="overflow-hidden rounded-2xl border border-[#bfdbfe] bg-[#eff6ff] p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="atelier-agent-orb flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#18181b] text-[13.5px] text-[#60a5fa]">
                   ✦
                 </span>
-                <span className="truncate text-[13.5px] font-medium text-[#5c4528]">
-                  {processingLabel ?? '生成中...'}
+                <span className="truncate text-[13px] font-medium text-[#1e3a8a]">
+                  {processingLabel ?? (hasActiveHarnessRun ? 'AI 正在后台执行任务...' : '生成中...')}
                 </span>
               </div>
-              <span className="shrink-0 font-mono text-[14px] text-[#2563eb]">
-                {elapsedSec.toFixed(1)}s
-              </span>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="font-mono text-[13px] text-[#2563eb]">
+                  {elapsedSec.toFixed(1)}s
+                </span>
+                {onAbortActiveTask && (
+                  <button
+                    type="button"
+                    onClick={onAbortActiveTask}
+                    className="inline-flex items-center gap-1 rounded-full bg-[#dc2626] px-2.5 py-0.5 text-[12px] font-semibold text-white shadow-2xs transition-colors hover:bg-[#b91c1c]"
+                  >
+                    <Square className="h-2.5 w-2.5 fill-current" />
+                    <span>终止</span>
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[#ede2d0]">
+            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[#dbeafe]">
               <div className="atelier-progress-bar h-full w-1/3 rounded-full bg-[#2563eb]" />
             </div>
           </div>
@@ -1332,30 +1622,197 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
         )}
 
         <form
+          ref={modelPickerRef}
           onSubmit={handleSubmit}
-          className="rounded-2xl border border-[#d1d5db] bg-[#f8f9fb] p-2.5 transition-all focus-within:border-[#18181b] focus-within:bg-white focus-within:shadow-[0_4px_20px_rgba(0,0,0,0.06)]"
+          className="relative rounded-2xl border border-[#d1d5db] bg-[#f8f9fb] p-2.5 transition-all focus-within:border-[#18181b] focus-within:bg-white focus-within:shadow-[0_4px_20px_rgba(0,0,0,0.06)]"
         >
-          {stagedFiles.length > 0 && (
-            <div className="mb-2 flex flex-wrap gap-1.5 px-1">
-              {stagedFiles.map((item, idx) => (
-                <div key={idx} className="relative h-12 w-12">
-                  <img
-                    src={item.previewUrl}
-                    alt={item.file.name}
-                    className="h-full w-full rounded-lg border border-[#e5e7eb] object-cover"
+          {/* Full-Width Unclipped Model Picker Popover Anchored Cleanly Above Composer */}
+          {modelPickerOpen && (
+            <div className="absolute bottom-full left-0 right-0 z-50 mb-2 overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white shadow-[0_20px_50px_rgba(15,23,42,0.16)]">
+              {/* Top Header + Clean 2-Tab Segmented Switcher */}
+              <div className="border-b border-[#eef2f6] bg-[#f8fafc] px-3 py-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[12.5px] font-semibold text-[#18181b]">
+                    模型选择 · Kabuda AI
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setModelPickerOpen(false)}
+                    aria-label="关闭模型选择"
+                    className="flex h-6 w-6 items-center justify-center rounded-full text-[#64748b] hover:bg-black/5 hover:text-[#18181b]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="mt-2 grid grid-cols-2 gap-1 rounded-xl bg-[#e9eef5] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setModelPickerTab('agent')}
+                    className={`rounded-lg py-1.5 text-[12px] font-semibold transition-all ${
+                      modelPickerTab === 'agent'
+                        ? 'bg-white text-[#18181b] shadow-2xs'
+                        : 'text-[#64748b] hover:text-[#18181b]'
+                    }`}
+                  >
+                    对话与识图 · {shortModelName(selectedAgentModel)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModelPickerTab('image')}
+                    className={`rounded-lg py-1.5 text-[12px] font-semibold transition-all ${
+                      modelPickerTab === 'image'
+                        ? 'bg-white text-[#18181b] shadow-2xs'
+                        : 'text-[#64748b] hover:text-[#18181b]'
+                    }`}
+                  >
+                    出图引擎 · {shortModelName(selectedImageModel)}
+                  </button>
+                </div>
+              </div>
+
+              {/* Clean Single-Column Model List with Clear Hierarchy */}
+              <div className="max-h-[250px] space-y-1.5 overflow-y-auto p-2.5">
+                {(modelPickerTab === 'agent' ? liveAgentModels : liveImageModels).map((m) => {
+                  const active =
+                    modelPickerTab === 'agent'
+                      ? selectedAgentModel === m.id
+                      : selectedImageModel === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        if (modelPickerTab === 'agent') {
+                          setSelectedAgentModel(m.id);
+                        } else {
+                          setSelectedImageModel(m.id);
+                        }
+                      }}
+                      className={`flex w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left transition-all ${
+                        active
+                          ? 'border-[#2563eb] bg-[#eff6ff]'
+                          : 'border-transparent bg-[#f8fafc] hover:border-[#cbd5e1] hover:bg-white'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`truncate text-[13px] font-semibold ${
+                              active ? 'text-[#1d4ed8]' : 'text-[#18181b]'
+                            }`}
+                          >
+                            {m.label}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-medium ${
+                              active
+                                ? 'bg-[#2563eb] text-white'
+                                : 'bg-white text-[#64748b] ring-1 ring-black/6'
+                            }`}
+                          >
+                            {m.tag}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 truncate text-[11.5px] text-[#64748b]">
+                          {m.desc || m.id}
+                        </div>
+                      </div>
+                      {active && <Check className="h-4 w-4 shrink-0 text-[#2563eb]" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Clean Custom Model ID Bar */}
+              <div className="border-t border-[#eef2f6] bg-[#f8fafc] px-2.5 py-2">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={customModelDraft}
+                    onChange={(e) => setCustomModelDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && customModelDraft.trim()) {
+                        e.preventDefault();
+                        if (modelPickerTab === 'agent') {
+                          setSelectedAgentModel(customModelDraft.trim());
+                        } else {
+                          setSelectedImageModel(customModelDraft.trim());
+                        }
+                        setCustomModelDraft('');
+                      }
+                    }}
+                    placeholder={
+                      modelPickerTab === 'agent'
+                        ? '输入自定义对话模型 ID（如 gem-4-neon）'
+                        : '输入自定义生图模型 ID（如 banana-3）'
+                    }
+                    className="h-8 min-w-0 flex-1 rounded-lg border border-[#dbe2ea] bg-white px-2.5 font-mono text-[12px] text-[#18181b] outline-none focus:border-[#2563eb]"
                   />
                   <button
                     type="button"
                     onClick={() => {
-                      URL.revokeObjectURL(item.previewUrl);
-                      setStagedFiles((prev) => prev.filter((_, i) => i !== idx));
+                      if (!customModelDraft.trim()) return;
+                      if (modelPickerTab === 'agent') {
+                        setSelectedAgentModel(customModelDraft.trim());
+                      } else {
+                        setSelectedImageModel(customModelDraft.trim());
+                      }
+                      setCustomModelDraft('');
                     }}
-                    className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#18181b] text-[13.5px] text-white"
+                    className="h-8 shrink-0 rounded-lg bg-[#18181b] px-3 text-[12px] font-semibold text-white hover:bg-[#2563eb]"
                   >
-                    ×
+                    应用
                   </button>
                 </div>
-              ))}
+              </div>
+            </div>
+          )}
+          {stagedFiles.length > 0 && (
+            <div className="mb-2 space-y-1.5 px-1">
+              <div className="flex flex-wrap gap-2">
+                {stagedFiles.map((item, idx) => {
+                  const roleMeta =
+                    item.role === 'underlay'
+                      ? { label: '垫图参考', cls: 'bg-[#2563eb] text-white' }
+                      : item.role === 'append_product'
+                        ? { label: '补充角度', cls: 'bg-[#059669] text-white' }
+                        : { label: '商品原图', cls: 'bg-[#18181b] text-white' };
+                  return (
+                    <div key={idx} className="relative flex flex-col items-center gap-1">
+                      <div className="relative h-14 w-14">
+                        <img
+                          src={item.previewUrl}
+                          alt={item.file.name}
+                          className="h-full w-full rounded-xl border border-[#e5e7eb] object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            URL.revokeObjectURL(item.previewUrl);
+                            setStagedFiles((prev) => prev.filter((_, i) => i !== idx));
+                          }}
+                          title="移除这张图"
+                          className="absolute -right-1.5 -top-1.5 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-[#18181b] text-[12px] text-white shadow-xs"
+                        >
+                          ×
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => cycleStagedRole(idx)}
+                        title="点击切换图片用途（垫图参考 / 补充角度 / 商品原图）"
+                        className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition-opacity hover:opacity-85 ${roleMeta.cls}`}
+                      >
+                        {roleMeta.label}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="text-[11px] text-[#64748b]">
+                点图片下方标签可随时切换「垫图参考 / 商品原图」，直接回车发送即可
+              </div>
             </div>
           )}
 
@@ -1432,26 +1889,27 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                disabled={isProcessing}
                 onClick={() => fileInputRef.current?.click()}
-                title="上传商品原图或参考图（支持多图与苹果 HEIC）"
+                title={
+                  productBrief
+                    ? '添加参考垫图或追加商品图（已有商品时默认标记为垫图，可一键切换）'
+                    : '上传商品原图或参考垫图（支持多图与苹果 HEIC）'
+                }
                 className="flex h-8 items-center gap-1 rounded-full border border-[#e5e7eb] bg-white px-3 text-[12.5px] font-medium text-[#27272a] transition-colors hover:border-[#2563eb] hover:text-[#18181b]"
               >
                 <Plus className="h-3.5 w-3.5 text-[#2563eb]" />
-                <span>传图</span>
+                <span>{productBrief ? '加图/垫图' : '传图'}</span>
               </button>
               <button
                 type="button"
-                disabled={isProcessing}
                 onClick={() => styleRefInputRef.current?.click()}
-                title="上传风格参考垫图"
+                title="直接挂载一张场景/构图垫图（不会重新识别商品）"
                 className="flex h-8 w-8 items-center justify-center rounded-full border border-[#e5e7eb] bg-white text-[#52525b] transition-colors hover:border-[#2563eb] hover:text-[#2563eb]"
               >
                 <ImagePlus className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
-                disabled={isProcessing}
                 onClick={() => onExpandBuiltinBrowser?.()}
                 title="打开内置浏览器（访问淘宝/品牌页拆解 DNA）"
                 className="flex h-8 w-8 items-center justify-center rounded-full border border-[#e5e7eb] bg-white text-[#2563eb] transition-colors hover:border-[#2563eb] hover:bg-[#eff6ff]"
@@ -1459,194 +1917,53 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                 <Globe className="h-3.5 w-3.5" />
               </button>
 
-              {/* Kabuda AI Live Model Selector Popover */}
-              <div ref={modelPickerRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setModelPickerOpen((v) => !v)}
-                  title="切换识图/对话与生图模型"
-                  className={`flex h-8 items-center gap-1 rounded-full border px-2.5 text-[12.5px] font-medium transition-colors ${
-                    modelPickerOpen
-                      ? 'border-[#18181b] bg-[#18181b] text-white'
-                      : 'border-[#e5e7eb] bg-white text-[#3f3f46] hover:border-[#2563eb]'
+              {/* Clean Compact Model Trigger Pill */}
+              <button
+                type="button"
+                onClick={() => setModelPickerOpen((v) => !v)}
+                aria-label="选择模型"
+                title={`对话：${selectedAgentModel} · 出图：${selectedImageModel}`}
+                className={`flex h-8 max-w-[140px] items-center gap-1 rounded-full border px-2.5 text-[12px] font-medium transition-colors ${
+                  modelPickerOpen
+                    ? 'border-[#2563eb] bg-[#eff6ff] text-[#1d4ed8]'
+                    : 'border-[#e5e7eb] bg-white text-[#3f3f46] hover:border-[#2563eb] hover:text-[#18181b]'
+                }`}
+              >
+                <Cpu className="h-3.5 w-3.5 shrink-0 text-[#2563eb]" />
+                <span className="truncate">{shortModelName(selectedAgentModel)}</span>
+                <ChevronDown
+                  className={`h-3 w-3 shrink-0 transition-transform ${
+                    modelPickerOpen ? 'rotate-180 text-[#2563eb]' : 'opacity-65'
                   }`}
-                >
-                  <Cpu
-                    className={`h-3.5 w-3.5 ${
-                      modelPickerOpen ? 'text-[#60a5fa]' : 'text-[#2563eb]'
-                    }`}
-                  />
-                  <span className="max-w-[92px] truncate font-mono text-[12px]">
-                    {shortModelName(selectedAgentModel)}
-                  </span>
-                  <ChevronDown className="h-3 w-3 opacity-70" />
-                </button>
-
-                {modelPickerOpen && (
-                  <div className="absolute bottom-9 right-0 z-50 w-[300px] overflow-hidden rounded-2xl border border-[#e5e7eb] bg-white shadow-[0_18px_50px_rgba(24,24,27,0.16)]">
-                    <div className="flex items-center justify-between border-b border-[#eef2f6] bg-[#f8f9fb] px-3 py-2">
-                      <span className="text-[14px] font-semibold text-[#18181b]">
-                        Kabuda AI 模型路由
-                      </span>
-                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[13px] font-semibold text-emerald-700 ring-1 ring-emerald-500/20">
-                        实盘直连
-                      </span>
-                    </div>
-
-                    <div className="max-h-[340px] space-y-2.5 overflow-y-auto p-2.5">
-                      {/* Vision / Chat / DNA Model */}
-                      <div>
-                        <div className="mb-1 px-1 text-[13.5px] font-semibold tracking-wide text-[#71717a]">
-                          识图 · 拆解 DNA · 对话模型
-                        </div>
-                        <div className="space-y-1">
-                          {liveAgentModels.map((m) => {
-                            const active = selectedAgentModel === m.id;
-                            return (
-                              <button
-                                key={m.id}
-                                type="button"
-                                onClick={() => setSelectedAgentModel(m.id)}
-                                className={`flex w-full items-center justify-between rounded-xl border px-2.5 py-1.5 text-left transition-all ${
-                                  active
-                                    ? 'border-[#18181b] bg-[#18181b] text-white'
-                                    : 'border-transparent bg-[#f8f9fb] text-[#18181b] hover:border-[#d6d3c9]'
-                                }`}
-                              >
-                                <div className="min-w-0 pr-2">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="truncate text-[13px] font-semibold">
-                                      {m.label}
-                                    </span>
-                                    <span
-                                      className={`shrink-0 rounded-full px-1.5 py-0 text-[9px] font-medium ${
-                                        active
-                                          ? 'bg-white/15 text-[#60a5fa]'
-                                          : 'bg-white text-[#71717a] ring-1 ring-black/6'
-                                      }`}
-                                    >
-                                      {m.tag}
-                                    </span>
-                                  </div>
-                                  <div
-                                    className={`truncate font-mono text-[13px] ${
-                                      active ? 'text-white/70' : 'text-[#71717a]'
-                                    }`}
-                                  >
-                                    {m.id}
-                                  </div>
-                                </div>
-                                {active && (
-                                  <Check className="h-3.5 w-3.5 shrink-0 text-[#60a5fa]" />
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Image Generation Model */}
-                      <div className="border-t border-[#e5e7eb] pt-2">
-                        <div className="mb-1 px-1 text-[13.5px] font-semibold tracking-wide text-[#71717a]">
-                          出图 · 重拍 · 垫图模型
-                        </div>
-                        <div className="space-y-1">
-                          {liveImageModels.map((m) => {
-                            const active = selectedImageModel === m.id;
-                            return (
-                              <button
-                                key={m.id}
-                                type="button"
-                                onClick={() => setSelectedImageModel(m.id)}
-                                className={`flex w-full items-center justify-between rounded-xl border px-2.5 py-1.5 text-left transition-all ${
-                                  active
-                                    ? 'border-[#18181b] bg-[#18181b] text-white'
-                                    : 'border-transparent bg-[#f8f9fb] text-[#18181b] hover:border-[#d6d3c9]'
-                                }`}
-                              >
-                                <div className="min-w-0 pr-2">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="truncate text-[13px] font-semibold">
-                                      {m.label}
-                                    </span>
-                                    <span
-                                      className={`shrink-0 rounded-full px-1.5 py-0 text-[9px] font-medium ${
-                                        active
-                                          ? 'bg-white/15 text-[#60a5fa]'
-                                          : 'bg-white text-[#71717a] ring-1 ring-black/6'
-                                      }`}
-                                    >
-                                      {m.tag}
-                                    </span>
-                                  </div>
-                                  <div
-                                    className={`truncate font-mono text-[13px] ${
-                                      active ? 'text-white/70' : 'text-[#71717a]'
-                                    }`}
-                                  >
-                                    {m.id}
-                                  </div>
-                                </div>
-                                {active && (
-                                  <Check className="h-3.5 w-3.5 shrink-0 text-[#60a5fa]" />
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Custom Kabuda Model ID Passthrough */}
-                      <div className="border-t border-[#e5e7eb] pt-2">
-                        <div className="mb-1 px-1 text-[13.5px] font-semibold text-[#71717a]">
-                          手动输入 Kabuda 识图/对话模型 ID
-                        </div>
-                        <div className="flex gap-1">
-                          <input
-                            type="text"
-                            value={customModelDraft}
-                            onChange={(e) => setCustomModelDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && customModelDraft.trim()) {
-                                e.preventDefault();
-                                setSelectedAgentModel(customModelDraft.trim());
-                                setCustomModelDraft('');
-                              }
-                            }}
-                            placeholder="如 gem-4-neon"
-                            className="h-7 min-w-0 flex-1 rounded-lg border border-[#dcd8ce] bg-[#f8f9fb] px-2 font-mono text-[13.5px] text-[#18181b] outline-none focus:border-[#18181b] focus:bg-white"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!customModelDraft.trim()) return;
-                              setSelectedAgentModel(customModelDraft.trim());
-                              setCustomModelDraft('');
-                            }}
-                            className="h-7 shrink-0 rounded-lg bg-[#18181b] px-2.5 text-[13.5px] font-medium text-white hover:bg-[#27272a]"
-                          >
-                            切换
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
+                />
+              </button>
             </div>
 
-            <button
-              type="submit"
-              disabled={(!inputText.trim() && stagedFiles.length === 0) || isProcessing}
-              aria-label="发送"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#18181b] text-white transition-all hover:bg-[#2563eb] disabled:bg-[#d6d3c9]"
-            >
-              {isProcessing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <ArrowUp className="h-4 w-4" />
+            <div className="flex shrink-0 items-center gap-1.5">
+              {isBusy && onAbortActiveTask && (
+                <button
+                  type="button"
+                  onClick={onAbortActiveTask}
+                  title="立即终止当前正在执行的任务"
+                  aria-label="终止任务"
+                  className="flex h-8 items-center gap-1 rounded-full bg-[#dc2626] px-3 text-[12px] font-semibold text-white transition-all hover:bg-[#b91c1c]"
+                >
+                  <Square className="h-2.5 w-2.5 fill-current" />
+                  <span>终止</span>
+                </button>
               )}
-            </button>
+              {(!isBusy || inputText.trim() || stagedFiles.length > 0) && (
+                <button
+                  type="submit"
+                  disabled={!inputText.trim() && stagedFiles.length === 0}
+                  title={isBusy ? '打断当前任务并执行这条新指令' : '发送'}
+                  aria-label="发送"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#18181b] text-white transition-all hover:bg-[#2563eb] disabled:bg-[#d6d3c9]"
+                >
+                  <ArrowUp className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           </div>
         </form>
       </div>

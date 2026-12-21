@@ -17,10 +17,11 @@ import type {
   SuiteSuggestedTextSpec,
 } from '../src/services/apiClient';
 import {
+  CONTENT_LANGUAGE_SPECS,
   DEFAULT_SUITE_ROLES,
   ECOMMERCE_PLATFORM_SPECS,
+  getSuiteRoleSpec,
   PRECIOUS_METAL_SPECS,
-  SUITE_ROLE_SPECS,
   VISUAL_STYLE_SPECS,
   type BuiltinRelightPresetName,
   type EcommercePlatform,
@@ -426,53 +427,6 @@ function estimateTextWidthPx(
   }
   width += Math.max(0, text.length - 1) * letterSpacing + padding * 2;
   return Math.ceil(width);
-}
-
-function fitCenteredTextLayer(params: {
-  canvasWidth: number;
-  y: number;
-  name: string;
-  text: string;
-  maxFontSize: number;
-  minFontSize?: number;
-  fontFamily?: string;
-  fontWeight?: number | string;
-  color: string;
-  letterSpacing?: number;
-  backgroundColor?: string;
-  padding?: number;
-  borderRadius?: number;
-}): SuiteSuggestedTextSpec {
-  const margin = Math.round(params.canvasWidth * 0.07);
-  const maxAllowedW = params.canvasWidth - margin * 2;
-  const letterSpacing = params.letterSpacing ?? 3;
-  const padding = params.padding ?? 0;
-  const minFont = params.minFontSize ?? 16;
-
-  let fontSize = params.maxFontSize;
-  let estW = estimateTextWidthPx(params.text, fontSize, letterSpacing, padding);
-  while (estW > maxAllowedW && fontSize > minFont) {
-    fontSize -= 2;
-    estW = estimateTextWidthPx(params.text, fontSize, letterSpacing, padding);
-  }
-
-  const x = Math.max(margin, Math.round((params.canvasWidth - estW) / 2));
-  return {
-    name: params.name,
-    text: params.text,
-    x,
-    y: Math.round(params.y),
-    fontSize,
-    fontFamily: params.fontFamily ?? 'Georgia, "Noto Serif SC", serif',
-    fontWeight: params.fontWeight ?? 600,
-    color: params.color,
-    letterSpacing,
-    lineHeight: 1.25,
-    align: 'center',
-    ...(params.backgroundColor ? { backgroundColor: params.backgroundColor } : {}),
-    ...(params.padding !== undefined ? { padding: params.padding } : {}),
-    ...(params.borderRadius !== undefined ? { borderRadius: params.borderRadius } : {}),
-  };
 }
 
 function fitLeftTextLayer(params: {
@@ -1271,15 +1225,16 @@ export function buildSuiteRoleBlueprint(params: {
   const platformSpec =
     ECOMMERCE_PLATFORM_SPECS[brief.platform] ?? ECOMMERCE_PLATFORM_SPECS.xiaohongshu_3_4;
   const styleSpec = VISUAL_STYLE_SPECS[brief.styleId] ?? VISUAL_STYLE_SPECS.obsidian_luxury;
-  const roleSpec = SUITE_ROLE_SPECS[role] ?? SUITE_ROLE_SPECS.custom;
+  const roleSpec = getSuiteRoleSpec(role);
 
   const W = platformSpec.width;
   const H = platformSpec.height;
   const aspectRatio = platformSpec.aspectRatio;
-  const isPureAmazonCover = brief.platform === 'amazon_white' && role === 'hero_cover';
+  const isPureAmazonCover =
+    role === 'white_bg_clean' || (brief.platform === 'amazon_white' && role === 'hero_cover');
   const pal = getStyleBackdropPalette(brief.styleId, isPureAmazonCover);
 
-  // Per Wave 4.2 contract: banana-3 for hero_cover / macro_detail / model_wearing;
+  // Per Wave 4.2 contract: banana-3 for hero_cover / macro_detail / model_wearing & extended commercial shots;
   // gpt-image-2.6-sunburst-特价 for gift_scene / promo_poster unless user explicitly selected another non-default model
   const hasCustomOverride =
     Boolean(requestedModel) &&
@@ -1305,13 +1260,28 @@ export function buildSuiteRoleBlueprint(params: {
     'CRITICAL: Empty clean-plate background ONLY — strictly NO jewelry, NO rings, NO necklaces, NO gemstones, NO text, NO logos, NO watermarks in the generated image; leave the center focal surface completely unobstructed for foreground product compositing.';
 
   const orderPrefix = String(params.pageOrderIndex + 1).padStart(2, '0');
-  const pageTitle =
-    role === 'custom'
-      ? `${orderPrefix} 自定义画布页`
+  const customTitleFromBrief = brief.recommendedRoleSpecs?.[role]?.titleZh?.trim();
+  const pageTitle = customTitleFromBrief
+    ? customTitleFromBrief.startsWith(orderPrefix)
+      ? customTitleFromBrief
+      : `${orderPrefix} ${customTitleFromBrief.replace(/^\d+\s*/, '')}`
+    : role === 'custom' || role.startsWith('custom_')
+      ? `${orderPrefix} 自定义镜头`
       : `${orderPrefix} ${roleSpec.shortTitleZh}`;
 
-  // 1) HERO COVER
-  if (role === 'hero_cover' || role === 'custom') {
+  // 1) HERO COVER / WHITE BG / EXTENDED COMMERCIAL ROLES / CUSTOM
+  if (
+    role === 'hero_cover' ||
+    role === 'white_bg_clean' ||
+    role === 'size_scale' ||
+    role === 'multi_angle' ||
+    role === 'flat_lay_styling' ||
+    role === 'ingredient_texture' ||
+    role === 'lifestyle_outdoor' ||
+    role === 'comparison_effect' ||
+    role === 'custom' ||
+    role.startsWith('custom_')
+  ) {
     const subjectPlacement = computeTopLeftSubjectPlacement({
       canvasWidth: W,
       canvasHeight: H,
@@ -1331,43 +1301,8 @@ export function buildSuiteRoleBlueprint(params: {
       ? 'studio_softbox'
       : styleSpec.relightPreset;
 
-    const suggestedTexts: SuiteSuggestedTextSpec[] = [
-      fitCenteredTextLayer({
-        canvasWidth: W,
-        y: H * 0.068,
-        name: '品牌系列导语',
-        text: 'LUMINA HAUTE JOAILLERIE',
-        maxFontSize: 18,
-        minFontSize: 14,
-        fontFamily: 'sans-serif',
-        fontWeight: 600,
-        color: pal.textAccent,
-        letterSpacing: 6,
-      }),
-      fitCenteredTextLayer({
-        canvasWidth: W,
-        y: H * 0.112,
-        name: '主图大标题',
-        text: brief.suggestedHeadline || brief.productName,
-        maxFontSize: 48,
-        minFontSize: 28,
-        fontWeight: 700,
-        color: pal.textPrimary,
-        letterSpacing: 4,
-      }),
-      fitCenteredTextLayer({
-        canvasWidth: W,
-        y: H * 0.865,
-        name: '主图工艺副标题',
-        text: brief.suggestedSubhead || `${brief.metalLabel} · ${brief.gemstoneSummary}`,
-        maxFontSize: 22,
-        minFontSize: 16,
-        fontFamily: 'sans-serif',
-        fontWeight: 400,
-        color: pal.textSecondary,
-        letterSpacing: 2,
-      }),
-    ];
+    // Pure unobstructed commercial hero photography by default — zero floating text covering the product
+    const suggestedTexts: SuiteSuggestedTextSpec[] = [];
 
     return {
       role,
@@ -1400,88 +1335,6 @@ export function buildSuiteRoleBlueprint(params: {
 
     const livePrompt = `Ultra-shallow depth-of-field macro jewelry optical studio backdrop, ${styleSpec.promptDirective}, creamy out-of-focus caustic bokeh light orbs, subtle prism light dispersion, sleek dark reflective macro table horizon in lower quarter. ${cleanEmptyGuard}`;
 
-    const crafts =
-      brief.craftHighlights.length > 0
-        ? brief.craftHighlights.slice(0, 3)
-        : ['精密手工镶嵌', '高倍镜面抛光', '璀璨光学切面'];
-
-    const suggestedTexts: SuiteSuggestedTextSpec[] = [
-      fitLeftTextLayer({
-        x: W * 0.075,
-        y: H * 0.075,
-        maxWidth: W * 0.85,
-        name: '微距章节标题',
-        text: `质感细节特写 · ${brief.metalLabel}`,
-        maxFontSize: 38,
-        minFontSize: 24,
-        fontWeight: 700,
-        color: pal.textPrimary,
-        letterSpacing: 3,
-      }),
-      fitLeftTextLayer({
-        x: W * 0.075,
-        y: H * 0.132,
-        maxWidth: W * 0.85,
-        name: '微距主石说明',
-        text: brief.gemstoneSummary,
-        maxFontSize: 21,
-        minFontSize: 15,
-        fontFamily: 'sans-serif',
-        fontWeight: 500,
-        color: pal.textAccent,
-        letterSpacing: 2,
-      }),
-      fitLeftTextLayer({
-        x: W * 0.075,
-        y: H * 0.825,
-        maxWidth: W * 0.42,
-        name: '工艺标签 01',
-        text: `✦ ${crafts[0]}`,
-        maxFontSize: 20,
-        minFontSize: 14,
-        fontFamily: 'sans-serif',
-        fontWeight: 600,
-        color: pal.textAccent,
-        letterSpacing: 1,
-        backgroundColor: pal.badgePillBg,
-        padding: 12,
-        borderRadius: 12,
-      }),
-      fitLeftTextLayer({
-        x: W * 0.51,
-        y: H * 0.825,
-        maxWidth: W * 0.42,
-        name: '工艺标签 02',
-        text: `✦ ${crafts[1] ?? '高抛光贵金属'}`,
-        maxFontSize: 20,
-        minFontSize: 14,
-        fontFamily: 'sans-serif',
-        fontWeight: 600,
-        color: pal.textAccent,
-        letterSpacing: 1,
-        backgroundColor: pal.badgePillBg,
-        padding: 12,
-        borderRadius: 12,
-      }),
-    ];
-
-    if (crafts[2]) {
-      suggestedTexts.push(
-        fitCenteredTextLayer({
-          canvasWidth: W,
-          y: H * 0.895,
-          name: '工艺标签 03',
-          text: `✦ ${crafts[2]} · 细节材质精准还原`,
-          maxFontSize: 19,
-          minFontSize: 14,
-          fontFamily: 'sans-serif',
-          fontWeight: 500,
-          color: pal.textSecondary,
-          letterSpacing: 2,
-        }),
-      );
-    }
-
     return {
       role,
       pageTitle,
@@ -1493,7 +1346,7 @@ export function buildSuiteRoleBlueprint(params: {
       mockBackdropUrl,
       subjectPlacement,
       recommendedRelightPreset: 'diamond_glint',
-      suggestedTexts,
+      suggestedTexts: [],
       qualityBadge: 'PSNR 42.6dB · 微距刻面无损',
     };
   }
@@ -1547,45 +1400,8 @@ export function buildSuiteRoleBlueprint(params: {
 
     const livePrompt = `${anatomyPrompt} Harmonized with ${styleSpec.promptDirective}. ${cleanEmptyGuard}`;
 
-    const suggestedTexts: SuiteSuggestedTextSpec[] = [
-      fitLeftTextLayer({
-        x: W * 0.075,
-        y: H * 0.075,
-        maxWidth: W * 0.85,
-        name: '佩戴页主标题',
-        text: '真实比例 · 上身佩戴示范',
-        maxFontSize: 38,
-        minFontSize: 24,
-        fontWeight: 700,
-        color: pal.textPrimary,
-        letterSpacing: 3,
-      }),
-      fitLeftTextLayer({
-        x: W * 0.075,
-        y: H * 0.132,
-        maxWidth: W * 0.85,
-        name: '物理比例说明',
-        text: `真实实拍上身比例 · 自然柔光质感`,
-        maxFontSize: 20,
-        minFontSize: 14,
-        fontFamily: 'sans-serif',
-        fontWeight: 500,
-        color: pal.textAccent,
-        letterSpacing: 2,
-      }),
-      fitCenteredTextLayer({
-        canvasWidth: W,
-        y: H * 0.885,
-        name: '穿搭场景导语',
-        text: `${brief.productName} · 日常通勤与礼宴皆自成焦点`,
-        maxFontSize: 21,
-        minFontSize: 15,
-        fontFamily: 'sans-serif',
-        fontWeight: 400,
-        color: pal.textSecondary,
-        letterSpacing: 2,
-      }),
-    ];
+    // Pure unobstructed model wearing photography — zero floating text overlays
+    const suggestedTexts: SuiteSuggestedTextSpec[] = [];
 
     return {
       role,
@@ -1619,43 +1435,8 @@ export function buildSuiteRoleBlueprint(params: {
 
     const livePrompt = `Haute joaillerie open empty velvet jewelry presentation gift box viewed from an editorial three-quarter top angle, plush velvet cushion slot in the center, flowing silk satin ribbon in foreground, ${styleSpec.promptDirective}. ${cleanEmptyGuard}`;
 
-    const suggestedTexts: SuiteSuggestedTextSpec[] = [
-      fitCenteredTextLayer({
-        canvasWidth: W,
-        y: H * 0.085,
-        name: '礼盒页主标题',
-        text: '挚爱礼赞 · 高定丝绒礼盒装',
-        maxFontSize: 44,
-        minFontSize: 26,
-        fontWeight: 700,
-        color: pal.textPrimary,
-        letterSpacing: 4,
-      }),
-      fitCenteredTextLayer({
-        canvasWidth: W,
-        y: H * 0.145,
-        name: '礼盒仪式副标题',
-        text: `${brief.productName} · 为重要时刻镌刻璀璨心意`,
-        maxFontSize: 21,
-        minFontSize: 15,
-        fontFamily: 'sans-serif',
-        fontWeight: 400,
-        color: pal.textAccent,
-        letterSpacing: 2,
-      }),
-      fitCenteredTextLayer({
-        canvasWidth: W,
-        y: H * 0.875,
-        name: '专柜礼赠权益',
-        text: '专柜级丝绒礼盒 + 烫金手提袋 + 权威贵金属宝石鉴定证书',
-        maxFontSize: 20,
-        minFontSize: 14,
-        fontFamily: 'sans-serif',
-        fontWeight: 500,
-        color: pal.textSecondary,
-        letterSpacing: 2,
-      }),
-    ];
+    // Pure unobstructed gift ambiance photography — zero floating text overlays
+    const suggestedTexts: SuiteSuggestedTextSpec[] = [];
 
     return {
       role,
@@ -1699,172 +1480,52 @@ export function buildSuiteRoleBlueprint(params: {
           '附国检权威证书 · 顺丰保价礼盒直达',
         ];
 
-  const textX = isVertical ? W * 0.105 : W * 0.082;
-  const textMaxW = isVertical ? W * 0.79 : W * 0.39;
+  // Ultra-restrained 2-line editorial typography (ONLY used when user explicitly enables poster copy)
+  const headlineColor = brief.brandDna?.palette.primaryTextHex ?? pal.textPrimary;
+  const subColor = brief.brandDna?.palette.secondaryTextHex ?? pal.textSecondary;
+  const targetLangSpec =
+    CONTENT_LANGUAGE_SPECS[brief.targetLanguage ?? brief.brandDna?.defaultLanguage ?? 'zh'] ??
+    CONTENT_LANGUAGE_SPECS.zh;
+  const headingFont =
+    brief.targetLanguage && brief.targetLanguage !== 'zh'
+      ? targetLangSpec.fontFamily
+      : (brief.brandDna?.typography.headingFontFamily ?? targetLangSpec.fontFamily);
+  const bodyFont = targetLangSpec.fontFamily;
+  const subLineText = [
+    bullets[0] ?? brief.craftHighlights[0] ?? brief.metalLabel,
+    brief.suggestedPrice ? brief.suggestedPrice : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
-  const suggestedTexts: SuiteSuggestedTextSpec[] = isVertical
-    ? [
-        fitLeftTextLayer({
-          x: textX,
-          y: H * 0.585,
-          maxWidth: textMaxW,
-          name: '海报主标题',
-          text: brief.suggestedHeadline || brief.productName,
-          maxFontSize: 42,
-          minFontSize: 24,
-          fontWeight: 700,
-          color: pal.textPrimary,
-          letterSpacing: 3,
-        }),
-        fitLeftTextLayer({
-          x: textX,
-          y: H * 0.635,
-          maxWidth: textMaxW,
-          name: '材质规格副标题',
-          text: `${brief.metalLabel} · ${brief.gemstoneSummary}`,
-          maxFontSize: 20,
-          minFontSize: 14,
-          fontFamily: 'sans-serif',
-          fontWeight: 500,
-          color: pal.textAccent,
-          letterSpacing: 1.5,
-        }),
-        fitLeftTextLayer({
-          x: textX,
-          y: H * 0.692,
-          maxWidth: textMaxW,
-          name: '核心卖点 01',
-          text: `✦ ${bullets[0]}`,
-          maxFontSize: 22,
-          minFontSize: 14,
-          fontFamily: 'sans-serif',
-          fontWeight: 400,
-          color: pal.textSecondary,
-          letterSpacing: 1,
-        }),
-        fitLeftTextLayer({
-          x: textX,
-          y: H * 0.735,
-          maxWidth: textMaxW,
-          name: '核心卖点 02',
-          text: `✦ ${bullets[1] ?? brief.craftHighlights[0] ?? '专柜级手工微镶工艺'}`,
-          maxFontSize: 22,
-          minFontSize: 14,
-          fontFamily: 'sans-serif',
-          fontWeight: 400,
-          color: pal.textSecondary,
-          letterSpacing: 1,
-        }),
-        fitLeftTextLayer({
-          x: textX,
-          y: H * 0.778,
-          maxWidth: textMaxW,
-          name: '核心卖点 03',
-          text: `✦ ${bullets[2] ?? '一物一证权威检测 · 礼盒直达'}`,
-          maxFontSize: 22,
-          minFontSize: 14,
-          fontFamily: 'sans-serif',
-          fontWeight: 400,
-          color: pal.textSecondary,
-          letterSpacing: 1,
-        }),
-        fitLeftTextLayer({
-          x: textX,
-          y: H * 0.832,
-          maxWidth: textMaxW,
-          name: '促销价签',
-          text: brief.suggestedPrice || '¥1,999',
-          maxFontSize: 38,
-          minFontSize: 24,
-          fontWeight: 700,
-          color: pal.pricePillText,
-          letterSpacing: 2,
-          backgroundColor: pal.pricePillBg,
-          padding: 16,
-          borderRadius: 14,
-        }),
-      ]
-    : [
-        fitLeftTextLayer({
-          x: textX,
-          y: H * 0.145,
-          maxWidth: textMaxW,
-          name: '海报主标题',
-          text: brief.suggestedHeadline || brief.productName,
-          maxFontSize: 34,
-          minFontSize: 20,
-          fontWeight: 700,
-          color: pal.textPrimary,
-          letterSpacing: 2,
-        }),
-        fitLeftTextLayer({
-          x: textX,
-          y: H * 0.225,
-          maxWidth: textMaxW,
-          name: '材质规格副标题',
-          text: brief.metalLabel,
-          maxFontSize: 19,
-          minFontSize: 14,
-          fontFamily: 'sans-serif',
-          fontWeight: 600,
-          color: pal.textAccent,
-          letterSpacing: 1.5,
-        }),
-        fitLeftTextLayer({
-          x: textX,
-          y: H * 0.37,
-          maxWidth: textMaxW,
-          name: '核心卖点 01',
-          text: `✦ ${bullets[0]}`,
-          maxFontSize: 18,
-          minFontSize: 13,
-          fontFamily: 'sans-serif',
-          fontWeight: 400,
-          color: pal.textSecondary,
-          letterSpacing: 1,
-        }),
-        fitLeftTextLayer({
-          x: textX,
-          y: H * 0.455,
-          maxWidth: textMaxW,
-          name: '核心卖点 02',
-          text: `✦ ${bullets[1] ?? brief.craftHighlights[0] ?? '专柜级手工微镶工艺'}`,
-          maxFontSize: 18,
-          minFontSize: 13,
-          fontFamily: 'sans-serif',
-          fontWeight: 400,
-          color: pal.textSecondary,
-          letterSpacing: 1,
-        }),
-        fitLeftTextLayer({
-          x: textX,
-          y: H * 0.54,
-          maxWidth: textMaxW,
-          name: '核心卖点 03',
-          text: `✦ ${bullets[2] ?? '一物一证权威检测 · 礼盒直达'}`,
-          maxFontSize: 18,
-          minFontSize: 13,
-          fontFamily: 'sans-serif',
-          fontWeight: 400,
-          color: pal.textSecondary,
-          letterSpacing: 1,
-        }),
-        fitLeftTextLayer({
-          x: textX,
-          y: H * 0.725,
-          maxWidth: textMaxW,
-          name: '促销价签',
-          text: brief.suggestedPrice || '¥1,999',
-          maxFontSize: 36,
-          minFontSize: 22,
-          fontWeight: 700,
-          color: pal.pricePillText,
-          letterSpacing: 2,
-          backgroundColor: pal.pricePillBg,
-          padding: 16,
-          borderRadius: 14,
-        }),
-      ];
+  const suggestedTexts: SuiteSuggestedTextSpec[] = [
+    fitLeftTextLayer({
+      x: W * 0.08,
+      y: isVertical ? H * 0.82 : H * 0.78,
+      maxWidth: W * 0.84,
+      name: '极简海报标题',
+      text: brief.suggestedHeadline || brief.productName,
+      maxFontSize: isVertical ? 36 : 30,
+      minFontSize: 22,
+      fontFamily: headingFont,
+      fontWeight: 600,
+      color: headlineColor,
+      letterSpacing: 2,
+    }),
+    fitLeftTextLayer({
+      x: W * 0.08,
+      y: isVertical ? H * 0.885 : H * 0.86,
+      maxWidth: W * 0.84,
+      name: '极简卖点副标',
+      text: subLineText,
+      maxFontSize: 18,
+      minFontSize: 14,
+      fontFamily: bodyFont,
+      fontWeight: 400,
+      color: subColor,
+      letterSpacing: 1,
+    }),
+  ];
 
   return {
     role,
@@ -1877,8 +1538,9 @@ export function buildSuiteRoleBlueprint(params: {
     mockBackdropUrl,
     subjectPlacement,
     recommendedRelightPreset: 'studio_softbox',
-    suggestedTexts,
-    qualityBadge: '双击文案即可改字改价',
+    suggestedTexts: brief.includeOverlayText === true ? suggestedTexts : [],
+    qualityBadge:
+      brief.includeOverlayText === true ? '双击文案即可改字改价' : '纯净无字商业成片',
   };
 }
 

@@ -10,8 +10,8 @@ import {
   DEFAULT_SUITE_ROLES,
   DEFAULT_TRIZONE_CONFIG,
   ECOMMERCE_PLATFORM_SPECS,
+  getSuiteRoleSpec,
   RELIGHT_PRESETS,
-  SUITE_ROLE_SPECS,
   VISUAL_STYLE_SPECS,
   type BuiltinRelightPresetName,
   type EcommercePlatform,
@@ -639,7 +639,7 @@ export function buildClientSuiteBackdropItems(
   const minDim = Math.min(w, h);
 
   return roles.map((role): GeneratedSuiteBackdropItem => {
-    const roleSpec = SUITE_ROLE_SPECS[role] ?? SUITE_ROLE_SPECS.custom;
+    const roleSpec = getSuiteRoleSpec(role);
     const backdropImageUrl = synthesizeLuxurySuiteBackdropSvg({
       role,
       styleId: brief.styleId,
@@ -987,6 +987,11 @@ export function assembleSuiteDocumentFromBackdropItem(
       : 'studio_softbox';
   const relightBase = RELIGHT_PRESETS[presetKey] ?? RELIGHT_PRESETS.studio_softbox;
 
+  const effectiveSuggestedTexts =
+    brief.includeOverlayText === true && item.role === 'promo_poster'
+      ? item.suggestedTexts
+      : [];
+
   const layers: LayerNode[] = item.compositeImageUrl
     ? [
         {
@@ -1005,7 +1010,7 @@ export function assembleSuiteDocumentFromBackdropItem(
           naturalWidth: item.width,
           naturalHeight: item.height,
         },
-        ...item.suggestedTexts.map((txt, tIdx): LayerNode => {
+        ...effectiveSuggestedTexts.map((txt, tIdx): LayerNode => {
           const dna = brief.brandDna;
           const isPricePill = Boolean(txt.backgroundColor) || txt.text.includes('¥');
           const resolvedColor = dna
@@ -1146,7 +1151,7 @@ export function assembleSuiteDocumentFromBackdropItem(
 
   return {
     id: uid(`suite_doc_${pageIndex + 1}`),
-    name: `${brief.productName}_${String(pageIndex + 1).padStart(2, '0')}_${SUITE_ROLE_SPECS[item.role]?.shortTitleZh ?? '套图'}`,
+    name: `${brief.productName}_${String(pageIndex + 1).padStart(2, '0')}_${getSuiteRoleSpec(item.role).shortTitleZh ?? '套图'}`,
     suiteRole: item.role,
     pageTitle: item.pageTitle,
     qualityBadge: item.qualityBadge ?? 'ΔE00 ≤ 0.8 · 色准绿灯',

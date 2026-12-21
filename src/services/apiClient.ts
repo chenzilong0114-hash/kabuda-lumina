@@ -5,14 +5,17 @@
  */
 
 import type { StudioCommand } from '../types/commands';
+import type { Director3DSettings } from './director3dPrompt';
 import type {
   AgentChatMessage,
+  AgentSoulSnapshot,
   BlendMode,
   BodyPartKind,
   BrandDnaProfile,
   BrowserResearchPayload,
   BuiltinRelightPresetName,
   ColorGuardMetrics,
+  ContentLanguageCode,
   DetailChannelStyle,
   DetailIntakeExtraAssetSlot,
   DetailIntakeField,
@@ -331,6 +334,8 @@ export interface AnalyzeProductRequest {
   hintText?: string;
   /** Optional locked store Brand DNA KV profile. */
   brandDna?: BrandDnaProfile;
+  /** Optional target marketplace language (e.g. 'ja', 'en', 'zh'). */
+  targetLanguage?: ContentLanguageCode;
   /** Optional VLM/LLM model override. */
   model?: string;
 }
@@ -417,6 +422,8 @@ export interface GenerateSuiteResponse {
   platform: EcommercePlatform;
   styleId: VisualStyleId;
   pages: GeneratedSuiteBackdropItem[];
+  /** Present when server auto-localized brief copy to match targetLanguage (e.g. ja/en). */
+  localizedBriefPatch?: Partial<ProductAnalysisBrief>;
   costCny: number;
   latencySec: number;
 }
@@ -549,6 +556,36 @@ export interface CheckConsistencyResponse {
   latencySec: number;
 }
 
+export interface FreeAgentStreamPayload {
+  message: string;
+  history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+  attachments?: Array<{
+    dataUrl: string;
+    role: 'product' | 'underlay' | 'append_product';
+    name?: string;
+  }>;
+  workspace?: {
+    productBrief?: ProductAnalysisBrief | null;
+    activeBrandDna?: BrandDnaProfile | null;
+    styleReferenceImageUrl?: string | null;
+    suitePages?: Array<{
+      pageIndex: number;
+      role: SuiteRole;
+      title: string;
+      imageUrl?: string;
+      hasTextLayers?: boolean;
+      consistencyScore?: number;
+    }>;
+    activePageIndex?: number;
+    lightingPreset?: StudioLightingPreset;
+    selectedImageModel?: string;
+    selectedAgentModel?: string;
+    canvaViewMode?: string;
+    hasDetailPage?: boolean;
+  };
+  model?: string;
+}
+
 export interface AgentChatResponse {
   ok: boolean;
   mode: 'live' | 'mock';
@@ -634,6 +671,42 @@ export interface KabudaAuthSessionView {
   canRedeemCard: boolean;
 }
 
+export interface RemoteOtaManifest {
+  version: string;
+  build: string;
+  releasedAt: string;
+  minShellVersion: string;
+  channel?: string;
+  notesZh: string[];
+  bundleUrl: string;
+  bundleSha256: string;
+  bundleSizeBytes: number;
+  macDmgUrl?: string;
+  winInstallerUrl?: string;
+}
+
+export interface OtaUpdaterStatus {
+  ok: true;
+  currentVersion: string;
+  currentBuild: string;
+  shellVersion: string;
+  runningFromOta: boolean;
+  isDesktop: boolean;
+  autoUpdateEnabled: boolean;
+  feedUrl: string;
+  checking: boolean;
+  downloading: boolean;
+  downloadProgress: number;
+  lastCheckedAt: string | null;
+  updateAvailable: boolean;
+  needsFullInstaller: boolean;
+  readyToRestart: boolean;
+  pendingVersion: string | null;
+  pendingBuild: string | null;
+  remoteManifest: RemoteOtaManifest | null;
+  lastError: string | null;
+}
+
 export interface LuminaApiClient {
   getHealth(options?: RequestOptions): Promise<HealthResponse>;
   getAuthSession(options?: RequestOptions): Promise<{ ok: boolean; session: KabudaAuthSessionView }>;
@@ -716,6 +789,11 @@ export interface LuminaApiClient {
     req: AgentChatRequest,
     options?: RequestOptions,
   ): Promise<AgentChatResponse>;
+  streamFreeAgentChat(
+    req: FreeAgentStreamPayload,
+    handlers: { onEvent: (event: string, data: Record<string, unknown>) => void },
+    signal?: AbortSignal,
+  ): Promise<void>;
   runBrowserResearch(
     req: BrowserResearchRequest,
     options?: RequestOptions,
@@ -815,6 +893,10 @@ export interface LuminaApiClient {
     req: FlowGenerateRequest,
     options?: RequestOptions,
   ): Promise<FlowGenerateResponse>;
+  director3DShoot(
+    req: Director3DShootRequest,
+    options?: RequestOptions,
+  ): Promise<Director3DShootResponse>;
   listWorkspaceAssets(
     params?: { source?: string; kind?: string; query?: string; limit?: number },
     options?: RequestOptions,
@@ -823,6 +905,10 @@ export interface LuminaApiClient {
     assetId: string,
     options?: RequestOptions,
   ): Promise<{ ok: boolean; assetId: string }>;
+  uploadWorkspaceAsset(
+    req: { imageDataUrl: string; title?: string; tags?: string[] },
+    options?: RequestOptions,
+  ): Promise<{ ok: boolean; asset: WorkspaceAssetItem }>;
   getMcpStatus(options?: RequestOptions): Promise<McpStatusView>;
   regenerateMcpToken(
     options?: RequestOptions,
@@ -869,6 +955,25 @@ export interface LuminaApiClient {
     id: string,
     options?: RequestOptions,
   ): Promise<{ ok: boolean; id: string; memory: StudioMemorySnapshot }>;
+  getAgentSoul(options?: RequestOptions): Promise<{ ok: boolean; soul: AgentSoulSnapshot }>;
+  updateAgentSoul(
+    req: { content?: string; appendRule?: string },
+    options?: RequestOptions,
+  ): Promise<{ ok: boolean; soul: AgentSoulSnapshot }>;
+  resetAgentSoul(options?: RequestOptions): Promise<{ ok: boolean; soul: AgentSoulSnapshot }>;
+  getUpdaterStatus(options?: RequestOptions): Promise<OtaUpdaterStatus>;
+  checkForUpdates(
+    req?: { autoApplyIfEnabled?: boolean },
+    options?: RequestOptions,
+  ): Promise<OtaUpdaterStatus>;
+  applyRemoteUpdate(options?: RequestOptions): Promise<OtaUpdaterStatus>;
+  restartAppForUpdate(
+    options?: RequestOptions,
+  ): Promise<{ ok: boolean; restarting: boolean; message: string }>;
+  updateUpdaterSettings(
+    patch: { autoUpdateEnabled?: boolean; feedUrl?: string },
+    options?: RequestOptions,
+  ): Promise<OtaUpdaterStatus>;
 }
 
 export interface WorkspaceAssetItem {
@@ -946,6 +1051,24 @@ export interface FlowGenerateResponse {
   costCny: number;
   latencySec: number;
   assets: WorkspaceAssetItem[];
+}
+
+export interface Director3DShootRequest {
+  sourceImageUrl: string;
+  settings: Director3DSettings;
+  aspectRatio?: '1:1' | '3:4' | '4:3' | '9:16' | '16:9';
+  title?: string;
+  productContextZh?: string;
+}
+
+export interface Director3DShootResponse {
+  ok: boolean;
+  model: string;
+  imageUrl: string;
+  promptUsed: string;
+  costCny: number;
+  latencySec: number;
+  asset: WorkspaceAssetItem;
 }
 
 export type DetailStreamDonePayload = {
@@ -1243,6 +1366,51 @@ export function createApiClient(basePath = ''): LuminaApiClient {
     planDetailPageIntake(req, options) {
       return requestJson('POST', '/api/detail/plan-intake', req, options);
     },
+    async streamFreeAgentChat(req, handlers, signal) {
+      const res = await fetch(`${basePath}/api/agent/free-stream`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+        },
+        body: JSON.stringify(req),
+        signal,
+      });
+      if (!res.ok || !res.body) {
+        const text = await res.text().catch(() => '');
+        throw new ApiClientError(text || `HTTP ${res.status}`, res.status, 'FREE_AGENT_STREAM_ERROR');
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buf = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const blocks = buf.split('\n\n');
+        buf = blocks.pop() ?? '';
+        for (const block of blocks) {
+          const lines = block.split(/\r?\n/);
+          let currentEvent = 'message';
+          const dataLines: string[] = [];
+          for (const line of lines) {
+            if (line.startsWith('event:')) {
+              currentEvent = line.slice(6).trim();
+            } else if (line.startsWith('data:')) {
+              dataLines.push(line.slice(5).trim());
+            }
+          }
+          if (dataLines.length > 0) {
+            try {
+              const parsed = JSON.parse(dataLines.join('\n')) as Record<string, unknown>;
+              handlers.onEvent(currentEvent, parsed);
+            } catch {
+              // ignore malformed SSE packet
+            }
+          }
+        }
+      }
+    },
     async streamGenerateDetailPage(req, handlers, signal) {
       const res = await fetch(`${basePath}/api/detail/generate-stream`, {
         method: 'POST',
@@ -1334,6 +1502,14 @@ export function createApiClient(basePath = ''): LuminaApiClient {
         options,
       );
     },
+    uploadWorkspaceAsset(req, options) {
+      return requestJson<{ ok: boolean; asset: WorkspaceAssetItem }>(
+        'POST',
+        '/api/workspace-assets/upload',
+        req,
+        options,
+      );
+    },
     getMcpStatus(options) {
       return requestJson<McpStatusView>('GET', '/api/mcp/status', undefined, options);
     },
@@ -1416,6 +1592,67 @@ export function createApiClient(basePath = ''): LuminaApiClient {
         undefined,
         options,
       );
+    },
+    getAgentSoul(options) {
+      return requestJson<{ ok: boolean; soul: AgentSoulSnapshot }>(
+        'GET',
+        '/api/soul',
+        undefined,
+        options,
+      );
+    },
+    updateAgentSoul(req, options) {
+      return requestJson<{ ok: boolean; soul: AgentSoulSnapshot }>(
+        'PUT',
+        '/api/soul',
+        req,
+        options,
+      );
+    },
+    resetAgentSoul(options) {
+      return requestJson<{ ok: boolean; soul: AgentSoulSnapshot }>(
+        'POST',
+        '/api/soul/reset',
+        {},
+        options,
+      );
+    },
+    director3DShoot(req, options) {
+      return requestJson<Director3DShootResponse>(
+        'POST',
+        '/api/kabuda/director-3d',
+        req,
+        {
+          ...options,
+          timeoutMs: options?.timeoutMs ?? 240_000,
+        },
+      );
+    },
+    getUpdaterStatus(options) {
+      return requestJson<OtaUpdaterStatus>('GET', '/api/updater/status', undefined, options);
+    },
+    checkForUpdates(req, options) {
+      return requestJson<OtaUpdaterStatus>('POST', '/api/updater/check', req ?? {}, {
+        ...options,
+        timeoutMs: options?.timeoutMs ?? 30_000,
+      });
+    },
+    applyRemoteUpdate(options) {
+      return requestJson<OtaUpdaterStatus>('POST', '/api/updater/apply', {}, {
+        ...options,
+        timeoutMs: options?.timeoutMs ?? 120_000,
+      });
+    },
+    restartAppForUpdate(options) {
+      return requestJson<{ ok: boolean; restarting: boolean; message: string }>(
+        'POST',
+        '/api/updater/restart',
+        {},
+        options,
+      );
+    },
+    updateUpdaterSettings(patch, options) {
+      return requestJson<OtaUpdaterStatus>('PUT', '/api/updater/settings', patch, options);
     },
   };
 }

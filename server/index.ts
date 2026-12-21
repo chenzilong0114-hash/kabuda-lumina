@@ -51,6 +51,11 @@ import {
   type ProductAnalysisBrief,
   type StudioLightingPreset,
 } from '../src/types/document';
+import {
+  buildDirector3DPrompt,
+  buildDirector3DTitleZh,
+  type Director3DSettings,
+} from '../src/services/director3dPrompt';
 import { handleStudioAgentChat, planStudioAgentCommands } from './agentOrchestrator';
 import { LuminaAgentHarness } from './agentHarness';
 import { runBrowserAndSearchTask } from './browserSearchAgent';
@@ -66,6 +71,10 @@ import {
   builtinBrowserManager,
   type LiveBrowserStateSnapshot,
 } from './builtinBrowserEngine';
+import {
+  runFreeAgentStream,
+  type FreeAgentStreamRequest,
+} from './freeAgentRuntime';
 import {
   clearLocalKabudaConfig,
   DEFAULT_KABUDA_ORIGIN,
@@ -86,11 +95,14 @@ import {
 } from './kabudaAuth';
 import { KabudaClient, KabudaUpstreamError } from './kabudaClient';
 import { createLuminaMcpRouter } from './mcpServer';
+import { agentSoulStore } from './agentSoulStore';
+import { otaUpdater } from './otaUpdater';
 import { studioMemoryStore } from './studioMemoryStore';
 import { workspaceAssetStore } from './workspaceAssetStore';
 
 const SERVICE_NAME = 'kabuda-lumina-bff';
-const SERVICE_VERSION = '1.2.1';
+const SERVICE_VERSION = process.env.LUMINA_VERSION_EMBEDDED || '1.3.0';
+const SERVICE_BUILD = process.env.LUMINA_BUILD_ID_EMBEDDED || 'dev';
 const PORT = Number(process.env.PORT ?? 8787) || 8787;
 
 const bootLocal = loadLocalKabudaConfig();
@@ -149,10 +161,13 @@ function sendBadRequest(res: Response, message: string, details?: unknown): void
 
 app.get('/api/health', (_req: Request, res: Response) => {
   const status = kabudaClient.getStatus();
-  const payload: HealthResponse = {
+  const otaStatus = otaUpdater.getStatus();
+  const payload: HealthResponse & { build: string; runningFromOta: boolean } = {
     ok: true,
     service: SERVICE_NAME,
-    version: SERVICE_VERSION,
+    version: otaStatus.currentVersion,
+    build: otaStatus.currentBuild,
+    runningFromOta: otaStatus.runningFromOta,
     kabudaBaseUrl: status.baseUrl,
     kabudaConfigured: status.configured,
     verifySsl: status.verifySsl,
@@ -160,6 +175,44 @@ app.get('/api/health', (_req: Request, res: Response) => {
     timestamp: new Date().toISOString(),
   };
   res.json(payload);
+});
+
+/* ============================================================================
+ * In-App Remote Hot-Update & Auto-Updater (OTA) Routes
+ * ============================================================================ */
+
+app.get('/api/updater/status', (_req: Request, res: Response) => {
+  res.json(otaUpdater.getStatus());
+});
+
+app.post('/api/updater/check', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { autoApplyIfEnabled?: boolean };
+  const status = await otaUpdater.checkForUpdates({
+    autoApplyIfEnabled: Boolean(body.autoApplyIfEnabled),
+  });
+  res.json(status);
+});
+
+app.post('/api/updater/apply', async (_req: Request, res: Response) => {
+  try {
+    const status = await otaUpdater.applyRemoteUpdate();
+    res.json(status);
+  } catch (err) {
+    res.status(502).json({
+      ok: false,
+      error: err instanceof Error ? err.message : '热更新下载或校验失败',
+      status: otaUpdater.getStatus(),
+    });
+  }
+});
+
+app.post('/api/updater/restart', (_req: Request, res: Response) => {
+  res.json(otaUpdater.requestRestart());
+});
+
+app.put('/api/updater/settings', (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { autoUpdateEnabled?: boolean; feedUrl?: string };
+  res.json(otaUpdater.updateSettings(body));
 });
 
 app.get('/api/kabuda/balance', async (_req: Request, res: Response) => {
@@ -670,6 +723,7 @@ app.post('/api/agent/analyze-product', async (req: Request, res: Response) => {
     preferredStyleId: body.preferredStyleId,
     hintText: mergedHint || undefined,
     brandDna: body.brandDna,
+    targetLanguage: body.targetLanguage,
     model: body.model,
   });
   res.json(result);
@@ -808,7 +862,7 @@ app.get('/api/browser/state', (_req: Request, res: Response) => {
   });
 });
 
-app.get('/api/browser/stream', (req: Request, res: Response) => {
+app.get('/api/browser/stream', (_req: Request, res: Response) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
@@ -835,7 +889,8 @@ app.get('/api/browser/stream', (req: Request, res: Response) => {
     }
   }, 15_000);
 
-  req.on('close', () => {
+  // Always listen on `res.on('close')` (not `req.on('close')`) so Node 18+ body-read completion never aborts SSE!
+  res.on('close', () => {
     clearInterval(heartbeat);
     builtinBrowserManager.off('update', sendSnapshot);
     builtinBrowserManager.removeStreamSubscriber();
@@ -983,6 +1038,62 @@ app.post('/api/detail/generate-stream', async (req: Request, res: Response) => {
     );
   } catch (err) {
     emitter.send('error', {
+      message: err instanceof Error ? err.message : String(err),
+    });
+  } finally {
+    clearInterval(heartbeat);
+    if (!res.writableEnded) {
+      res.end();
+    }
+  }
+});
+
+app.post('/api/agent/free-stream', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as FreeAgentStreamRequest;
+  const hasMessage = typeof body.message === 'string' && body.message.trim().length > 0;
+  const hasAttachments = Array.isArray(body.attachments) && body.attachments.length > 0;
+  if (!hasMessage && !hasAttachments) {
+    res.status(400).json({ ok: false, error: '请输入消息或添加参考图片' });
+    return;
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const abortController = new AbortController();
+  let closed = false;
+  // CRITICAL: In Node 18+/20+/26, `req.on('close')` fires immediately once express.json() reads the POST body!
+  // ALWAYS listen on `res.on('close')` to detect true client disconnect or Stop button abort.
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      closed = true;
+      abortController.abort();
+    }
+  });
+
+  const heartbeat = setInterval(() => {
+    if (!closed && !res.writableEnded) {
+      res.write(': keepalive\n\n');
+    }
+  }, 12_000);
+
+  const emit = (event: string, data: Record<string, unknown>) => {
+    if (closed || res.writableEnded) return;
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+
+  try {
+    await runFreeAgentStream({
+      req: body,
+      kabudaClient,
+      emit,
+      signal: abortController.signal,
+    });
+  } catch (err) {
+    emit('error', {
       message: err instanceof Error ? err.message : String(err),
     });
   } finally {
@@ -1198,6 +1309,112 @@ app.post('/api/flow/generate', async (req: Request, res: Response) => {
   });
 });
 
+app.post('/api/kabuda/director-3d', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as {
+    sourceImageUrl?: string;
+    settings?: Director3DSettings;
+    aspectRatio?: string;
+    title?: string;
+    productContextZh?: string;
+  };
+  if (typeof body.sourceImageUrl !== 'string' || !body.sourceImageUrl.trim() || !body.settings) {
+    sendBadRequest(res, '缺少必填参数 sourceImageUrl 或 3D 导演台配置 settings');
+    return;
+  }
+
+  const resolvedSource = workspaceAssetStore.resolveImageInput(body.sourceImageUrl.trim());
+  if (!resolvedSource) {
+    sendBadRequest(res, '无法解析源参考图片，请确认图片存在');
+    return;
+  }
+
+  const promptUsed = buildDirector3DPrompt(body.settings, body.productContextZh);
+  const model = body.settings.model?.trim() || 'banana-3';
+  const resolution =
+    body.settings.resolution === '1K' || body.settings.resolution === '4K'
+      ? body.settings.resolution
+      : '2K';
+  const aspectRatio = body.aspectRatio || '3:4';
+
+  const result = await kabudaClient.generateFlowImages({
+    prompt: promptUsed,
+    model,
+    aspectRatio,
+    resolution,
+    count: 1,
+    transparent: false,
+    lightingPreset: 'none',
+    refImageDataUrls: [resolvedSource],
+  });
+
+  const first = result.images[0];
+  if (!first?.imageUrl) {
+    res.status(502).json({ ok: false, error: '3D 导演台出图未返回有效图片' });
+    return;
+  }
+
+  const modeTag =
+    body.settings.mode === 'lighting'
+      ? '3D 打光'
+      : body.settings.mode === 'camera'
+        ? '3D 换机位'
+        : '3D 导演联动';
+  const finalTitle =
+    typeof body.title === 'string' && body.title.trim()
+      ? body.title.trim()
+      : buildDirector3DTitleZh(body.settings);
+
+  const savedAsset = workspaceAssetStore.saveImageAsset({
+    imageDataUrl: first.imageUrl,
+    title: finalTitle,
+    prompt: body.settings.smartDesc?.trim() || `${modeTag}（水平 ${Math.round(body.settings.mode === 'camera' ? body.settings.camera.azimuth : body.settings.lighting.azimuth)}° / 俯仰 ${Math.round(body.settings.mode === 'camera' ? body.settings.camera.elevation : body.settings.lighting.elevation)}°）`,
+    model: result.model,
+    aspectRatio,
+    resolution,
+    transparent: false,
+    source: 'flow_ui',
+    callerLabel: '3D 导演台',
+    kind: 'flow_single',
+    costCny: result.costCny,
+    latencySec: result.latencySec,
+    tags: ['3D 导演台', modeTag],
+  });
+
+  res.json({
+    ok: true,
+    model: result.model,
+    imageUrl: first.imageUrl,
+    promptUsed,
+    costCny: result.costCny,
+    latencySec: result.latencySec,
+    asset: savedAsset,
+  });
+});
+
+app.post('/api/workspace-assets/upload', (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as {
+    imageDataUrl?: string;
+    title?: string;
+    tags?: string[];
+  };
+  if (typeof body.imageDataUrl !== 'string' || !body.imageDataUrl.startsWith('data:image/')) {
+    sendBadRequest(res, '缺少有效的 imageDataUrl（必须为 base64 图片）');
+    return;
+  }
+  const saved = workspaceAssetStore.saveImageAsset({
+    imageDataUrl: body.imageDataUrl,
+    title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : '品牌 DNA 专属参考图',
+    prompt: '品牌 DNA 专属参考资产（模特图 / 包装图 / Logo / 场景风格图）',
+    model: 'brand-dna-asset',
+    aspectRatio: '1:1',
+    resolution: '2K',
+    source: 'upload',
+    kind: 'product_ref',
+    tags: Array.isArray(body.tags) && body.tags.length > 0 ? body.tags : ['品牌DNA资产'],
+  });
+  res.json({ ok: true, asset: saved });
+});
+
 app.get('/api/workspace-assets', (req: Request, res: Response) => {
   const limit = req.query.limit ? Number(req.query.limit) : 120;
   const source = typeof req.query.source === 'string' && req.query.source ? req.query.source : undefined;
@@ -1408,6 +1625,34 @@ app.delete('/api/memory/entries/:id', (req: Request, res: Response) => {
 });
 
 /* ============================================================================
+ * Agent Art-Director Soul (`SOUL.md` — ~/.kabuda-lumina/SOUL.md)
+ * ============================================================================ */
+
+app.get(['/api/soul', '/api/memory/soul'], (_req: Request, res: Response) => {
+  res.json({ ok: true, soul: agentSoulStore.getSnapshot() });
+});
+
+app.put(['/api/soul', '/api/memory/soul'], (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { content?: string; appendRule?: string };
+  if (typeof body.appendRule === 'string' && body.appendRule.trim()) {
+    const soul = agentSoulStore.appendCustomRule(body.appendRule.trim());
+    res.json({ ok: true, soul });
+    return;
+  }
+  if (typeof body.content !== 'string' || !body.content.trim()) {
+    sendBadRequest(res, 'SOUL.md 内容不能为空');
+    return;
+  }
+  const soul = agentSoulStore.updateSoul(body.content);
+  res.json({ ok: true, soul });
+});
+
+app.post(['/api/soul/reset', '/api/memory/soul/reset'], (_req: Request, res: Response) => {
+  const soul = agentSoulStore.resetToDefault();
+  res.json({ ok: true, soul });
+});
+
+/* ============================================================================
  * 404 & Global Error Handling Middleware
  * ============================================================================ */
 
@@ -1491,7 +1736,21 @@ export async function startLuminaServer(options?: {
   host?: string;
   staticDir?: string;
   fallbackToEphemeral?: boolean;
+  shellVersion?: string;
+  runningFromOta?: boolean;
+  activeOtaVersion?: string;
+  activeOtaBuild?: string;
+  onRequestRestart?: () => void;
 }): Promise<{ server: http.Server; port: number; url: string }> {
+  otaUpdater.configureRuntime({
+    currentVersion: options?.activeOtaVersion || SERVICE_VERSION,
+    currentBuild: options?.activeOtaBuild || SERVICE_BUILD,
+    shellVersion: options?.shellVersion || SERVICE_VERSION,
+    runningFromOta: Boolean(options?.runningFromOta),
+    isDesktop: process.env.LUMINA_DESKTOP === '1',
+    onRequestRestart: options?.onRequestRestart,
+  });
+
   const serveStatic =
     Boolean(options?.staticDir) ||
     process.env.LUMINA_SERVE_STATIC === '1' ||

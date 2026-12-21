@@ -1,20 +1,27 @@
 import React, { useMemo } from 'react';
 import { Copy, LayoutGrid, Plus, Trash2 } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
-import { SUITE_ROLE_SPECS, type SuiteRole } from '../types/document';
+import { getSuiteRoleSpec, type SuiteRole } from '../types/document';
 import { SuiteDocumentPreview } from './SuiteDocumentPreview';
 
 interface SuiteFilmstripProps {
   onFitToScreen: () => void;
 }
 
-const SHORT_TAB_NAMES: Record<SuiteRole, string> = {
+const SHORT_TAB_NAMES: Partial<Record<SuiteRole, string>> = {
   hero_cover: '主图',
   macro_detail: '细节',
   model_wearing: '场景',
   gift_scene: '礼盒',
   promo_poster: '海报',
-  custom: '扩展',
+  white_bg_clean: '白底',
+  size_scale: '尺寸',
+  multi_angle: '多角度',
+  flat_lay_styling: '平拍',
+  ingredient_texture: '材质',
+  lifestyle_outdoor: '户外',
+  comparison_effect: '亮点',
+  custom: '自定义',
 };
 
 export const SuiteFilmstrip: React.FC<SuiteFilmstripProps> = () => {
@@ -41,7 +48,7 @@ export const SuiteFilmstrip: React.FC<SuiteFilmstripProps> = () => {
           const isActive = idx === activePageIndex;
           const role: SuiteRole = page.suiteRole ?? 'custom';
           const shortName =
-            SHORT_TAB_NAMES[role] ?? SUITE_ROLE_SPECS[role]?.shortTitleZh ?? '页面';
+            SHORT_TAB_NAMES[role] ?? getSuiteRoleSpec(role).shortTitleZh ?? '页面';
 
           return (
             <div

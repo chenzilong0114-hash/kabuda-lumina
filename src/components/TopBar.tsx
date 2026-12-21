@@ -2,17 +2,17 @@ import React, { useRef, useState, useSyncExternalStore } from 'react';
 import {
   Brain,
   ChevronDown,
-  Code2,
+  CloudDownload,
   Dna,
   Download,
   FileImage,
   FolderArchive,
   FolderOpen,
   Globe,
-  Layers,
   LayoutGrid,
   LogIn,
   MessageSquareText,
+  Pencil,
   Plug,
   Plus,
   Redo2,
@@ -22,7 +22,7 @@ import {
   Sparkles,
   Undo2,
 } from 'lucide-react';
-import type { KabudaAuthSessionView } from '../services/apiClient';
+import type { KabudaAuthSessionView, OtaUpdaterStatus } from '../services/apiClient';
 import { studioHistory, useStudioStore } from '../store/studioStore';
 import type { BrandDnaProfile } from '../types/document';
 import { KabudaBrandMark } from './KabudaBrandMark';
@@ -36,6 +36,7 @@ interface TopBarProps {
   flowAssetsCount?: number;
   activeBrandDna: BrandDnaProfile | null;
   onOpenBrandDnaModal: () => void;
+  onEditActiveBrandDna?: () => void;
   onOpenBuiltinBrowser: () => void;
   builtinBrowserBusy?: boolean;
   mcpOnline?: boolean;
@@ -51,6 +52,8 @@ interface TopBarProps {
   onRefreshGateway: () => void;
   authSession: KabudaAuthSessionView | null;
   onOpenAccountModal: () => void;
+  updaterStatus?: OtaUpdaterStatus | null;
+  onOpenUpdateModal?: () => void;
 }
 
 function useTemporalCounts(): { undoCount: number; redoCount: number } {
@@ -76,6 +79,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   flowAssetsCount = 0,
   activeBrandDna,
   onOpenBrandDnaModal,
+  onEditActiveBrandDna,
   onOpenBuiltinBrowser,
   builtinBrowserBusy,
   mcpOnline = true,
@@ -84,13 +88,14 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenMemoryModal,
   hasDetailPage,
   detailStreaming,
-  onOpenDetailTab,
   onExportCurrentPng,
   onExportAllSuitePngs,
   onRunAllConsistencyChecks,
   onRefreshGateway,
   authSession,
   onOpenAccountModal,
+  updaterStatus,
+  onOpenUpdateModal,
 }) => {
   const canvaViewMode = useStudioStore((s) => s.canvaViewMode);
   const setCanvaViewMode = useStudioStore((s) => s.setCanvaViewMode);
@@ -144,20 +149,6 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <div className="hidden h-5 w-px bg-[#e5e7eb] md:block" />
 
-        <button
-          type="button"
-          onClick={() => onOpenProjectsModal(totalAssets > 0 ? 'assets' : 'projects')}
-          className="hidden h-9 items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3.5 text-[13.5px] font-medium text-[#27272a] transition-colors hover:border-[#2563eb]/45 hover:bg-white hover:text-[#18181b] md:flex"
-        >
-          <FolderOpen className="h-4 w-4 text-[#52525b]" />
-          <span>资产与项目</span>
-          {totalAssets + projectsCount > 0 && (
-            <span className="rounded-full bg-white px-1.5 py-0 font-mono text-[12px] text-[#52525b] ring-1 ring-[#e5e7eb]">
-              {totalAssets}
-            </span>
-          )}
-        </button>
-
         {/* Consolidated Studio Menu: Memory, Brand DNA, Built-in Browser, New Project */}
         <div className="relative">
           <button
@@ -196,8 +187,8 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <div className="flex items-center gap-3">
                     <Brain className="h-4 w-4 shrink-0 text-[#2563eb]" />
                     <div>
-                      <div className="font-semibold">店铺长期记忆</div>
-                      <div className="text-[12px] text-[#71717a]">审美偏好、视觉红线与历史经验</div>
+                      <div className="font-semibold">美工灵魂 SOUL.md 与记忆</div>
+                      <div className="text-[12px] text-[#71717a]">4A 电商美工宪法、视觉红线与档案</div>
                     </div>
                   </div>
                   <span className="rounded-full bg-[#eff6ff] px-2 py-0.5 font-mono text-[12px] font-semibold text-[#2563eb]">
@@ -215,12 +206,31 @@ export const TopBar: React.FC<TopBarProps> = ({
                 >
                   <Dna className="h-4 w-4 shrink-0 text-[#2563eb]" />
                   <div className="min-w-0">
-                    <div className="font-semibold">品牌 DNA 视觉基因</div>
+                    <div className="font-semibold">品牌 DNA 视觉基因库</div>
                     <div className="truncate text-[12px] text-[#71717a]">
-                      {activeBrandDna ? `当前锁定：${activeBrandDna.brandName}` : '抽取或切换品牌 KV 规范'}
+                      {activeBrandDna ? `当前锁定：${activeBrandDna.brandName}` : '切换或提取品牌 KV 规范'}
                     </div>
                   </div>
                 </button>
+
+                {onEditActiveBrandDna && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      onEditActiveBrandDna();
+                    }}
+                    className="flex w-full items-center gap-3 rounded-xl bg-[#eff6ff]/70 px-3.5 py-2 text-left text-[13px] text-[#1d4ed8] hover:bg-[#dbeafe]"
+                  >
+                    <Pencil className="h-3.5 w-3.5 shrink-0 text-[#2563eb]" />
+                    <div className="min-w-0">
+                      <div className="font-semibold">编辑当前品牌 DNA 参数</div>
+                      <div className="truncate text-[11.5px] text-[#3b82f6]">
+                        上传品牌 Logo · 固定模特 · 包装盒 · 专属规则
+                      </div>
+                    </div>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -251,13 +261,47 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <Plus className="h-4 w-4 shrink-0 text-[#52525b]" />
                   <span>新建空白电商项目</span>
                 </button>
+
+                {onOpenUpdateModal && (
+                  <>
+                    <div className="my-1 h-px bg-[#f1f5f9]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsMenuOpen(false);
+                        onOpenUpdateModal();
+                      }}
+                      className="flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-[13.5px] text-[#18181b] hover:bg-[#f3f5f8]"
+                    >
+                      <div className="flex items-center gap-3">
+                        <CloudDownload className="h-4 w-4 shrink-0 text-[#2563eb]" />
+                        <div>
+                          <div className="font-semibold">检查远程更新</div>
+                          <div className="text-[12px] text-[#71717a]">
+                            v{updaterStatus?.currentVersion ?? '1.3.0'} ·{' '}
+                            {updaterStatus?.readyToRestart
+                              ? '新版本已就绪，点此重启'
+                              : updaterStatus?.updateAvailable
+                                ? `有新版本 v${updaterStatus.remoteManifest?.version}`
+                                : updaterStatus?.autoUpdateEnabled !== false
+                                  ? '已开启自动热更新'
+                                  : '手动检查更新'}
+                          </div>
+                        </div>
+                      </div>
+                      {(updaterStatus?.readyToRestart || updaterStatus?.updateAvailable) && (
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#10b981]" />
+                      )}
+                    </button>
+                  </>
+                )}
               </div>
             </>
           )}
         </div>
       </div>
 
-      {/* Center: Clean 3-Mode Segmented Switcher */}
+      {/* Center: Clean 3-Page Top Navigation (Flow | E-Commerce Studio | Projects & Assets) */}
       <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
         <div
           className="flex items-center rounded-full border border-[#e5e7eb] bg-[#f3f5f8] p-1"
@@ -282,67 +326,69 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span>灵感瀑布流</span>
           </button>
 
+          {(() => {
+            const inEcommerceStudio =
+              canvaViewMode === 'suite_grid' ||
+              canvaViewMode === 'single' ||
+              canvaViewMode === 'detail_html';
+            return (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={inEcommerceStudio}
+                onClick={() => setCanvaViewMode('suite_grid')}
+                className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13.5px] font-semibold transition-all ${
+                  inEcommerceStudio
+                    ? 'bg-white text-[#18181b] shadow-xs'
+                    : 'text-[#52525b] hover:text-[#18181b]'
+                }`}
+              >
+                <LayoutGrid
+                  className={`h-4 w-4 shrink-0 ${
+                    inEcommerceStudio ? 'text-[#2563eb]' : 'text-[#71717a]'
+                  }`}
+                />
+                <span>电商工坊{suitePages.length > 0 ? ` (${suitePages.length})` : ''}</span>
+                {detailStreaming ? (
+                  <span className="h-2 w-2 animate-ping rounded-full bg-[#34d399]" />
+                ) : hasDetailPage && inEcommerceStudio ? (
+                  <span
+                    title="当前商品已配套 6 屏详情页"
+                    className="h-2 w-2 rounded-full bg-[#10b981]"
+                  />
+                ) : null}
+              </button>
+            );
+          })()}
+
           <button
             type="button"
             role="tab"
-            aria-selected={canvaViewMode === 'suite_grid'}
-            onClick={() => setCanvaViewMode('suite_grid')}
+            aria-selected={canvaViewMode === 'projects_assets'}
+            onClick={() => onOpenProjectsModal(projectsCount > 0 ? 'projects' : 'assets')}
             className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13.5px] font-semibold transition-all ${
-              canvaViewMode === 'suite_grid'
+              canvaViewMode === 'projects_assets'
                 ? 'bg-white text-[#18181b] shadow-xs'
                 : 'text-[#52525b] hover:text-[#18181b]'
             }`}
           >
-            <LayoutGrid
+            <FolderOpen
               className={`h-4 w-4 shrink-0 ${
-                canvaViewMode === 'suite_grid' ? 'text-[#2563eb]' : 'text-[#71717a]'
+                canvaViewMode === 'projects_assets' ? 'text-[#2563eb]' : 'text-[#71717a]'
               }`}
             />
-            <span>电商主图{suitePages.length > 0 ? ` (${suitePages.length})` : ''}</span>
-          </button>
-
-          {suitePages.length > 0 && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={canvaViewMode === 'single'}
-              onClick={() => setCanvaViewMode('single')}
-              className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13.5px] font-semibold transition-all ${
-                canvaViewMode === 'single'
-                  ? 'bg-white text-[#18181b] shadow-xs'
-                  : 'text-[#52525b] hover:text-[#18181b]'
-              }`}
-            >
-              <Layers className="h-4 w-4 shrink-0 text-[#2563eb]" />
-              <span>单张精修</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={canvaViewMode === 'detail_html'}
-            onClick={() => {
-              if (onOpenDetailTab) onOpenDetailTab();
-              else setCanvaViewMode('detail_html');
-            }}
-            className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13.5px] font-semibold transition-all ${
-              canvaViewMode === 'detail_html'
-                ? 'bg-[#18181b] text-white shadow-xs'
-                : 'text-[#52525b] hover:text-[#18181b]'
-            }`}
-          >
-            <Code2
-              className={`h-4 w-4 shrink-0 ${
-                canvaViewMode === 'detail_html' ? 'text-[#60a5fa]' : 'text-[#2563eb]'
-              }`}
-            />
-            <span>详情页</span>
-            {detailStreaming ? (
-              <span className="h-2 w-2 animate-ping rounded-full bg-[#34d399]" />
-            ) : hasDetailPage ? (
-              <span className="h-2 w-2 rounded-full bg-[#10b981]" />
-            ) : null}
+            <span>项目与资产</span>
+            {projectsCount + totalAssets > 0 && (
+              <span
+                className={`rounded-full px-1.5 py-0 font-mono text-[11.5px] ${
+                  canvaViewMode === 'projects_assets'
+                    ? 'bg-[#eff6ff] text-[#1d4ed8]'
+                    : 'bg-white/80 text-[#64748b]'
+                }`}
+              >
+                {projectsCount > 0 ? projectsCount : totalAssets}
+              </span>
+            )}
           </button>
         </div>
 
@@ -382,6 +428,26 @@ export const TopBar: React.FC<TopBarProps> = ({
           >
             <ShieldCheck className="h-4 w-4 text-[#10b981]" />
             <span>核验</span>
+          </button>
+        )}
+
+        {(updaterStatus?.readyToRestart || updaterStatus?.updateAvailable) && onOpenUpdateModal && (
+          <button
+            type="button"
+            onClick={onOpenUpdateModal}
+            title="点击查看远程热更新详情"
+            className={`flex h-9 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-semibold transition-all ${
+              updaterStatus.readyToRestart
+                ? 'border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d] hover:border-[#16a34a]'
+                : 'border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8] hover:border-[#2563eb]'
+            }`}
+          >
+            <CloudDownload className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {updaterStatus.readyToRestart
+                ? '更新就绪 · 重启'
+                : `新版本 v${updaterStatus.remoteManifest?.version ?? ''}`}
+            </span>
           </button>
         )}
 

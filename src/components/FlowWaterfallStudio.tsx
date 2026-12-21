@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
+  Box,
   Check,
   Copy,
   Download,
@@ -34,6 +35,7 @@ interface FlowWaterfallStudioProps {
   onAssetsCreated: (created: WorkspaceAssetItem[]) => void;
   onAssetDeleted: (assetId: string) => void;
   onSendToSingleEditor: (imageUrl: string, title: string) => void;
+  onOpenDirector3D?: (imageUrl: string, title: string) => void;
   onPromoteToEcommerceSuite: (imageUrl: string, title: string) => void;
   onSwitchToEcommerceMode: () => void;
   onOpenAccountModal: () => void;
@@ -153,6 +155,7 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
   onAssetsCreated,
   onAssetDeleted,
   onSendToSingleEditor,
+  onOpenDirector3D,
   onPromoteToEcommerceSuite,
   onSwitchToEcommerceMode,
   onOpenAccountModal,
@@ -509,14 +512,26 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
                         </button>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => triggerDownload(asset.localUrl, asset.fileName)}
-                        title="下载高清原图"
-                        className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-full bg-white/95 text-[#18181b] hover:bg-white"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        {onOpenDirector3D && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenDirector3D(asset.localUrl, asset.title)}
+                            title="3D 导演台（机位 + 棚拍打光）"
+                            className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-full bg-white/95 text-[#2563eb] hover:bg-white"
+                          >
+                            <Box className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => triggerDownload(asset.localUrl, asset.fileName)}
+                          title="下载高清原图"
+                          className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-full bg-white/95 text-[#18181b] hover:bg-white"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -887,6 +902,20 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
               </div>
 
               <div className="mt-6 space-y-2.5">
+                {onOpenDirector3D && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = lightboxAsset;
+                      setLightboxAsset(null);
+                      onOpenDirector3D(target.localUrl, target.title);
+                    }}
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#2563eb] text-[14px] font-semibold text-white hover:bg-[#1d4ed8]"
+                  >
+                    <Box className="h-4 w-4" />
+                    <span>打开 3D 导演台（机位 / 棚拍打光）</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {

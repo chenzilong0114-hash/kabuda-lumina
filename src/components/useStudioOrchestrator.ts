@@ -2938,7 +2938,10 @@ export function useStudioOrchestrator(
             }),
           );
           const normalizedRefs = await Promise.all(
-            rawUrls.map((u) => normalizeUploadedImageToSquareDataUrl(u)),
+            rawUrls.map(async (u) => {
+              const sq = await normalizeUploadedImageToSquareDataUrl(u);
+              return persistImageToLocalDiskCache(sq);
+            }),
           );
           referenceImageUrls = normalizedRefs;
           rawSquareUrl = normalizedRefs[0]!;
@@ -3074,29 +3077,53 @@ export function useStudioOrchestrator(
           useStudioStore.getState().recordSpend(res.costCny);
         } catch (analyzeErr) {
           if (analyzeSignal.aborted || isAbortError(analyzeErr)) return;
-          // Offline / resilient client fallback
-          const basePreset = isSample
-            ? sampleSource.briefPreset
-            : {
-                ...createDefaultProductBrief(),
-                productName: displayLabel || '高奢真金珠宝臻品',
-              };
-          brief = {
-            ...basePreset,
-            selectedRoles: [...DEFAULT_SUITE_ROLES],
-            productCutoutUrl: cutoutDataUrl,
-            sourceImageUrl: rawSquareUrl,
-            referenceImageUrls,
-            productNormalUrl: normalMapDataUrl,
-            productDepthUrl: depthMapDataUrl,
-            productAlphaMaskUrl: alphaMaskDataUrl,
-          };
-          directorSummary = `已为您完成 **${brief.productName}** 的高精度免抠图与材质识别（已锁定 **${brief.metalLabel}** 零偏色基准）。请确认下方平台比例、视觉风格与活动价，点击金色按钮即可一键生成整套 5 张电商图：`;
-          quickReplies = [
-            '开始生成套图',
-            '换成卡地亚暖金风生成整套图',
-            '改成天猫 1:1 重新出一套',
-          ];
+          const lockedDna = activeBrandDnaRef.current ?? undefined;
+          const errText = analyzeErr instanceof Error ? analyzeErr.message : String(analyzeErr);
+          if (isSample) {
+            brief = {
+              ...sampleSource.briefPreset,
+              selectedRoles: [...DEFAULT_SUITE_ROLES],
+              productCutoutUrl: cutoutDataUrl,
+              sourceImageUrl: rawSquareUrl,
+              referenceImageUrls,
+              productNormalUrl: normalMapDataUrl,
+              productDepthUrl: depthMapDataUrl,
+              productAlphaMaskUrl: alphaMaskDataUrl,
+            };
+            directorSummary = `已加载样图 **${brief.productName}**，请确认下方风格与张数后点击一键生成套图。`;
+            quickReplies = ['开始生成套图', '切换为纯净无字模式'];
+          } else {
+            // NEVER fabricate a fake "18K 黄金钻戒" when real product recognition fails!
+            const neutralName =
+              friendlyName && friendlyName !== '商品实拍图' ? friendlyName : '待确认商品';
+            brief = {
+              ...createDefaultProductBrief(),
+              productName: neutralName,
+              industryLabel: '待确认品类',
+              metalLabel: '以实拍原图材质为准',
+              gemstoneSummary: '以实拍原图结构为准',
+              craftHighlights: [],
+              suggestedHeadline: neutralName,
+              suggestedSubhead: '请直接告诉我品名与核心卖点，或点重新识别',
+              suggestedPrice: '',
+              suggestedSellingPoints: [],
+              platform: lockedDna?.defaultPlatform ?? 'xiaohongshu_3_4',
+              selectedRoles:
+                lockedDna?.defaultShotRoles && lockedDna.defaultShotRoles.length > 0
+                  ? [...lockedDna.defaultShotRoles]
+                  : [...DEFAULT_SUITE_ROLES],
+              includeOverlayText: lockedDna?.defaultIncludeOverlayText ?? false,
+              brandDna: lockedDna,
+              productCutoutUrl: cutoutDataUrl,
+              sourceImageUrl: rawSquareUrl,
+              referenceImageUrls,
+              productNormalUrl: normalMapDataUrl,
+              productDepthUrl: depthMapDataUrl,
+              productAlphaMaskUrl: alphaMaskDataUrl,
+            };
+            directorSummary = `你的 ${referenceImageUrls?.length ?? 1} 张商品实拍图已安全保存在本地，但刚刚识图线路暂时波动（${errText.slice(0, 80)}），**我没有替你瞎猜品类**。你可以直接回复「重新识别商品」，或者一句话告诉我这是什么品（例如：黑色真皮波士顿包），我马上接着按品牌 DNA 规划出图！`;
+            quickReplies = ['重新识别这批商品图', '直接按原图和锁定品牌 DNA 开始拍主图'];
+          }
         }
 
         // Update active canvas jewelry subject preview immediately

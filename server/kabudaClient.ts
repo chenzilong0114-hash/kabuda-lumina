@@ -1141,6 +1141,21 @@ export class KabudaClient {
 
     if (Buffer.isBuffer(imageInput)) {
       buffer = imageInput;
+      // Sniff actual magic bytes so JPEG/WebP buffers from localMediaCache are NEVER mislabeled as image/png!
+      if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+        mimeType = 'image/jpeg';
+        if (safeName.endsWith('.png')) safeName = safeName.replace(/\.png$/i, '.jpg');
+        else if (!safeName.includes('.')) safeName = `${safeName}.jpg`;
+      } else if (
+        buffer.length >= 12 &&
+        buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+      ) {
+        mimeType = 'image/webp';
+        if (!safeName.includes('.')) safeName = `${safeName}.webp`;
+      } else if (!safeName.includes('.')) {
+        safeName = `${safeName}.png`;
+      }
     } else {
       const decoded = decodeDataUrl(imageInput);
       if (!decoded) return imageInput;
@@ -2512,6 +2527,36 @@ export class KabudaClient {
    * Wave 4 — Canva Product Analyzer & 5-Page E-Commerce Suite Generator
    * ========================================================================== */
 
+  /**
+   * Produces a lightweight crisp JPEG (e.g. 640px or 960px) from localMediaCache for fast VLM
+   * inspection (cuts upload + vision latency by 3x-5x without touching the full-res original!).
+   */
+  private async prepareLightweightVlmRef(rawUrl: string, targetWidth = 640): Promise<string> {
+    try {
+      let fileName = localMediaCache.extractFileNameFromUrl(rawUrl);
+      if (!fileName && rawUrl.startsWith('data:image/')) {
+        fileName = localMediaCache.persistDataUrl(rawUrl)?.fileName ?? null;
+      }
+      if (fileName) {
+        const origPath = localMediaCache.getOriginalPath(fileName);
+        if (origPath) {
+          const thumb = await localMediaCache.getOrCreateThumbnailPath(
+            origPath,
+            fileName,
+            targetWidth,
+          );
+          if (thumb.isThumb) {
+            const buf = readFileSync(thumb.filePath);
+            return `data:${thumb.mimeType};base64,${buf.toString('base64')}`;
+          }
+        }
+      }
+    } catch {
+      // Fall back safely to original URL
+    }
+    return rawUrl;
+  }
+
   public async analyzeProduct(req: AnalyzeProductRequest): Promise<AnalyzeProductResponse> {
     const t0 = performance.now();
     const routed = routeModelForTask('product_analyze', req.model);
@@ -2530,54 +2575,68 @@ export class KabudaClient {
       };
     }
 
-    try {
-      const rawRefs = (
-        req.referenceImageUrls && req.referenceImageUrls.length > 0
-          ? req.referenceImageUrls
-          : [req.imageDataUrl.trim()]
-      )
-        .map((u) => u.trim())
-        .filter(Boolean)
-        .slice(0, 5);
-      const uploadedAnalyzeRefs = await Promise.all(
-        rawRefs.map((ref, idx) => this.uploadMedia(ref, `analyze_ref_${idx}.jpg`)),
-      );
-      const hintLine = req.hintText?.trim()
-        ? `用户补充提示/文件名：${req.hintText.trim()}\n`
-        : '';
-      const targetLangCode: ContentLanguageCode =
-        req.targetLanguage ??
-        req.brandDna?.defaultLanguage ??
-        studioMemoryStore.getSnapshot().storeProfile.defaultLanguage ??
-        'zh';
-      const targetLangSpec = CONTENT_LANGUAGE_SPECS[targetLangCode] ?? CONTENT_LANGUAGE_SPECS.zh;
-      const targetLangLine =
-        targetLangCode === 'zh'
-          ? ''
-          : `【CRITICAL TARGET LANGUAGE — ${targetLangSpec.labelZh}】${targetLangSpec.promptInstructionEn} Output productName, suggestedHeadline, suggestedSubhead, suggestedPrice (with ${targetLangSpec.currencySymbol}), suggestedSellingPoints, and craftHighlights strictly in native ${targetLangSpec.shortLabel} (ZERO Simplified Chinese characters in those consumer-facing copy fields)! Only keep directorSummary & quickReplies in concise Chinese for the operator.\n`;
-      const brandDnaLine = req.brandDna
-        ? `当前店铺已锁定【品牌 DNA / KV 规范】：品牌名「${req.brandDna.brandName}」${req.brandDna.brandEnglishName ? `(${req.brandDna.brandEnglishName})` : ''}，定位「${req.brandDna.positioningTagline}」，专属场景材质与光影视觉锤「${req.brandDna.visualHammer.scenePromptDirectiveEn} | ${req.brandDna.visualHammer.lightingSignatureEn}」，文案语调「${req.brandDna.copyTone.toneZh}」，视觉禁忌「${req.brandDna.prohibitedElementsEn}」${req.brandDna.customDirectiveZh ? `，专属补充要求「${req.brandDna.customDirectiveZh}」` : ''}。请确保所有文案语调与 5 张 recommendedRoleSpecs.scenePromptEn 严格符合该品牌 KV 基因！\n`
-        : '';
+    const rawRefs = (
+      req.referenceImageUrls && req.referenceImageUrls.length > 0
+        ? req.referenceImageUrls
+        : [req.imageDataUrl.trim()]
+    )
+      .map((u) => u.trim())
+      .filter(Boolean)
+      .slice(0, 5);
 
-      const soulMainDirective = agentSoulStore.getMainPhotoSoulDirectiveEn();
-      const vlmModel = req.model?.trim() || 'gem-4-neon';
-      const completion = await this.chatCompletion({
-        model: vlmModel,
-        maxTokens: 2600,
-        temperature: 0.2,
-        timeoutMs: 80_000,
-        messages: [
-          {
-            role: 'system',
-            content: `You are the Chief All-Industry 4A E-Commerce Visual Director & Art Director Agent.
+    // Persist any raw data URLs to local disk & use lightweight 640px JPEGs (~45KB) for fast VLM analysis
+    // while keeping full-res local disk URLs in `brief.referenceImageUrls`!
+    const canonicalLocalRefs = rawRefs.map((u) => {
+      if (u.startsWith('data:image/') && !u.startsWith('data:image/svg+xml')) {
+        return localMediaCache.persistDataUrl(u)?.localUrl ?? u;
+      }
+      return u;
+    });
+    const vlmRefs = await Promise.all(
+      canonicalLocalRefs.map((ref) => this.prepareLightweightVlmRef(ref, 640)),
+    );
+    const uploadedAnalyzeRefs = await Promise.all(
+      vlmRefs.map((ref, idx) => this.uploadMedia(ref, `analyze_ref_${idx}.jpg`)),
+    );
+    const hintLine = req.hintText?.trim()
+      ? `用户补充提示/文件名：${req.hintText.trim()}\n`
+      : '';
+    const targetLangCode: ContentLanguageCode =
+      req.targetLanguage ??
+      req.brandDna?.defaultLanguage ??
+      studioMemoryStore.getSnapshot().storeProfile.defaultLanguage ??
+      'zh';
+    const targetLangSpec = CONTENT_LANGUAGE_SPECS[targetLangCode] ?? CONTENT_LANGUAGE_SPECS.zh;
+    const targetLangLine =
+      targetLangCode === 'zh'
+        ? ''
+        : `【CRITICAL TARGET LANGUAGE — ${targetLangSpec.labelZh}】${targetLangSpec.promptInstructionEn} Output productName, suggestedHeadline, suggestedSubhead, suggestedPrice (with ${targetLangSpec.currencySymbol}), suggestedSellingPoints, and craftHighlights strictly in native ${targetLangSpec.shortLabel} (ZERO Simplified Chinese characters in those consumer-facing copy fields)! Only keep directorSummary & quickReplies in concise Chinese for the operator.\n`;
+    const brandDnaLine = req.brandDna
+      ? `当前店铺已锁定【品牌 DNA / KV 规范】：品牌名「${req.brandDna.brandName}」${req.brandDna.brandEnglishName ? `(${req.brandDna.brandEnglishName})` : ''}，定位「${req.brandDna.positioningTagline}」，专属场景材质与光影视觉锤「${req.brandDna.visualHammer.scenePromptDirectiveEn} | ${req.brandDna.visualHammer.lightingSignatureEn}」，文案语调「${req.brandDna.copyTone.toneZh}」，视觉禁忌「${req.brandDna.prohibitedElementsEn}」${req.brandDna.customDirectiveZh ? `，专属补充要求「${req.brandDna.customDirectiveZh}」` : ''}。请确保所有文案语调与 5 张 recommendedRoleSpecs.scenePromptEn 严格符合该品牌 KV 基因！\n`
+      : '';
+
+    const soulMainDirective = agentSoulStore.getMainPhotoSoulDirectiveEn();
+    const requestedVlm = req.model?.trim() || 'gem-3.8-flash';
+    // Fast-first multi-model resilience: if primary model times out (e.g. gem-4-neon thinking >45s on 4 photos)
+    // or blips, seamlessly fall back to gem-3.8-flash -> gpt-5.4. NEVER silently fake a "18K gold diamond ring"!
+    const candidateModels = [
+      requestedVlm,
+      ...(requestedVlm !== 'gem-3.8-flash' ? ['gem-3.8-flash'] : []),
+      ...(requestedVlm !== 'gpt-5.4' ? ['gpt-5.4'] : []),
+    ];
+
+    const analyzeMessages: ChatCompletionMessage[] = [
+      {
+        role: 'system',
+        content: `You are the Chief All-Industry 4A E-Commerce Visual Director & Art Director Agent.
 ${soulMainDirective}
 Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skincare/cosmetics, electronics/appliances, apparel/bags/shoes, food/tea/beverage, home goods, toys, or crafts — ignoring any messy human hands, arms, casual room backgrounds, or cluttered desks) and output ONLY valid JSON matching these exact fields:
 {
-  "industryLabel": "所属行业与细分品类，如 时尚饰品 · 国风毛衣链 / 美妆护肤 · 修护精华液 / 数码家电 · 无线耳机 / 食品茶饮 · 精品礼盒",
+  "industryLabel": "所属行业与细分品类，如 时尚饰品 · 国风毛衣链 / 箱包配饰 · 真皮托特包 / 美妆护肤 · 修护精华液 / 数码家电 · 无线耳机 / 食品茶饮 · 精品礼盒",
   "productName": "精准高转化中文品名",
   "category": "ring" | "necklace" | "earring" | "bracelet" | "brooch" | "gemstone",
   "detectedMetal": "silver_925" | "platinum_950" | "gold_18k" | "gold_14k" | "rose_gold_18k" | "gold_24k",
-  "metalLabel": "核心材质与外观特征概述（全行业通用，如 磨砂玻璃瓶身+烫金滴管 / 阳极氧化铝合金外壳 / 古法花丝金+大漆主珠）",
+  "metalLabel": "核心材质与外观特征概述（全行业通用，如 哑光黑色皮革+薄荷绿拉链 / 磨砂玻璃瓶身+烫金滴管 / 古法花丝金+大漆主珠）",
   "gemstoneSummary": "产品主体结构与配色细节概述",
   "estimatedSizeMm": number,
   "craftHighlights": ["核心材质/功能/外观卖点1", "卖点2", "卖点3"],
@@ -2599,84 +2658,97 @@ Inspect ALL uploaded multi-angle product photos (whether fashion/jewelry, skinca
   "directorSummary": "亲切专业的大白话中文产品分析与套图企划建议：告诉客户识别到了什么品类与核心特征，为什么推荐这 5 类电商图，并请客户确认/补充平台、风格、主打文案和到手价",
   "quickReplies": ["直接按推荐方案出 5 张套图", "上身/使用场景图我要简洁自然风", "把价格改成 ¥199"]
 }`,
-          },
+      },
+      {
+        role: 'user',
+        content: [
+          ...uploadedAnalyzeRefs.map((dataUri) => ({
+            type: 'image_url' as const,
+            image_url: { url: dataUri },
+          })),
           {
-            role: 'user',
-            content: [
-              ...uploadedAnalyzeRefs.map((dataUri) => ({
-                type: 'image_url' as const,
-                image_url: { url: dataUri },
-              })),
-              {
-                type: 'text',
-                text: `${hintLine}${targetLangLine}${brandDnaLine}共上传 ${rawRefs.length} 张同款商品实拍图。请自动识别所属行业与产品结构特征（忽略手掌/手臂/杂乱桌面或居家背景），为该品类量身规划 5 张高转化电商图类型并整理待确认需求，只输出纯 JSON。`,
-              },
-            ],
+            type: 'text',
+            text: `${hintLine}${targetLangLine}${brandDnaLine}共上传 ${rawRefs.length} 张同款商品实拍图。请自动识别所属行业与产品结构特征（忽略手掌/手臂/杂乱桌面或居家背景），为该品类量身规划 5 张高转化电商图类型并整理待确认需求，只输出纯 JSON。`,
           },
         ],
-      });
+      },
+    ];
 
-      const parsed = JSON.parse(stripCodeFences(completion.text)) as Record<string, unknown>;
-      const merged = mergeLiveVlmProductAnalysis(parsed, req);
-      if (typeof parsed.visualIdentityAnchor === 'string' && parsed.visualIdentityAnchor.trim()) {
-        merged.brief.visualIdentityAnchor = parsed.visualIdentityAnchor.trim();
-      }
-      if (typeof parsed.industryLabel === 'string' && parsed.industryLabel.trim()) {
-        merged.brief.industryLabel = parsed.industryLabel.trim();
-      }
-      if (parsed.recommendedRoleSpecs && typeof parsed.recommendedRoleSpecs === 'object') {
-        merged.brief.recommendedRoleSpecs =
-          parsed.recommendedRoleSpecs as ProductAnalysisBrief['recommendedRoleSpecs'];
-      }
-      if (
-        typeof parsed.wearingReferenceIndex === 'number' &&
-        Number.isInteger(parsed.wearingReferenceIndex) &&
-        parsed.wearingReferenceIndex >= 0 &&
-        parsed.wearingReferenceIndex < rawRefs.length
-      ) {
-        merged.brief.wearingReferenceIndex = parsed.wearingReferenceIndex;
-      } else {
-        merged.brief.wearingReferenceIndex = null;
-      }
-      if (typeof parsed.hasGreenDominantColor === 'boolean') {
-        merged.brief.hasGreenDominantColor = parsed.hasGreenDominantColor;
-      }
-      if (req.brandDna) {
-        merged.brief.brandDna = req.brandDna;
-      }
-      merged.brief.targetLanguage = targetLangCode;
-      merged.brief.referenceImageUrls = rawRefs;
+    let lastErr: unknown = null;
+    for (let i = 0; i < candidateModels.length; i++) {
+      const modelTry = candidateModels[i]!;
+      const timeoutTry = i === 0 && modelTry === 'gem-4-neon' ? 45_000 : 40_000;
+      try {
+        const completion = await this.chatCompletion({
+          model: modelTry,
+          maxTokens: 6144,
+          temperature: 0.2,
+          timeoutMs: timeoutTry,
+          messages: analyzeMessages,
+        });
+        const parsed = JSON.parse(stripCodeFences(completion.text)) as Record<string, unknown>;
+        const merged = mergeLiveVlmProductAnalysis(parsed, req);
+        if (typeof parsed.visualIdentityAnchor === 'string' && parsed.visualIdentityAnchor.trim()) {
+          merged.brief.visualIdentityAnchor = parsed.visualIdentityAnchor.trim();
+        }
+        if (typeof parsed.industryLabel === 'string' && parsed.industryLabel.trim()) {
+          merged.brief.industryLabel = parsed.industryLabel.trim();
+        }
+        if (parsed.recommendedRoleSpecs && typeof parsed.recommendedRoleSpecs === 'object') {
+          merged.brief.recommendedRoleSpecs =
+            parsed.recommendedRoleSpecs as ProductAnalysisBrief['recommendedRoleSpecs'];
+        }
+        if (
+          typeof parsed.wearingReferenceIndex === 'number' &&
+          Number.isInteger(parsed.wearingReferenceIndex) &&
+          parsed.wearingReferenceIndex >= 0 &&
+          parsed.wearingReferenceIndex < canonicalLocalRefs.length
+        ) {
+          merged.brief.wearingReferenceIndex = parsed.wearingReferenceIndex;
+        } else {
+          merged.brief.wearingReferenceIndex = null;
+        }
+        if (typeof parsed.hasGreenDominantColor === 'boolean') {
+          merged.brief.hasGreenDominantColor = parsed.hasGreenDominantColor;
+        }
+        if (req.brandDna) {
+          merged.brief.brandDna = req.brandDna;
+        }
+        merged.brief.targetLanguage = targetLangCode;
+        merged.brief.referenceImageUrls = canonicalLocalRefs;
 
-      return {
-        ok: true,
-        mode: 'live',
-        model: vlmModel,
-        brief: merged.brief,
-        directorSummary: merged.directorSummary,
-        quickReplies: merged.quickReplies,
-        costCny: completion.costCny,
-        latencySec: completion.latencySec,
-      };
-    } catch (err) {
-      if (
-        err instanceof KabudaUpstreamError &&
-        (err.code === 'KABUDA_INSUFFICIENT_QUOTA' || err.status === 401 || err.status === 403)
-      ) {
-        throw err;
+        return {
+          ok: true,
+          mode: 'live',
+          model: modelTry,
+          brief: merged.brief,
+          directorSummary: merged.directorSummary,
+          quickReplies: merged.quickReplies,
+          costCny: completion.costCny,
+          latencySec: completion.latencySec,
+        };
+      } catch (err) {
+        lastErr = err;
+        if (
+          err instanceof KabudaUpstreamError &&
+          (err.code === 'KABUDA_INSUFFICIENT_QUOTA' || err.status === 401 || err.status === 403)
+        ) {
+          throw err;
+        }
+        console.warn(
+          `[analyzeProduct] model ${modelTry} failed (${err instanceof Error ? err.message : err}), trying next fallback...`,
+        );
       }
-      console.warn('[analyzeProduct] live fallback:', err instanceof Error ? err.message : err);
-      const mock = buildContextAwareMockProductAnalysis(req);
-      return {
-        ok: true,
-        mode: 'mock',
-        model: routed.modelId,
-        brief: mock.brief,
-        directorSummary: mock.directorSummary,
-        quickReplies: mock.quickReplies,
-        costCny: 0,
-        latencySec: Number(((performance.now() - t0) / 1000).toFixed(2)),
-      };
     }
+
+    // NEVER silently fabricate a fake "18K 黄金四爪星耀钻戒" when real live recognition failed!
+    throw lastErr instanceof Error
+      ? lastErr
+      : new KabudaUpstreamError(
+          '商品视觉识图暂时超时或线路抖动，请重试或切换更快的识别模型（如 gem-3.8-flash）',
+          504,
+          'PRODUCT_ANALYZE_FAILED',
+        );
   }
 
   /**
@@ -4050,7 +4122,7 @@ Output ONLY pure JSON:
       try {
         completion = await this.chatCompletion({
           model: vlmModel,
-          maxTokens: 3200,
+          maxTokens: 6144,
           temperature: 0.2,
           timeoutMs: 95_000,
           messages: extractMessages,
@@ -4063,7 +4135,7 @@ Output ONLY pure JSON:
         usedModel = fallbackModel;
         completion = await this.chatCompletion({
           model: fallbackModel,
-          maxTokens: 3200,
+          maxTokens: 6144,
           temperature: 0.2,
           timeoutMs: 75_000,
           messages: extractMessages,

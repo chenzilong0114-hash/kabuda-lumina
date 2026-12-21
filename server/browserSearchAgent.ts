@@ -792,7 +792,7 @@ export async function runBrowserAndSearchTask(
       try {
         completion = await kabudaClient.chatCompletion({
           model: vlmModel,
-          maxTokens: 3800,
+          maxTokens: 6144,
           temperature: 0.2,
           timeoutMs: 95_000,
           messages: browserMessages,
@@ -804,7 +804,7 @@ export async function runBrowserAndSearchTask(
         );
         completion = await kabudaClient.chatCompletion({
           model: fbModel,
-          maxTokens: 3800,
+          maxTokens: 6144,
           temperature: 0.2,
           timeoutMs: 75_000,
           messages: browserMessages,

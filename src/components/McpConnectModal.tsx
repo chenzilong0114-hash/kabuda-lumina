@@ -397,7 +397,7 @@ http_headers = { Authorization = "Bearer ${token}" }
           {/* 15 Exposed MCP Tools Summary */}
           <div className="rounded-2xl border border-[#e5e7eb] bg-[#f8f9fb] p-4">
             <div className="text-[13.5px] font-bold text-[#18181b]">
-              已开放 15 个 MCP 工具（全自动 Harness 闭环 + 本地电商记忆 + 飞书回填）
+              已开放 15 个 MCP 工具（全自动出图质检 + 店铺长期记忆 + 飞书回填）
             </div>
             <div className="mt-2.5 flex flex-wrap gap-2">
               {[

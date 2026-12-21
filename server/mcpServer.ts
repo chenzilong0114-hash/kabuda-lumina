@@ -36,10 +36,10 @@ import { workspaceAssetStore } from './workspaceAssetStore';
 const MCP_PROTOCOL_VERSION = '2025-03-26';
 const SERVER_INFO = {
   name: 'kabuda-lumina',
-  version: '1.2.0',
+  version: '1.2.1',
 };
 
-export const KABUDA_LUMINA_MCP_RULES = `# Kabuda Lumina MCP 操作与飞书/智能体联调规范 (v1.1.0)
+export const KABUDA_LUMINA_MCP_RULES = `# Kabuda Lumina MCP 操作与飞书/智能体联调规范 (v1.2.1)
 
 1. **核心定位（AI 视觉创作与资产载体）**
    - Kabuda Lumina 既支持自由单图/多图瀑布流创作（类似 Google Flow），也支持全行业电商 5 张主图套图与 6 屏满幅详情页。
@@ -727,7 +727,7 @@ export function createLuminaMcpRouter(options: CreateMcpRouterOptions): Router {
     {
       name: 'run_autonomous_mission',
       description:
-        '【推荐·全自动电商视觉 Harness 闭环引擎】只需发一句完整目标（如“拆解观夏风格，给这个商品做3张主图并自动质检修复，再出6屏详情页”），Lumina 会在内部自动规划多步任务、载入本机店铺长期记忆、循环执行生图与 VLM 视觉打分、不合格自动重绘修复并控制人民币预算上限，直到验收交付才返回全部成片路径与公网回填直链！',
+        '【推荐·全自动电商视觉闭环引擎】只需发一句完整目标（如“拆解观夏风格，给这个商品做3张主图并自动质检修复，再出6屏详情页”），Lumina 会在内部自动规划多步任务、载入本机店铺长期记忆、循环执行生图与视觉打分、不合格自动重绘修复并控制人民币预算上限，直到验收交付才返回全部成片路径与公网回填直链！',
       inputSchema: {
         type: 'object',
         properties: {
@@ -772,7 +772,7 @@ export function createLuminaMcpRouter(options: CreateMcpRouterOptions): Router {
           callerLabel:
             typeof args.callerLabel === 'string' && args.callerLabel.trim()
               ? args.callerLabel.trim()
-              : 'MCP Harness',
+              : 'MCP 智能体',
           returnPublicUrls: args.returnPublicUrls !== false,
           context: {
             referenceImageUrls: refs,
@@ -795,7 +795,7 @@ export function createLuminaMcpRouter(options: CreateMcpRouterOptions): Router {
     {
       name: 'get_mission_status',
       description:
-        '查询指定闭环 Harness 任务的执行进度、验收得分与交付成片；若任务处于暂停等待补充（paused_for_user），也可传入 resumeReply / uploadedImages / addBudgetCny 直接从断点继续跑完。',
+        '查询指定全自动视觉任务的执行进度、验收得分与交付成片；若任务处于等待补充状态（paused_for_user），也可传入 resumeReply / uploadedImages / addBudgetCny 直接继续完成。',
       inputSchema: {
         type: 'object',
         properties: {

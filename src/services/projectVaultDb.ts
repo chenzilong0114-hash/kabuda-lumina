@@ -28,9 +28,11 @@ export interface SavedStudioProject {
 }
 
 export type MediaAssetKind =
-  | 'uploaded_product'
+  | 'flow_single'
+  | 'mcp_remote'
   | 'generated_suite'
   | 'detail_slice'
+  | 'uploaded_product'
   | 'chat_underlay'
   | 'brand_kv';
 

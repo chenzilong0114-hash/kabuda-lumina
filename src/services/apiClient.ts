@@ -467,7 +467,7 @@ export interface RegenerateSinglePageResponse {
 export interface SplitJewelryLayerRequest {
   currentPageImageUrl: string;
   brief: ProductAnalysisBrief;
-  aspectRatio?: '1:1' | '3:4' | '9:16';
+  aspectRatio?: '1:1' | '3:4' | '4:3' | '9:16' | '16:9';
   needIsolatedProduct?: boolean;
 }
 
@@ -492,7 +492,7 @@ export interface ReblendResizedJewelryRequest {
   compositeGuideImageUrl: string;
   brief: ProductAnalysisBrief;
   role?: SuiteRole;
-  aspectRatio?: '1:1' | '3:4' | '9:16';
+  aspectRatio?: '1:1' | '3:4' | '4:3' | '9:16' | '16:9';
   /** Explicit user-chosen scale percentage relative to the original split product (e.g. 65 means 65% of original). */
   scalePercent?: number;
   userNote?: string;
@@ -519,7 +519,7 @@ export interface InpaintLocalRegionRequest {
   includeProductRefs?: boolean;
   /** Optional 1–3 custom reference images attached specifically for this region edit (e.g. brand logo, prop, pattern, label). */
   customReferenceImageUrls?: string[];
-  aspectRatio?: '1:1' | '3:4' | '9:16';
+  aspectRatio?: '1:1' | '3:4' | '4:3' | '9:16' | '16:9';
 }
 
 export interface InpaintLocalRegionResponse {
@@ -570,7 +570,7 @@ export interface AgentChatResponse {
   generateChatImage?: {
     prompt: string;
     labelZh?: string;
-    aspectRatio?: '1:1' | '3:4' | '9:16';
+    aspectRatio?: '1:1' | '3:4' | '4:3' | '9:16' | '16:9';
     useProductRefs?: boolean;
   };
   /** Real-time web search, Taobao/brand link visual deconstruction, or live user-browser operation! */

@@ -37,31 +37,31 @@ const STATUS_BADGE: Record<
   { label: string; cls: string; spinning?: boolean }
 > = {
   planning: {
-    label: '规划闭环中',
+    label: '智能规划中',
     cls: 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]',
     spinning: true,
   },
   running: {
-    label: '自主执行中',
+    label: 'AI 执行中',
     cls: 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]',
     spinning: true,
   },
   verifying: {
-    label: '视觉质检验收中',
+    label: '视觉质检中',
     cls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
     spinning: true,
   },
   repairing: {
-    label: '不达标·自动重绘修复',
+    label: '自动优化重绘',
     cls: 'bg-amber-50 text-amber-800 border-amber-200',
     spinning: true,
   },
   paused_for_user: {
-    label: '等待你的确认',
+    label: '待补充',
     cls: 'bg-amber-50 text-amber-800 border-amber-300',
   },
   completed: {
-    label: '已验收交付',
+    label: '已完成交付',
     cls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   },
   failed: {
@@ -174,7 +174,7 @@ export const AgentHarnessCard: React.FC<AgentHarnessCardProps> = ({
               className="inline-flex items-center gap-1 rounded-full border border-[#e5e7eb] bg-white px-2.5 py-0.5 font-medium text-[#27272a] hover:border-[#2563eb]"
             >
               <Brain className="h-3.5 w-3.5 text-[#2563eb]" />
-              <span>已载入 {run.recalledMemoryCount ?? 0} 条店铺记忆</span>
+              <span>已参考 {run.recalledMemoryCount ?? 0} 条店铺记忆</span>
             </button>
             {(run.newlyLearnedMemories?.length ?? 0) > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700">
@@ -324,7 +324,7 @@ export const AgentHarnessCard: React.FC<AgentHarnessCardProps> = ({
         {run.status === 'paused_for_user' && (
           <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-3.5">
             <div className="text-[13.5px] font-bold text-amber-900">
-              断点暂停 · 需要你的配合即可自动跑完剩余步骤
+              需要补充一点信息，补完后我继续自动完成
             </div>
             <p className="mt-1 text-[13px] leading-relaxed text-amber-800">
               {run.pauseReasonZh}
@@ -358,7 +358,7 @@ export const AgentHarnessCard: React.FC<AgentHarnessCardProps> = ({
                   ) : (
                     <Upload className="h-4 w-4 text-[#60a5fa]" />
                   )}
-                  <span>上传 1~6 张商品实拍图并从断点续跑</span>
+                  <span>上传 1~6 张商品实拍图继续制作</span>
                 </button>
               )}
 

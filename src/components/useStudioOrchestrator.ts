@@ -123,9 +123,11 @@ function buildCurrentProjectRecord(
   const state = useStudioStore.getState();
   const hasSuite = state.suitePages.length > 0;
   const hasBrief = state.productBrief !== null;
-  const hasChat = state.chatMessages.length > 0;
-  const hasDetail = Boolean(detailPage?.html);
-  if (!hasSuite && !hasBrief && !hasChat && !hasDetail) {
+  const hasMeaningfulChat = state.chatMessages.some((m) =>
+    Boolean(m.generatedImage?.imageUrl || m.harnessRun || m.browserResearch || m.detailIntake),
+  );
+  const hasDetail = Boolean(detailPage?.html || detailPage?.sections?.length);
+  if (!hasSuite && !hasBrief && !hasMeaningfulChat && !hasDetail) {
     return null;
   }
 
@@ -3297,12 +3299,17 @@ export function useStudioOrchestrator(
         return;
       }
 
-      const aspectRatio: '1:1' | '3:4' | '9:16' =
-        curDoc.height > curDoc.width * 1.5
-          ? '9:16'
-          : curDoc.height > curDoc.width * 1.1
-            ? '3:4'
-            : '1:1';
+      const ratio = curDoc.width / Math.max(1, curDoc.height);
+      const aspectRatio: '1:1' | '3:4' | '4:3' | '9:16' | '16:9' =
+        ratio >= 1.55
+          ? '16:9'
+          : ratio >= 1.15
+            ? '4:3'
+            : ratio <= 0.65
+              ? '9:16'
+              : ratio <= 0.88
+                ? '3:4'
+                : '1:1';
 
       store.setProcessing(
         true,
@@ -3408,12 +3415,17 @@ export function useStudioOrchestrator(
       const store = useStudioStore.getState();
       const curDoc = store.document;
       const brief = store.productBrief ?? createDefaultProductBrief();
-      const aspectRatio: '1:1' | '3:4' | '9:16' =
-        curDoc.height > curDoc.width * 1.5
-          ? '9:16'
-          : curDoc.height > curDoc.width * 1.1
-            ? '3:4'
-            : '1:1';
+      const ratio = curDoc.width / Math.max(1, curDoc.height);
+      const aspectRatio: '1:1' | '3:4' | '4:3' | '9:16' | '16:9' =
+        ratio >= 1.55
+          ? '16:9'
+          : ratio >= 1.15
+            ? '4:3'
+            : ratio <= 0.65
+              ? '9:16'
+              : ratio <= 0.88
+                ? '3:4'
+                : '1:1';
 
       const w = Math.round(splitSession.baseW * splitSession.scale);
       const h = Math.round(splitSession.baseH * splitSession.scale);
@@ -3584,12 +3596,17 @@ export function useStudioOrchestrator(
         return false;
       }
 
-      const aspectRatio: '1:1' | '3:4' | '9:16' =
-        curDoc.height > curDoc.width * 1.5
-          ? '9:16'
-          : curDoc.height > curDoc.width * 1.1
-            ? '3:4'
-            : '1:1';
+      const ratio = curDoc.width / Math.max(1, curDoc.height);
+      const aspectRatio: '1:1' | '3:4' | '4:3' | '9:16' | '16:9' =
+        ratio >= 1.55
+          ? '16:9'
+          : ratio >= 1.15
+            ? '4:3'
+            : ratio <= 0.65
+              ? '9:16'
+              : ratio <= 0.88
+                ? '3:4'
+                : '1:1';
 
       store.setProcessing(true, '正在只针对您圈出的局部区域重新生成（圈外画面 100% 锁定不动）...');
       try {
@@ -3604,14 +3621,13 @@ export function useStudioOrchestrator(
           aspectRatio,
         });
 
-        // Pixel-lock outside the user's drawn region via feathered mask compositing!
+        // Deep seamless fusion compositing: 100% opaque AI pixels inside selection + expanded shadow halo + C¹ cosine feather + outer WB sync
         const patchedDataUrl = await compositeFeatheredRegionPatch({
           cleanBaseDataUrl: guides.cleanBaseDataUrl,
           regeneratedFullFrameUrl: res.regeneratedFullFrameUrl,
           docWidth: curDoc.width,
           docHeight: curDoc.height,
           maskCanvas,
-          featherPx: 16,
         });
 
         const pageIdx = useStudioStore.getState().activePageIndex;
@@ -4533,9 +4549,9 @@ export function useStudioOrchestrator(
             void refreshGatewayStatus(true);
             void refreshStudioMemory();
             if (payload.type === 'run_completed') {
-              pushToast('success', '闭环 Harness 任务已全部验收交付', payload.run?.finalSummaryZh);
+              pushToast('success', 'AI 任务已全部验收完成', payload.run?.finalSummaryZh);
             } else if (payload.type === 'run_failed') {
-              pushToast('error', '闭环任务遇到异常', payload.run?.error);
+              pushToast('error', '任务执行遇到异常', payload.run?.error);
             }
           }
         } catch {
@@ -4583,7 +4599,7 @@ export function useStudioOrchestrator(
         const msgId = store.appendChatMessage({
           role: 'assistant',
           kind: 'harness_run',
-          content: res.run.activeLabelZh || '已启动闭环 Harness 执行...',
+          content: res.run.activeLabelZh || '已启动全自动执行流程...',
           harnessRunId: res.run.id,
           harnessRun: res.run,
         });
@@ -4797,12 +4813,16 @@ export function useStudioOrchestrator(
         content: text,
       });
 
-      // Route to Autonomous Visual Agent Harness when Harness mode is ON and message is not a ¥0 micro-canvas tweak
+      // Route to autonomous closed-loop engine for creation, e-commerce, research, or memory tasks;
+      // keep short greetings / pure Q&A and ¥0 canvas micro-edits instant in lightweight chat mode!
       const isMicroCanvasEdit =
         /^(?:撤销|重做|放大|缩小|居中)$|(?:把|将).{0,12}(?:字号|字体|文字|价格|标题|颜色|透明度|位置|亮度|对比度).{0,12}(?:改成|调大|调小|换成|左移|右移|上移|下移)/i.test(
           text,
         );
-      if (harnessModeEnabled && !isMicroCanvasEdit) {
+      const isSmallTalkOrQuestion =
+        text.length <= 16 &&
+        /^(?:你好|哈喽|嗨|在吗|你是谁|怎么用|有什么功能|谢谢|好的|ok|hi|hello)/i.test(text);
+      if (harnessModeEnabled && !isMicroCanvasEdit && !isSmallTalkOrQuestion) {
         await launchHarnessMissionInternal(text, true);
         return;
       }
@@ -4814,7 +4834,11 @@ export function useStudioOrchestrator(
           .map((m) => ({ role: m.role, content: m.content }));
         const pagesOverview = store.getPagesOverview();
         const allPageSnapshots = store.getAllAgentPageSnapshots();
-        const documentSnapshot = store.getAgentDocumentSnapshot();
+        const rawSnapshot = store.getAgentDocumentSnapshot();
+        const documentSnapshot =
+          allPageSnapshots.length === 0 && !store.productBrief
+            ? { ...rawSnapshot, name: '空白画布', layers: [] }
+            : rawSnapshot;
 
         let res: AgentChatResponse;
         try {
@@ -4914,7 +4938,7 @@ export function useStudioOrchestrator(
         if (res.generateChatImage) {
           const reqSpec = res.generateChatImage;
           const curBrief = useStudioStore.getState().productBrief;
-          const ratio: '1:1' | '3:4' | '9:16' =
+          const ratio: '1:1' | '3:4' | '4:3' | '9:16' | '16:9' =
             reqSpec.aspectRatio ??
             (curBrief?.platform === 'douyin_9_16'
               ? '9:16'

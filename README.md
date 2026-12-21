@@ -1,14 +1,14 @@
-# Kabuda AI · Lumina 视觉工坊 (v1.2.0)
+# Kabuda AI · Lumina 视觉工坊 (v1.2.1)
 
-**Kabuda Lumina** 是专为 **Kabuda AI（New API）多模态算力网关** 打造的开源 **AI 电商视觉 Agent Harness 与创作工坊**（**macOS & Windows 双端原生桌面应用 + Web 工作台 + 本地长期记忆 + 无状态自愈 MCP · MIT 开源 · 零广告**）。
+**Kabuda Lumina** 是专为 **Kabuda AI（New API）多模态算力网关** 打造的开源 **AI 电商视觉智能体与创作工坊**（**macOS & Windows 双端原生桌面应用 + Web 工作台 + 本地长期记忆 + 无状态自愈 MCP · MIT 开源 · 零广告**）。
 
-与姊妹产品 [Kabuda Canvas（卡布达画布）](https://github.com/chenzilong0114-hash/kabuda-canvas) 保持 **100% 统一 Kabuda AI 品牌视觉与基因**：Canvas 专注视频与漫剧无限画布，**Lumina 专注「闭环自检 Visual Agent Harness + 本机电商长期记忆 + Flow 瀑布流单图创作 + 5 张电商主图套图 & 6 屏详情页 + 飞书/OpenClaw/DSH/Codex 免断连 MCP」**。
+与姊妹产品 [Kabuda Canvas（卡布达画布）](https://github.com/chenzilong0114-hash/kabuda-canvas) 保持 **100% 统一 Kabuda AI 品牌视觉与基因**：Canvas 专注视频与漫剧无限画布，**Lumina 专注「全自动电商视觉闭环 + 本机店铺长期记忆 + Flow 瀑布流单图创作 + 5 张电商主图套图 & 6 屏详情页 + 飞书/OpenClaw/DSH/Codex 免断连 MCP」**。
 
 ---
 
 ## 核心能力
 
-- **自主闭环 Visual Agent Harness（不半路停下 · 自动验收修复）**：发一句完整电商需求，服务端自主拆解多步任务树（品牌 DNA 拆解 → 跨行业识品 → 批量生图/套图 → VLM 视觉打分验收 → **低于及格线自动诊断缺陷并重绘修复** → 6 屏详情页与切片交付），内置人民币预算护栏与 Human-in-the-Loop 断点续跑。
+- **全自动电商视觉闭环（不半路停下 · 自动验收修复）**：发一句完整电商需求，服务端自主拆解多步任务树（品牌 DNA 拆解 → 跨行业识品 → 批量生图/套图 → 视觉打分验收 → **低于及格线自动诊断缺陷并重绘修复** → 6 屏详情页与切片交付），内置人民币预算护栏与无缝补充续跑。
 - **本机持久化电商长期记忆库（`~/.kabuda-lumina/memory/studio-memory.json`）**：记住你的店铺长期档案、审美偏好、严格红线（如“饰品上身宁小勿大、禁止廉价红贴纸”）、历史 SKU 交付经验，并在每次质检修复后**自动沉淀防踩坑规则**；越用越懂你的店铺，数据 100% 留在本机。
 - **Flow 灵感瀑布流单图 / 批量工坊（对标 Google Flow 布局 · 瓷白电光蓝统一美学）**：不局限于电商！支持自由单图/1~4 张批量出图、自然画幅瀑布流展示、底部悬浮磨砂指令胶囊、1~6 张参考图连续迭代、原生透明底免抠 PNG，且单图可一键送去精修或转为 5 张电商套图。
 - **内置无状态自愈 MCP 服务（15 个工具 · 飞书 + OpenClaw / DSH / Codex / Antigravity 载体）**：

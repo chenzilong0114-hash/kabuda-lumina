@@ -169,7 +169,7 @@ export const StudioMemoryModal: React.FC<StudioMemoryModalProps> = ({
                 </span>
               </div>
               <p className="mt-0.5 text-[13px] text-[#52525b]">
-                完全保存在本机磁盘，每次闭环出图与质检自动召回，越用越懂你的店铺调性
+                完全保存在本机，每次生成与质检自动应用，越用越懂你的店铺风格
               </p>
             </div>
           </div>
@@ -304,7 +304,7 @@ export const StudioMemoryModal: React.FC<StudioMemoryModalProps> = ({
                             </span>
                           )}
                           <span className="text-[12px] text-[#71717a]">
-                            已召回 {entry.hitCount} 次
+                            已生效 {entry.hitCount} 次
                           </span>
                         </div>
                         <p className="mt-2 text-[14px] leading-relaxed text-[#18181b]">
@@ -478,7 +478,7 @@ export const StudioMemoryModal: React.FC<StudioMemoryModalProps> = ({
             <div className="space-y-3">
               {(memory?.episodes ?? []).length === 0 ? (
                 <div className="rounded-2xl border border-[#e5e7eb] bg-[#f8f9fb] p-8 text-center text-[14px] text-[#71717a]">
-                  完成一次闭环 Harness 任务后，系统会自动将商品品类、风格方案与质检经验归档于此，方便下次说「按上次那套风格做新品」。
+                  完成一次电商出图任务后，系统会自动将商品品类、风格方案与质检经验归档于此，方便下次直接说「按上次那套风格做新品」。
                 </div>
               ) : (
                 (memory?.episodes ?? []).map((ep) => (

@@ -8,8 +8,6 @@ import {
   Dna,
   Download,
   FolderArchive,
-  FolderOpen,
-  Image as ImageIcon,
   Loader2,
   LogIn,
   Pencil,
@@ -19,7 +17,6 @@ import {
   Sparkles,
   Sun,
   Upload,
-  UserCheck,
   Wrench,
 } from 'lucide-react';
 import type { KabudaAuthSessionView } from '../services/apiClient';
@@ -265,65 +262,33 @@ export const SuiteGridBoard: React.FC<SuiteGridBoardProps> = ({
         />
 
         <div className="w-full max-w-[960px] space-y-6 pb-10">
-          {/* Kabuda Lumina Account, Balance & Brand DNA Status Ribbon */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5e7eb] bg-white/95 px-4 py-3 shadow-[0_6px_22px_rgba(24,24,27,0.03)]">
-            <div className="flex flex-wrap items-center gap-2.5">
-              {authSession?.loggedIn ? (
-                <button
-                  type="button"
-                  onClick={onOpenAccountModal}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#f8f9fb] px-3 py-1.5 text-[13.5px] text-[#18181b] ring-1 ring-[#e5e7eb] hover:ring-[#18181b]"
-                >
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                  <UserCheck className="h-3.5 w-3.5 text-[#71717a]" />
-                  <span className="font-semibold">{authSession.userName || 'Kabuda AI'}</span>
-                  <span className="font-mono font-bold text-[#2563eb]">
-                    ¥{(authSession.balanceCny ?? 0).toFixed(2)}
-                  </span>
-                </button>
-              ) : (
+          {/* Optional Compact Status Chip ONLY when unauthenticated or Brand DNA locked */}
+          {(!authSession?.loggedIn || activeBrandDna) && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              {!authSession?.loggedIn ? (
                 <button
                   type="button"
                   onClick={onOpenAccountModal}
                   className="inline-flex items-center gap-1.5 rounded-full bg-[#18181b] px-4 py-1.5 text-[13.5px] font-semibold text-white shadow-2xs hover:bg-[#27272a]"
                 >
                   <LogIn className="h-3.5 w-3.5 text-[#60a5fa]" />
-                  <span>登录 / 绑定 Kabuda AI 账号解锁 2K 商业出图</span>
+                  <span>登录 Kabuda AI 账号解锁 2K 商业出图</span>
+                </button>
+              ) : (
+                <div />
+              )}
+              {activeBrandDna && (
+                <button
+                  type="button"
+                  onClick={onOpenBrandDnaModal}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#bfdbfe] bg-[#eff6ff] px-3.5 py-1.5 text-[13px] font-semibold text-[#1d4ed8] hover:border-[#2563eb]"
+                >
+                  <Dna className="h-3.5 w-3.5" />
+                  <span>当前品牌 DNA：{activeBrandDna.brandName}</span>
                 </button>
               )}
-
-              <button
-                type="button"
-                onClick={onOpenBrandDnaModal}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-3 py-1.5 text-[13px] font-medium text-[#3f3f46] hover:border-[#18181b] hover:text-[#18181b]"
-              >
-                <Dna className="h-3.5 w-3.5 text-[#2563eb]" />
-                <span>
-                  品牌 DNA：{activeBrandDna ? activeBrandDna.brandName : '未锁定（点击选取或拆解）'}
-                </span>
-              </button>
             </div>
-
-            <div className="flex items-center gap-2 text-[13px] text-[#71717a]">
-              <button
-                type="button"
-                onClick={() => onOpenProjectsModal('projects')}
-                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 hover:bg-[#f8f9fb] hover:text-[#18181b]"
-              >
-                <FolderOpen className="h-3.5 w-3.5" />
-                <span>{savedProjects.length} 个项目</span>
-              </button>
-              <span className="text-[#d1d5db]">·</span>
-              <button
-                type="button"
-                onClick={() => onOpenProjectsModal('assets')}
-                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 hover:bg-[#f8f9fb] hover:text-[#18181b]"
-              >
-                <ImageIcon className="h-3.5 w-3.5" />
-                <span>{savedAssets.length} 张资产</span>
-              </button>
-            </div>
-          </div>
+          )}
 
           {/* Drag & Drop Hero Pod */}
           <div
@@ -344,26 +309,26 @@ export const SuiteGridBoard: React.FC<SuiteGridBoardProps> = ({
               )}
             </div>
 
-            <h1 className="mt-4 text-[21px] font-bold tracking-tight text-[#18181b]">
+            <h1 className="mt-4 text-[22px] font-bold tracking-tight text-[#18181b]">
               {productBrief
                 ? `已识别：${productBrief.productName}`
                 : '拖入商品实拍图，一键直出主图套图 + 6 屏商业详情页'}
             </h1>
-            <p className="mx-auto mt-1.5 max-w-[560px] text-[13px] leading-relaxed text-[#71717a]">
+            <p className="mx-auto mt-2 max-w-[580px] text-[14px] leading-relaxed text-[#64748b]">
               {productBrief
                 ? `AI 已归类为「${productBrief.industryLabel ?? '专属品类'}」并定制了 ${productBrief.selectedRoles.length} 张套图方案，点击下方即可并发渲染。`
-                : '全行业电商通用（美妆 · 数码 · 箱包服饰 · 茶饮食品 · 家居 · 饰品）。支持一次拖入 1~6 张多角度手机原图（自动锁实物比例，兼容苹果 .HEIC）。'}
+                : '全行业电商通用（美妆 · 数码 · 箱包服饰 · 茶饮食品 · 家居 · 饰品）。支持一次拖入 1~6 张多角度手机原图，自动锁定实物真实比例。'}
             </p>
 
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[14px] text-[#71717a]">
-              <span className="rounded-full bg-[#f8f9fb] px-2.5 py-0.5 ring-1 ring-[#e5e7eb]">
-                ✦ 5 张 2K 商业主图 + 一致性核验
+            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2 text-[12.5px] font-medium text-[#52525b]">
+              <span className="rounded-full bg-[#f8f9fb] px-3 py-1 ring-1 ring-[#e5e7eb]">
+                5 张 2K 商业主图 + 一致性核验
               </span>
-              <span className="rounded-full bg-[#f8f9fb] px-2.5 py-0.5 ring-1 ring-[#e5e7eb]">
-                ✦ 拆出调大小 + 圈选局部重绘
+              <span className="rounded-full bg-[#f8f9fb] px-3 py-1 ring-1 ring-[#e5e7eb]">
+                拆出调大小 + 圈选局部重绘
               </span>
-              <span className="rounded-full bg-[#f8f9fb] px-2.5 py-0.5 ring-1 ring-[#e5e7eb]">
-                ✦ 6 屏淘宝/抖音满幅详情页 · 指哪改哪
+              <span className="rounded-full bg-[#f8f9fb] px-3 py-1 ring-1 ring-[#e5e7eb]">
+                6 屏淘宝 / 抖音满幅详情页
               </span>
             </div>
 
@@ -537,11 +502,11 @@ export const SuiteGridBoard: React.FC<SuiteGridBoardProps> = ({
           {/* 4 Real Model-Generated Cross-Industry Commercial Photography Showcases */}
           <div>
             <div className="mb-3 flex items-center justify-between px-1">
-              <span className="text-[13px] font-semibold tracking-wide text-[#71717a]">
-                banana-3 跨行业商业成片质感参考
+              <span className="text-[14px] font-semibold text-[#18181b]">
+                跨行业 2K 商业成片参考
               </span>
-              <span className="text-[14px] text-[#a1a1aa]">
-                自动查产品一致性 · 分层改字 · 拆出调大小 · 局部重绘
+              <span className="text-[12.5px] text-[#71717a]">
+                一致性核验 · 分层改字 · 拆出调大小 · 局部重绘
               </span>
             </div>
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -557,9 +522,9 @@ export const SuiteGridBoard: React.FC<SuiteGridBoardProps> = ({
                       className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-104"
                     />
                   </div>
-                  <div className="flex items-center justify-between px-3 py-2.5">
-                    <span className="text-[13px] font-medium text-[#18181b]">{item.title}</span>
-                    <span className="rounded-full bg-[#f8f9fb] px-2 py-0.5 text-[13.5px] text-[#71717a]">
+                  <div className="flex items-center justify-between px-3.5 py-2.5">
+                    <span className="text-[13.5px] font-semibold text-[#18181b]">{item.title}</span>
+                    <span className="rounded-full bg-[#f3f5f8] px-2.5 py-0.5 text-[12px] font-medium text-[#64748b]">
                       {item.industry}
                     </span>
                   </div>

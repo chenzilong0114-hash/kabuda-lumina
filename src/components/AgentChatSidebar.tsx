@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
-  Brain,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -22,7 +21,6 @@ import {
   Undo2,
   Upload,
   X,
-  Zap,
 } from 'lucide-react';
 import { AgentHarnessCard } from './AgentHarnessCard';
 import {
@@ -70,11 +68,6 @@ interface AgentChatSidebarProps {
   ) => Promise<void>;
   onSubmitDetailIntake?: (msgId: string, reuseMainPhotos: boolean) => Promise<void>;
   detailGenerating?: boolean;
-  harnessModeEnabled?: boolean;
-  onToggleHarnessMode?: (enabled: boolean) => void;
-  harnessBudgetCny?: number;
-  onChangeHarnessBudget?: (budget: number) => void;
-  memoryCount?: number;
   onOpenMemoryModal?: () => void;
   onCancelHarnessRun?: (runId: string) => void;
   onResumeHarnessRun?: (
@@ -196,11 +189,6 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
   onUploadDetailIntakeAsset,
   onSubmitDetailIntake,
   detailGenerating,
-  harnessModeEnabled = true,
-  onToggleHarnessMode,
-  harnessBudgetCny = 3.5,
-  onChangeHarnessBudget,
-  memoryCount = 0,
   onOpenMemoryModal,
   onCancelHarnessRun,
   onResumeHarnessRun,
@@ -431,17 +419,6 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5">
-          {onOpenMemoryModal && (
-            <button
-              type="button"
-              onClick={onOpenMemoryModal}
-              title="打开本机电商长期记忆库（审美偏好 / 视觉红线 / 质检沉淀）"
-              className="flex items-center gap-1 rounded-full border border-[#dbeafe] bg-[#eff6ff] px-2.5 py-1 text-[12.5px] font-semibold text-[#1d4ed8] transition-colors hover:border-[#2563eb]"
-            >
-              <Brain className="h-3.5 w-3.5" />
-              <span>记忆 {memoryCount}</span>
-            </button>
-          )}
           {(chatMessages.length > 0 || productBrief) && (
             <button
               type="button"
@@ -451,17 +428,17 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                 useStudioStore.getState().replaceSuitePages([], 0);
               }}
               title="开启新会话"
-              className="flex items-center gap-1 rounded-full border border-[#e5e3dc] bg-[#f8f9fb] px-2.5 py-1 text-[14px] font-medium text-[#52525b] transition-colors hover:border-[#18181b] hover:text-[#18181b]"
+              className="flex h-7.5 items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2.5 text-[12.5px] font-medium text-[#52525b] transition-colors hover:border-[#18181b] hover:text-[#18181b]"
             >
-              <RotateCcw className="h-3 w-3" />
+              <RotateCcw className="h-3.5 w-3.5" />
               <span>清空</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => setAgentChatOpen(false)}
-            title="收起对话栏"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[#64748b] hover:bg-[#f4f3ef] hover:text-[#18181b]"
+            title="收起助理栏"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-[#64748b] hover:bg-[#f3f5f8] hover:text-[#18181b]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -471,19 +448,18 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
       {/* Pure, Zero-Onboarding Chat Stream */}
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5">
         {chatMessages.length === 0 && !isProcessing && (
-          <div className="flex h-full flex-col items-center justify-center px-2 text-center">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#dbeafe] bg-[#eff6ff] px-3 py-1 text-[12px] font-semibold text-[#2563eb]">
-              <Zap className="h-3.5 w-3.5" />
-              <span>Visual Agent Harness 闭环引擎 · 本机记忆 {memoryCount} 条</span>
-            </div>
-            <p className="mt-2.5 text-[14px] leading-relaxed text-[#52525b]">
-              发一句完整目标，我会自动拆解步骤、调工具、视觉打分验收、不达标自动重绘直到交付，不会半路停下。
+          <div className="flex h-full flex-col items-center justify-center px-3 text-center">
+            <p className="text-[14.5px] font-semibold text-[#18181b]">
+              发一句需求，AI 自动完成出图与质检
             </p>
-            <div className="mt-4 w-full space-y-2 text-left">
+            <p className="mt-1.5 text-[13px] leading-relaxed text-[#64748b]">
+              支持直接拖入商品原图、粘贴淘宝/品牌链接，或说出「记住…」沉淀店铺长期偏好
+            </p>
+            <div className="mt-5 w-full space-y-2 text-left">
               {[
-                '记住以后背景偏爱浅米洞石与自然侧逆光，不要廉价红标签；帮我生成 2 张高定香水商业主图并自动验收挑最佳',
-                '帮我拆解观夏风格并锁定品牌 DNA，再做一套电商主图并自动质检修复',
-                '拖入商品图后一键完成：识品 → 5 张主图 → 自动一致性质检修复 → 6 屏详情页',
+                '帮我生成 2 张高定香水 3:4 商业主图，自动验收挑最佳',
+                '拆解观夏视觉风格并锁定品牌 DNA，用于后续商品套图',
+                '记住以后主图偏爱浅米洞石与自然侧逆光，不要红色促销贴纸',
               ].map((sample) => (
                 <button
                   key={sample}
@@ -491,7 +467,6 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                   onClick={() => setInputText(sample)}
                   className="block w-full rounded-2xl border border-[#e5e7eb] bg-[#f8f9fb] px-3.5 py-2.5 text-[13px] leading-snug text-[#27272a] transition-colors hover:border-[#2563eb] hover:bg-white"
                 >
-                  <span className="font-semibold text-[#2563eb]">⚡ </span>
                   {sample}
                 </button>
               ))}
@@ -1429,52 +1404,6 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
             </div>
           )}
 
-          {/* Autonomous Harness Engine Mode + Budget Guardrail Bar */}
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-[#f1f5f9] pb-2">
-            <div className="flex items-center gap-1 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] p-0.5">
-              <button
-                type="button"
-                onClick={() => onToggleHarnessMode?.(true)}
-                className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-semibold transition-colors ${
-                  harnessModeEnabled
-                    ? 'bg-[#18181b] text-white'
-                    : 'text-[#64748b] hover:text-[#18181b]'
-                }`}
-              >
-                <Zap className={`h-3 w-3 ${harnessModeEnabled ? 'text-[#60a5fa]' : ''}`} />
-                <span>闭环 Harness</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onToggleHarnessMode?.(false)}
-                className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold transition-colors ${
-                  !harnessModeEnabled
-                    ? 'bg-white text-[#18181b] shadow-2xs'
-                    : 'text-[#64748b] hover:text-[#18181b]'
-                }`}
-              >
-                单步对话
-              </button>
-            </div>
-
-            {harnessModeEnabled && (
-              <div className="flex items-center gap-1.5 text-[12px] text-[#52525b]">
-                <span>预算上限</span>
-                <select
-                  value={harnessBudgetCny}
-                  onChange={(e) => onChangeHarnessBudget?.(Number(e.target.value) || 3.5)}
-                  aria-label="闭环预算上限"
-                  className="h-6.5 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] px-2 font-mono text-[12px] font-semibold text-[#18181b] outline-none hover:border-[#2563eb]"
-                >
-                  <option value={1}>¥1</option>
-                  <option value={3.5}>¥3.5</option>
-                  <option value={8}>¥8</option>
-                  <option value={15}>¥15</option>
-                </select>
-              </div>
-            )}
-          </div>
-
           <textarea
             ref={composerInputRef}
             rows={2}
@@ -1490,46 +1419,44 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
             placeholder={
               selectedDetailTarget
                 ? selectedDetailTarget.mode === 'element'
-                  ? `告诉 Agent 怎么改这个「${selectedDetailTarget.elementRoleZh || '元素'}」（如：改文案、字号改大换金色、删掉）...`
+                  ? `告诉助理怎么改这个「${selectedDetailTarget.elementRoleZh || '元素'}」...`
                   : selectedDetailTarget.mode === 'region'
-                    ? `告诉 Agent 怎么改「${selectedDetailTarget.sectionTitleZh}」的框选区域（如：这里加个限量徽章、改这几行文字）...`
-                    : `告诉 Agent 怎么改「${selectedDetailTarget.sectionTitleZh}」（如：换深色背景、改尺寸参数、重拍更通透光影）...`
-                : '贴淘宝/品牌链接拆解 DNA、实时搜风格、发话生垫图，或直接拖入商品图...'
+                    ? `告诉助理怎么改「${selectedDetailTarget.sectionTitleZh}」的框选区域...`
+                    : `告诉助理怎么改「${selectedDetailTarget.sectionTitleZh}」...`
+                : '输入需求、贴品牌链接，或直接拖入商品照片...'
             }
-            className="w-full resize-none bg-transparent px-1 py-0.5 text-[13px] leading-relaxed text-[#18181b] placeholder-[#9c9ca6] outline-none"
+            className="w-full resize-none bg-transparent px-1 py-0.5 text-[14px] leading-relaxed text-[#18181b] placeholder-[#94a3b8] outline-none"
           />
 
-          <div className="mt-1.5 flex items-center justify-between">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 disabled={isProcessing}
                 onClick={() => fileInputRef.current?.click()}
-                title="上传商品图片"
-                className="flex h-7 items-center gap-1 rounded-full border border-[#e4e1d8] bg-white px-2.5 text-[14px] font-medium text-[#52525b] hover:border-[#18181b] hover:text-[#18181b]"
+                title="上传商品原图或参考图（支持多图与苹果 HEIC）"
+                className="flex h-8 items-center gap-1 rounded-full border border-[#e5e7eb] bg-white px-3 text-[12.5px] font-medium text-[#27272a] transition-colors hover:border-[#2563eb] hover:text-[#18181b]"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>传商品图</span>
+                <Plus className="h-3.5 w-3.5 text-[#2563eb]" />
+                <span>传图</span>
               </button>
               <button
                 type="button"
                 disabled={isProcessing}
                 onClick={() => styleRefInputRef.current?.click()}
-                title="上传参考垫图"
-                className="flex h-7 items-center gap-1 rounded-full border border-[#e4e1d8] bg-white px-2.5 text-[14px] font-medium text-[#71717a] hover:border-[#18181b] hover:text-[#18181b]"
+                title="上传风格参考垫图"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-[#e5e7eb] bg-white text-[#52525b] transition-colors hover:border-[#2563eb] hover:text-[#2563eb]"
               >
-                <ImagePlus className="h-3 w-3" />
-                <span>传垫图</span>
+                <ImagePlus className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
                 disabled={isProcessing}
                 onClick={() => onExpandBuiltinBrowser?.()}
-                title="打开内置跨平台浏览器（Windows / macOS 通用，可自由访问淘宝/品牌链接并一键拆解 DNA）"
-                className="flex h-7 items-center gap-1 rounded-full border border-[#e4e1d8] bg-white px-2.5 text-[14px] font-medium text-[#71717a] hover:border-[#18181b] hover:text-[#18181b]"
+                title="打开内置浏览器（访问淘宝/品牌页拆解 DNA）"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-[#e5e7eb] bg-white text-[#2563eb] transition-colors hover:border-[#2563eb] hover:bg-[#eff6ff]"
               >
-                <Globe className="h-3 w-3 text-[#2563eb]" />
-                <span>浏览器</span>
+                <Globe className="h-3.5 w-3.5" />
               </button>
 
               {/* Kabuda AI Live Model Selector Popover */}
@@ -1537,22 +1464,22 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => setModelPickerOpen((v) => !v)}
-                  title="切换 Kabuda AI 识图/对话模型与生图模型"
-                  className={`flex h-7 items-center gap-1 rounded-full border px-2.5 text-[14px] font-medium transition-colors ${
+                  title="切换识图/对话与生图模型"
+                  className={`flex h-8 items-center gap-1 rounded-full border px-2.5 text-[12.5px] font-medium transition-colors ${
                     modelPickerOpen
                       ? 'border-[#18181b] bg-[#18181b] text-white'
-                      : 'border-[#e4e1d8] bg-white text-[#3f3f46] hover:border-[#18181b] hover:text-[#18181b]'
+                      : 'border-[#e5e7eb] bg-white text-[#3f3f46] hover:border-[#2563eb]'
                   }`}
                 >
                   <Cpu
-                    className={`h-3 w-3 ${
+                    className={`h-3.5 w-3.5 ${
                       modelPickerOpen ? 'text-[#60a5fa]' : 'text-[#2563eb]'
                     }`}
                   />
-                  <span className="max-w-[96px] truncate font-mono text-[13.5px]">
+                  <span className="max-w-[92px] truncate font-mono text-[12px]">
                     {shortModelName(selectedAgentModel)}
                   </span>
-                  <ChevronDown className="h-2.5 w-2.5 opacity-70" />
+                  <ChevronDown className="h-3 w-3 opacity-70" />
                 </button>
 
                 {modelPickerOpen && (
@@ -1712,12 +1639,12 @@ export const AgentChatSidebar: React.FC<AgentChatSidebarProps> = ({
               type="submit"
               disabled={(!inputText.trim() && stagedFiles.length === 0) || isProcessing}
               aria-label="发送"
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-[#18181b] text-white transition-all hover:bg-[#27272a] disabled:bg-[#d6d3c9]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#18181b] text-white transition-all hover:bg-[#2563eb] disabled:bg-[#d6d3c9]"
             >
               {isProcessing ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <ArrowUp className="h-3.5 w-3.5" />
+                <ArrowUp className="h-4 w-4" />
               )}
             </button>
           </div>

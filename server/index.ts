@@ -90,7 +90,7 @@ import { studioMemoryStore } from './studioMemoryStore';
 import { workspaceAssetStore } from './workspaceAssetStore';
 
 const SERVICE_NAME = 'kabuda-lumina-bff';
-const SERVICE_VERSION = '1.2.0';
+const SERVICE_VERSION = '1.2.1';
 const PORT = Number(process.env.PORT ?? 8787) || 8787;
 
 const bootLocal = loadLocalKabudaConfig();

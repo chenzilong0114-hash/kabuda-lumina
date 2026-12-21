@@ -604,7 +604,8 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
       const canvas = maskCanvasRef.current;
       const ctx = canvas?.getContext('2d');
       if (ctx) {
-        ctx.fillStyle = 'rgba(255, 0, 170, 0.36)';
+        // Store pure 100% opaque solid pixels in maskCanvas; visual translucency comes from canvas CSS opacity
+        ctx.fillStyle = '#ff00aa';
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, halfBrush, 0, Math.PI * 2);
         ctx.fill();
@@ -629,7 +630,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
       const ctx = canvas?.getContext('2d');
       if (ctx) {
         const halfBrush = brushSizeDocPx / 2;
-        ctx.strokeStyle = 'rgba(255, 0, 170, 0.36)';
+        ctx.strokeStyle = '#ff00aa';
         ctx.lineWidth = brushSizeDocPx;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
@@ -658,23 +659,15 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
         const canvas = maskCanvasRef.current;
         const ctx = canvas?.getContext('2d');
         if (ctx) {
-          ctx.fillStyle = 'rgba(255, 0, 170, 0.24)';
+          // Pure 100% solid binary fill ONLY — never draw dashed strokes onto maskCanvas!
+          // Visual dashed border is rendered purely as a separate CSS overlay div.
+          ctx.fillStyle = '#ff00aa';
           ctx.fillRect(
             liveBoxPreview.x,
             liveBoxPreview.y,
             liveBoxPreview.w,
             liveBoxPreview.h,
           );
-          ctx.strokeStyle = '#ff2a9d';
-          ctx.lineWidth = 4;
-          ctx.setLineDash([12, 8]);
-          ctx.strokeRect(
-            liveBoxPreview.x,
-            liveBoxPreview.y,
-            liveBoxPreview.w,
-            liveBoxPreview.h,
-          );
-          ctx.setLineDash([]);
           setHasMaskSelection(true);
           setSelectionDocBounds({ ...liveBoxPreview });
         }
@@ -1332,7 +1325,7 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
               })
             )}
 
-            {/* REGION INPAINT INTERACTIVE DRAWING CANVAS OVERLAY */}
+            {/* REGION INPAINT INTERACTIVE DRAWING CANVAS OVERLAY (Pure solid mask data rendered softly via CSS opacity) */}
             <canvas
               ref={maskCanvasRef}
               width={doc.width}
@@ -1347,10 +1340,30 @@ export const SimpleSinglePageStage: React.FC<SimpleSinglePageStageProps> = ({
                 width: doc.width,
                 height: doc.height,
                 pointerEvents: editMode === 'region_inpaint' ? 'auto' : 'none',
-                opacity: editMode === 'region_inpaint' ? 1 : 0,
+                opacity: editMode === 'region_inpaint' ? 0.32 : 0,
                 cursor: editMode === 'region_inpaint' ? 'crosshair' : 'default',
               }}
             />
+
+            {/* Pure Visual Dashed Border for Finalized Box Selection (Never Baked into Mask Pixels!) */}
+            {editMode === 'region_inpaint' &&
+              regionTool === 'box' &&
+              hasMaskSelection &&
+              selectionDocBounds &&
+              !liveBoxPreview &&
+              !isProcessing && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: selectionDocBounds.x,
+                    top: selectionDocBounds.y,
+                    width: selectionDocBounds.w,
+                    height: selectionDocBounds.h,
+                    border: '3px dashed #ff2a9d',
+                    pointerEvents: 'none',
+                  }}
+                />
+              )}
 
             {/* Live Rubber-Band Rectangle While Dragging Region Box */}
             {editMode === 'region_inpaint' && liveBoxPreview && (

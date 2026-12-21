@@ -422,7 +422,7 @@ export class LuminaAgentHarness {
     const run: InternalHarnessRun = {
       id,
       goal,
-      callerLabel: input.callerLabel?.trim() || 'Kabuda Harness',
+      callerLabel: input.callerLabel?.trim() || 'Kabuda Lumina 助理',
       returnPublicUrls: Boolean(input.returnPublicUrls),
       status: 'planning',
       createdAt: Date.now(),
@@ -623,7 +623,7 @@ export class LuminaAgentHarness {
           messages: [
             {
               role: 'system',
-              content: `你是 Kabuda Lumina Visual Agent Harness 任务规划器。把用户的视觉创作/电商全链路需求拆解成严格有序的可执行步骤 JSON。
+              content: `你是 Kabuda Lumina 全自动电商视觉任务规划器。把用户的视觉创作/电商全链路需求拆解成严格有序的可执行步骤 JSON。
 可用工具名（只能使用以下枚举）：
 - research_brand_dna: 搜索对标品牌/链接并自动锁定品牌 DNA。args: { url?: string, query?: string }
 - ask_user_input: 仅当缺少必需商品实拍原图时用于暂停收集。args: { actionKind: "upload_product" | "confirm_answer", promptZh: string }
@@ -1060,7 +1060,7 @@ ${run.memoryContextZh ? `\n${run.memoryContextZh}\n请务必在规划风格、�
             costCny: roundMoney(gen.costCny / Math.max(1, gen.images.length)),
             latencySec: gen.latencySec,
             publicImageUrl,
-            tags: ['Harness 闭环', run.callerLabel],
+            tags: ['自动质检', run.callerLabel],
           });
           created.push(rec);
         }
@@ -1214,7 +1214,7 @@ ${run.memoryContextZh ? `${run.memoryContextZh}\n请同时核查是否违背上�
             costCny: repairGen.costCny,
             latencySec: repairGen.latencySec,
             publicImageUrl,
-            tags: ['Harness 自动修复', '精修定稿'],
+            tags: ['自动优化', '精修定稿'],
           });
           run.flowAssets = [repairedRec, ...run.flowAssets];
           newlyRepaired = [repairedRec];
@@ -1312,7 +1312,7 @@ ${run.memoryContextZh ? `${run.memoryContextZh}\n请同时核查是否违背上�
             costCny: roundMoney(suite.costCny / Math.max(1, suite.pages.length)),
             latencySec: suite.latencySec,
             publicImageUrl,
-            tags: ['Harness 电商套图', page.role, brief.productName],
+            tags: ['电商套图', page.role, brief.productName],
           });
           savedAssets.push(rec);
         }
@@ -1544,7 +1544,7 @@ ${run.memoryContextZh ? `${run.memoryContextZh}\n请同时核查是否违背上�
             callerLabel: run.callerLabel,
             kind: 'detail_page',
             publicImageUrl,
-            tags: ['Harness 详情页切片', item.id],
+            tags: ['详情页切片', item.id],
           });
           saved.push(rec);
         }

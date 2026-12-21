@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
   Bot,
   Check,
   Copy,
@@ -9,7 +8,6 @@ import {
   Layers,
   LayoutGrid,
   Loader2,
-  Maximize2,
   Paperclip,
   Plug,
   Search,
@@ -132,6 +130,20 @@ function triggerDownload(url: string, fileName: string) {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+}
+
+function formatVisibleCardCaption(prompt?: string): string {
+  const raw = (prompt ?? '').trim();
+  if (!raw) return '';
+  // Never leak internal English system prompt boilerplates onto clean gallery cards
+  if (
+    /^(?:CRITICAL\s+REAL-WORLD|Commercial\s+e-commerce|STRICTLY\s+PRESERVE|Shot\s+on\s+Hasselblad|Brand\s+DNA\s+Art\s+Direction|Persistent\s+Studio)/i.test(
+      raw,
+    )
+  ) {
+    return '';
+  }
+  return raw;
 }
 
 export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
@@ -345,20 +357,10 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索提示词、模型、飞书标签..."
+              placeholder="搜索作品或标签..."
               className="h-9 w-56 rounded-full border border-[#e5e7eb] bg-[#f8f9fb] pl-9 pr-3.5 text-[13.5px] text-[#18181b] outline-none transition-colors focus:border-[#2563eb] focus:bg-white"
             />
           </div>
-
-          <button
-            type="button"
-            onClick={onSwitchToEcommerceMode}
-            className="flex h-9 items-center gap-1.5 rounded-full border border-[#dbeafe] bg-[#eff6ff] px-4 text-[13px] font-semibold text-[#1d4ed8] transition-colors hover:border-[#2563eb] hover:bg-[#dbeafe]/70"
-          >
-            <LayoutGrid className="h-4 w-4" />
-            <span>做电商全套图</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
         </div>
       </div>
 
@@ -475,24 +477,24 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
                       )}
                     </div>
 
-                    {/* Hover Frosted Action Overlay */}
+                    {/* Hover Frosted Action Overlay (Clean Single-Row Controls; Click Image for Full Lightbox) */}
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-between gap-1.5 bg-gradient-to-t from-[#0f172a]/85 via-[#0f172a]/45 to-transparent p-3 pt-10 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+                      className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1.5 bg-gradient-to-t from-[#0f172a]/85 via-[#0f172a]/45 to-transparent p-2.5 pt-10 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
                     >
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => handleAttachExistingAssetAsRef(asset)}
-                          className="flex h-8 items-center gap-1 rounded-full bg-white/95 px-3 text-[12.5px] font-semibold text-[#18181b] shadow-xs hover:bg-white"
+                          className="flex h-7.5 items-center gap-1 whitespace-nowrap rounded-full bg-white/95 px-2.5 text-[12px] font-semibold text-[#18181b] shadow-xs hover:bg-white"
                         >
                           <ImagePlus className="h-3.5 w-3.5 text-[#2563eb]" />
-                          <span>设为参考</span>
+                          <span>参考</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => onSendToSingleEditor(asset.localUrl, asset.title)}
-                          className="flex h-8 items-center gap-1 rounded-full bg-white/95 px-3 text-[12.5px] font-semibold text-[#18181b] shadow-xs hover:bg-white"
+                          className="flex h-7.5 items-center gap-1 whitespace-nowrap rounded-full bg-white/95 px-2.5 text-[12px] font-semibold text-[#18181b] shadow-xs hover:bg-white"
                         >
                           <Layers className="h-3.5 w-3.5 text-[#2563eb]" />
                           <span>精修</span>
@@ -500,56 +502,48 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
                         <button
                           type="button"
                           onClick={() => onPromoteToEcommerceSuite(asset.localUrl, asset.title)}
-                          className="flex h-8 items-center gap-1 rounded-full bg-[#2563eb] px-3 text-[12.5px] font-semibold text-white shadow-xs hover:bg-[#1d4ed8]"
+                          className="flex h-7.5 items-center gap-1 whitespace-nowrap rounded-full bg-[#2563eb] px-2.5 text-[12px] font-semibold text-white shadow-xs hover:bg-[#1d4ed8]"
                         >
                           <LayoutGrid className="h-3.5 w-3.5" />
-                          <span>转套图</span>
+                          <span>套图</span>
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => triggerDownload(asset.localUrl, asset.fileName)}
-                          title="下载高清原图"
-                          className="flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-[#18181b] hover:bg-white"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setLightboxAsset(asset)}
-                          title="大图预览"
-                          className="flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-[#18181b] hover:bg-white"
-                        >
-                          <Maximize2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => triggerDownload(asset.localUrl, asset.fileName)}
+                        title="下载高清原图"
+                        className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-full bg-white/95 text-[#18181b] hover:bg-white"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
 
                   {/* Clean Porcelain Card Footer */}
-                  <div className="p-3.5">
-                    <div className="flex items-start justify-between gap-2">
+                  <div className="px-3.5 py-3">
+                    <div className="flex items-center justify-between gap-2">
                       <h3 className="line-clamp-1 text-[14px] font-semibold text-[#18181b]">
                         {asset.title}
                       </h3>
-                      <span className="shrink-0 rounded-full bg-[#f3f5f8] px-2 py-0.5 font-mono text-[12px] text-[#52525b]">
+                      <span className="shrink-0 rounded-full bg-[#f3f5f8] px-2 py-0.5 font-mono text-[11.5px] text-[#52525b]">
                         {asset.aspectRatio}
                       </span>
                     </div>
-                    {asset.prompt && (
-                      <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-[#52525b]">
-                        {asset.prompt}
+                    {formatVisibleCardCaption(asset.prompt) && (
+                      <p className="mt-1 line-clamp-1 text-[13px] text-[#64748b]">
+                        {formatVisibleCardCaption(asset.prompt)}
                       </p>
                     )}
-                    <div className="mt-2.5 flex items-center justify-between text-[12px] text-[#71717a]">
-                      <span className="truncate font-mono">{asset.model}</span>
-                      <div className="flex items-center gap-1.5">
+                    <div className="mt-2 flex items-center justify-between text-[12px] text-[#94a3b8]">
+                      <span className="truncate font-mono">
+                        {asset.model} · {asset.resolution}
+                      </span>
+                      <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
                         <button
                           type="button"
                           onClick={() => void handleCopyPath(asset)}
-                          title="复制本机磁盘路径（供飞书/OpenClaw/Codex 回填）"
+                          title="复制本机原图路径"
                           className="rounded-md p-1 text-[#71717a] hover:bg-[#f3f5f8] hover:text-[#2563eb]"
                         >
                           {copiedId === asset.id ? (
@@ -814,10 +808,6 @@ export const FlowWaterfallStudio: React.FC<FlowWaterfallStudioProps> = ({
                 ))}
               </select>
             </div>
-
-            <span className="hidden text-[12.5px] text-[#71717a] xl:inline">
-              自动落盘 · MCP 同步
-            </span>
           </div>
         </form>
       </div>

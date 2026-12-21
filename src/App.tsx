@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { AgentChatSidebar } from './components/AgentChatSidebar';
 import { BrandDnaModal } from './components/BrandDnaModal';
@@ -169,6 +169,67 @@ export const App: React.FC = () => {
     [orchestrator],
   );
 
+  // Unified Assets list merging persistent disk assets (Flow / MCP / Suite / Detail) with IndexedDB assets
+  const mergedLibraryAssets = useMemo(() => {
+    const diskConverted = flowAssets.map((a) => ({
+      id: a.id,
+      kind: (a.source === 'mcp'
+        ? 'mcp_remote'
+        : a.kind === 'suite_page'
+          ? 'generated_suite'
+          : a.kind === 'detail_page'
+            ? 'detail_slice'
+            : a.kind === 'product_ref'
+              ? 'uploaded_product'
+              : 'flow_single') as
+        | 'flow_single'
+        | 'mcp_remote'
+        | 'generated_suite'
+        | 'detail_slice'
+        | 'uploaded_product'
+        | 'chat_underlay'
+        | 'brand_kv',
+      title: a.title,
+      imageUrl: a.localUrl,
+      projectTitle: a.callerLabel || (a.source === 'mcp' ? 'MCP 远程任务' : '灵感瀑布流'),
+      createdAt: a.createdAt,
+    }));
+    const seen = new Set(diskConverted.map((x) => x.id));
+    return [...diskConverted, ...orchestrator.savedAssets.filter((x) => !seen.has(x.id))];
+  }, [flowAssets, orchestrator.savedAssets]);
+
+  const handleUnifiedDeleteAsset = useCallback(
+    async (assetId: string) => {
+      if (assetId.startsWith('ast_')) {
+        try {
+          await apiClient.deleteWorkspaceAsset(assetId);
+          setFlowAssets((prev) => prev.filter((a) => a.id !== assetId));
+        } catch {
+          orchestrator.pushToast('error', '删除磁盘图片失败');
+        }
+        return;
+      }
+      await orchestrator.handleDeleteAsset(assetId);
+    },
+    [orchestrator],
+  );
+
+  const handleUnifiedBatchDeleteAssets = useCallback(
+    async (assetIds: string[]) => {
+      const diskIds = assetIds.filter((id) => id.startsWith('ast_'));
+      const idbIds = assetIds.filter((id) => !id.startsWith('ast_'));
+      if (diskIds.length > 0) {
+        await Promise.all(diskIds.map((id) => apiClient.deleteWorkspaceAsset(id).catch(() => null)));
+        const rm = new Set(diskIds);
+        setFlowAssets((prev) => prev.filter((a) => !rm.has(a.id)));
+      }
+      if (idbIds.length > 0) {
+        await orchestrator.handleBatchDeleteAssets(idbIds);
+      }
+    },
+    [orchestrator],
+  );
+
   return (
     <div
       onDragOver={(e) => {
@@ -204,8 +265,7 @@ export const App: React.FC = () => {
         }}
         onOpenProjectsModal={(tab) => orchestrator.openProjectsVaultModal(tab)}
         projectsCount={orchestrator.savedProjects.length}
-        assetsCount={orchestrator.savedAssets.length}
-        flowAssetsCount={flowAssets.length}
+        assetsCount={mergedLibraryAssets.length}
         activeBrandDna={orchestrator.activeBrandDna}
         onOpenBrandDnaModal={() => orchestrator.setBrandDnaModalOpen(true)}
         onOpenBuiltinBrowser={() => builtinBrowser.setExpandedModalOpen(true)}
@@ -304,7 +364,7 @@ export const App: React.FC = () => {
             activeBrandDna={orchestrator.activeBrandDna}
             onOpenBrandDnaModal={() => orchestrator.setBrandDnaModalOpen(true)}
             savedProjects={orchestrator.savedProjects}
-            savedAssets={orchestrator.savedAssets}
+            savedAssets={mergedLibraryAssets}
             onSwitchProject={(id) => void orchestrator.handleSwitchProject(id)}
             onOpenProjectsModal={(tab) => orchestrator.openProjectsVaultModal(tab)}
           />
@@ -435,11 +495,6 @@ export const App: React.FC = () => {
               orchestrator.handleSubmitDetailIntake(msgId, reuseMainPhotos)
             }
             detailGenerating={orchestrator.detailStreamState.active}
-            harnessModeEnabled={orchestrator.harnessModeEnabled}
-            onToggleHarnessMode={(v) => orchestrator.setHarnessModeEnabled(v)}
-            harnessBudgetCny={orchestrator.harnessBudgetCny}
-            onChangeHarnessBudget={(b) => orchestrator.setHarnessBudgetCny(b)}
-            memoryCount={orchestrator.studioMemory?.entries.length ?? 0}
             onOpenMemoryModal={() => {
               orchestrator.setMemoryModalOpen(true);
               void orchestrator.refreshStudioMemory();
@@ -457,7 +512,7 @@ export const App: React.FC = () => {
         onClose={() => orchestrator.setProjectsModalOpen(false)}
         activeProjectId={orchestrator.activeProjectId}
         projects={orchestrator.savedProjects}
-        assets={orchestrator.savedAssets}
+        assets={mergedLibraryAssets}
         onSwitchProject={(id) => void orchestrator.handleSwitchProject(id)}
         onCreateNewProject={() => {
           orchestrator.handleCreateNewProject();
@@ -472,10 +527,10 @@ export const App: React.FC = () => {
           orchestrator.handleUseGeneratedAsUnderlay(url)
         }
         onSendAssetToCanvas={(url, title) =>
-          void orchestrator.handleSendGeneratedToCanvas(url, title)
+          void handleSendFlowAssetToSingleEditor(url, title)
         }
-        onDeleteAsset={(id) => void orchestrator.handleDeleteAsset(id)}
-        onBatchDeleteAssets={(ids) => orchestrator.handleBatchDeleteAssets(ids)}
+        onDeleteAsset={(id) => void handleUnifiedDeleteAsset(id)}
+        onBatchDeleteAssets={(ids) => handleUnifiedBatchDeleteAssets(ids)}
       />
 
       {/* Kabuda AI Account Login, API Key Binding & Card Recharge Center */}

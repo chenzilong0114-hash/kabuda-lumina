@@ -46,10 +46,12 @@ interface ProjectAndAssetsModalProps {
 }
 
 const ASSET_KIND_LABELS: Record<MediaAssetKind, string> = {
+  flow_single: '灵感单图',
+  mcp_remote: 'MCP 远程',
   generated_suite: '主图成片',
   detail_slice: '详情页成片',
-  chat_underlay: '对话垫图',
   uploaded_product: '商品原图',
+  chat_underlay: '对话垫图',
   brand_kv: '品牌海报',
 };
 
@@ -500,10 +502,12 @@ export const ProjectAndAssetsModal: React.FC<ProjectAndAssetsModalProps> = ({
                   {(
                     [
                       ['all', `全部 (${assets.length})`],
+                      ['flow_single', '灵感单图'],
+                      ['mcp_remote', 'MCP 远程'],
                       ['generated_suite', '主图成片'],
                       ['detail_slice', '详情页成片'],
-                      ['chat_underlay', '对话垫图'],
                       ['uploaded_product', '商品原图'],
+                      ['chat_underlay', '对话垫图'],
                       ['brand_kv', '品牌海报'],
                     ] as const
                   ).map(([key, label]) => (

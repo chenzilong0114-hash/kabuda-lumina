@@ -1251,29 +1251,26 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8">
         <div className="mx-auto max-w-[920px] space-y-6">
           <div className="rounded-3xl border border-[#e5e7eb] bg-white p-7 shadow-[0_12px_36px_rgba(24,24,27,0.04)]">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#eff6ff] px-3 py-1 text-[14px] font-semibold text-[#1d4ed8]">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#eff6ff] px-3 py-1 text-[12.5px] font-semibold text-[#1d4ed8]">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>淘宝 / 天猫 / 抖音品牌级满幅海报详情页 · 点选元素 + 双击改字 + 框选让 Agent 改</span>
+              <span>品牌级满幅海报详情页 · 双击直接改字 · 点选或框选精准精修</span>
             </div>
-            <h2 className="mt-3 text-[21px] font-semibold tracking-tight text-[#18181b]">
+            <h2 className="mt-3 text-[22px] font-bold tracking-tight text-[#18181b]">
               {productName || '当前商品'} · 品牌电商详情页工坊
             </h2>
-            <p className="mt-1.5 max-w-[640px] text-[13px] leading-relaxed text-[#71717a]">
+            <p className="mt-2 max-w-[660px] text-[14px] leading-relaxed text-[#64748b]">
               继承当前品牌 DNA（
               <strong className="text-[#18181b]">{brandDnaName || '东方简约高定'}</strong>
-              ），采用满幅无边距海报拼接、明暗撞色节奏、微距引线标注与工程尺寸标尺。搭建完成后，你可以
-              <strong className="text-[#18181b]">上下顺滑浏览全页</strong>，
-              <strong className="text-[#18181b]">双击任意文字直接改</strong>，或者
-              <strong className="text-[#18181b]">点选单个元素 / 框选任意区域</strong>交给右侧 Agent 精准精修。
+              ），采用满幅无边距海报拼接、明暗撞色节奏、微距引线标注与工程尺寸标尺。搭建完成后支持上下顺滑浏览、双击文字原地直改，或点选/框选区域交给助理精修。
             </p>
 
             {/* Studio Lighting Mood Selector */}
-            <div className="mt-5 rounded-2xl border border-[#eceae2] bg-[#f8f9fb] p-3.5">
-              <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-[#52525b]">
+            <div className="mt-5 rounded-2xl border border-[#eceae2] bg-[#f8f9fb] p-4">
+              <div className="mb-2.5 flex items-center gap-1.5 text-[13px] font-semibold text-[#52525b]">
                 <Sun className="h-3.5 w-3.5 text-[#2563eb]" />
                 <span>商业影棚光影质感预设</span>
               </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 {LIGHTING_ORDER.map((id) => {
                   const spec = STUDIO_LIGHTING_PRESETS[id];
                   const active = lightingPreset === id;
@@ -1282,15 +1279,15 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
                       key={id}
                       type="button"
                       onClick={() => onChangeLightingPreset(id)}
-                      className={`rounded-xl border px-3 py-2 text-left transition-all ${
+                      className={`rounded-xl border px-3.5 py-2.5 text-left transition-all ${
                         active
                           ? 'border-[#18181b] bg-[#18181b] text-white shadow-xs'
-                          : 'border-[#e5e7eb] bg-white text-[#18181b] hover:border-[#18181b]'
+                          : 'border-[#e5e7eb] bg-white text-[#18181b] hover:border-[#2563eb]/50'
                       }`}
                     >
                       <div className="text-[13.5px] font-semibold">{spec.labelZh}</div>
                       <div
-                        className={`mt-0.5 text-[13.5px] ${
+                        className={`mt-0.5 text-[12px] ${
                           active ? 'text-[#d4d4d8]' : 'text-[#64748b]'
                         }`}
                       >
@@ -1307,10 +1304,10 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
                 type="button"
                 disabled={!hasProductBrief}
                 onClick={onTriggerAgentIntake}
-                className="flex h-10.5 items-center gap-2 rounded-full bg-[#18181b] px-6 text-[13px] font-semibold text-white shadow-sm transition-all hover:bg-[#27272a] disabled:opacity-45"
+                className="flex h-11 items-center gap-2 rounded-full bg-[#18181b] px-6 text-[14px] font-semibold text-white shadow-sm transition-all hover:bg-[#27272a] disabled:opacity-45"
               >
                 <Sparkles className="h-4 w-4 text-[#60a5fa]" />
-                <span>在右侧 Agent 补充尺寸与素材，开始搭建详情页</span>
+                <span>{hasProductBrief ? '补充尺寸与素材，开始搭建详情页' : '请先在主图页或助理中上传商品照片'}</span>
               </button>
 
               {hasReusableMainPhotos && (
@@ -1318,21 +1315,21 @@ export const DetailPageWorkshop: React.FC<DetailPageWorkshopProps> = ({
                   type="button"
                   disabled={!hasProductBrief}
                   onClick={() => void onStartGenerate({ reuseMainPhotos: true })}
-                  className="flex h-10.5 items-center gap-1.5 rounded-full border border-[#d6d2c6] bg-[#f8f9fb] px-5 text-[14px] font-semibold text-[#18181b] hover:border-[#18181b] hover:bg-white disabled:opacity-45"
+                  className="flex h-11 items-center gap-1.5 rounded-full border border-[#d6d2c6] bg-[#f8f9fb] px-5 text-[13.5px] font-semibold text-[#18181b] hover:border-[#18181b] hover:bg-white disabled:opacity-45"
                 >
                   <Zap className="h-3.5 w-3.5 text-[#2563eb]" />
-                  <span>跳过采集 · 复用主图直接动效搭建</span>
+                  <span>直接复用主图一键搭建</span>
                 </button>
               )}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
             {MODULE_PREVIEW_CARDS.map((m) => (
-              <div key={m.id} className="rounded-2xl border border-[#e5e7eb] bg-white/90 p-4">
-                <span className="font-mono text-[14px] font-bold text-[#2563eb]">屏 {m.id}</span>
-                <div className="mt-1 text-[13px] font-semibold text-[#18181b]">{m.title}</div>
-                <p className="mt-1 text-[13px] leading-relaxed text-[#71717a]">{m.desc}</p>
+              <div key={m.id} className="rounded-2xl border border-[#e5e7eb] bg-white/95 p-4">
+                <span className="font-mono text-[12px] font-bold text-[#2563eb]">屏 {m.id}</span>
+                <div className="mt-1 text-[14px] font-semibold text-[#18181b]">{m.title}</div>
+                <p className="mt-1 text-[12.5px] leading-relaxed text-[#64748b]">{m.desc}</p>
               </div>
             ))}
           </div>
